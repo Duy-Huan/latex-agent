@@ -1,0 +1,103 @@
+"""TDD tests for leafgit.mcp_server."""
+
+from __future__ import annotations
+
+from pathlib import Path
+from unittest.mock import MagicMock
+
+import pytest
+
+from leafgit import mcp_server
+from leafgit.compiler import CompileResult
+from leafgit.registry import ProjectRegistry
+
+
+def test_mcp_project_and_file_tools(config_dir: Path, sample_git_repo: Path) -> None:
+    reg = ProjectRegistry(config_dir=config_dir)
+    reg.add_project(name="paper1", local_path=sample_git_repo, overleaf_id="ol_123")
+
+    listed = mcp_server.list_projects()
+    assert listed["active_project"] == "paper1"
+    assert len(listed["projects"]) == 1
+
+    switched = mcp_server.switch_project("paper1")
+    assert switched["active_project"] == "paper1"
+
+    content = mcp_server.read_latex_file("main.tex")
+    assert "Hello LeafGit!" in content["content"]
+
+    written = mcp_server.write_latex_file("sections/intro.tex", "\\section{Intro}\n")
+    assert written["path"] == "sections/intro.tex"
+    assert (sample_git_repo / "sections" / "intro.tex").read_text(
+        encoding="utf-8"
+    ) == "\\section{Intro}\n"
+
+    # Path traversal blocked
+    with pytest.raises(ValueError, match="outside project"):
+        mcp_server.read_latex_file("../../etc/passwd")
+
+    with pytest.raises(FileNotFoundError):
+        mcp_server.read_latex_file("does_not_exist.tex")
+
+
+def test_mcp_compile_git_and_overleaf_tools(
+    config_dir: Path, sample_git_repo: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    reg = ProjectRegistry(config_dir=config_dir)
+    reg.add_project(name="paper1", local_path=sample_git_repo, overleaf_id="ol_123")
+
+    fake_compiler = MagicMock()
+    fake_compiler.compile.return_value = CompileResult(
+        success=True,
+        pdf_path=str(sample_git_repo / "main.pdf"),
+        engine="pdflatex",
+        duration_ms=42,
+        errors=[],
+        warnings=[],
+        raw_log_excerpt="ok",
+    )
+    monkeypatch.setattr(mcp_server, "LatexCompiler", lambda: fake_compiler)
+
+    comp = mcp_server.compile_project()
+    assert comp["success"] is True
+
+    # Git status & diff & commit
+    (sample_git_repo / "main.tex").write_text("agent edit\n", encoding="utf-8")
+    st = mcp_server.git_status_and_diff()
+    assert st["status"]["clean"] is False
+    assert "+agent edit" in st["diff"]
+
+    commit_res = mcp_server.git_commit_and_push("Agent update", push_remote=False)
+    assert commit_res["commit"] is not None
+    assert commit_res["pushed"] is False
+
+    fake_gm = MagicMock()
+    fake_gm.commit.return_value = "deadbeef"
+    fake_gm.push.return_value = "ok"
+    fake_gm.auto_backup.return_value = "backup123"
+    monkeypatch.setattr(mcp_server, "GitManager", lambda _p: fake_gm)
+    commit_push = mcp_server.git_commit_and_push("Push test", push_remote=True)
+    assert commit_push["pushed"] is True
+
+    # Overleaf pull & push
+    fake_ol = MagicMock()
+    fake_ol.pull.return_value = ["main.tex"]
+    fake_ol.push.return_value = ["main.tex"]
+    monkeypatch.setattr(mcp_server, "OverleafClient", lambda: fake_ol)
+
+    pull_res = mcp_server.sync_pull_overleaf(auto_backup=True)
+    assert pull_res["backup_commit"] == "backup123"
+    assert pull_res["files"] == ["main.tex"]
+
+    pull_nb = mcp_server.sync_pull_overleaf(auto_backup=False)
+    assert pull_nb["backup_commit"] is None
+
+    push_res = mcp_server.sync_push_overleaf()
+    assert push_res["files"] == ["main.tex"]
+
+
+def test_run_mcp_server_invokes_stdio(monkeypatch: pytest.MonkeyPatch) -> None:
+    run_mock = MagicMock()
+    monkeypatch.setattr(mcp_server.mcp, "run", run_mock)
+    mcp_server.run_mcp_server()
+    run_mock.assert_called_once_with(transport="stdio")

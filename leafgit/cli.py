@@ -1,0 +1,244 @@
+"""Command-line interface (`lgit`) for LeafGit."""
+
+from __future__ import annotations
+
+from pathlib import Path
+from typing import cast
+
+import typer
+import uvicorn
+from rich.console import Console
+from rich.table import Table
+
+from leafgit.compiler import LatexCompiler
+from leafgit.event_bus import EventBus, SyncEvent
+from leafgit.git_ops import GitManager
+from leafgit.mcp_server import run_mcp_server
+from leafgit.overleaf_wrapper import OverleafClient, OverleafError
+from leafgit.registry import (
+    LatexEngine,
+    ProjectAlreadyExistsError,
+    ProjectNotFoundError,
+    ProjectRegistry,
+)
+
+app = typer.Typer(
+    name="lgit",
+    help="LeafGit: Local-first LaTeX authoring, GitHub version control, and Overleaf Free sync.",
+    no_args_is_help=True,
+)
+project_app = typer.Typer(help="Manage registered local LaTeX paper repositories.")
+app.add_typer(project_app, name="project")
+
+console = Console()
+
+
+@project_app.command("add")
+def project_add(
+    name: str = typer.Argument(..., help="Short project alias (e.g. icml2026)."),
+    local_path: Path = typer.Argument(..., help="Path to local GitHub LaTeX repository."),
+    overleaf_id: str = typer.Option(..., "--overleaf-id", help="Overleaf project ID."),
+    main_tex: str = typer.Option("main.tex", "--main-tex", help="Main .tex entry file."),
+    engine: str = typer.Option("pdflatex", "--engine", help="pdflatex|xelatex|lualatex|latexmk"),
+) -> None:
+    """Register a local GitHub LaTeX repo linked to an Overleaf project."""
+    reg = ProjectRegistry()
+    try:
+        proj = reg.add_project(
+            name=name,
+            local_path=local_path,
+            overleaf_id=overleaf_id,
+            main_tex=main_tex,
+            engine=cast(LatexEngine, engine),
+        )
+    except ProjectAlreadyExistsError as exc:
+        console.print(f"[red]Error:[/red] {exc}")
+        raise typer.Exit(code=1) from exc
+    console.print(f"[green]Added project '{proj.name}'[/green] -> {proj.local_path}")
+
+
+@project_app.command("list")
+def project_list() -> None:
+    """List all registered LaTeX projects."""
+    reg = ProjectRegistry()
+    projects = reg.list_projects()
+    active = reg.get_active()
+    if not projects:
+        console.print("No projects registered. Use `lgit project add` to register one.")
+        return
+    table = Table(title="LeafGit Projects")
+    table.add_column("Active")
+    table.add_column("Name")
+    table.add_column("Overleaf ID")
+    table.add_column("Engine")
+    table.add_column("Local Path")
+    for proj in projects:
+        marker = "*" if active and active.name == proj.name else ""
+        table.add_row(marker, proj.name, proj.overleaf_id, proj.engine, proj.local_path)
+    console.print(table)
+
+
+@project_app.command("use")
+def project_use(name: str = typer.Argument(..., help="Project name to activate.")) -> None:
+    """Switch the active project."""
+    reg = ProjectRegistry()
+    try:
+        proj = reg.set_active(name)
+    except ProjectNotFoundError as exc:
+        console.print(f"[red]Error:[/red] {exc}")
+        raise typer.Exit(code=1) from exc
+    console.print(f"[green]Active project set to '{proj.name}'[/green]")
+
+
+@project_app.command("remove")
+def project_remove(name: str = typer.Argument(..., help="Project name to remove.")) -> None:
+    """Unregister a project from LeafGit (does not delete local files)."""
+    reg = ProjectRegistry()
+    try:
+        reg.remove_project(name)
+    except ProjectNotFoundError as exc:
+        console.print(f"[red]Error:[/red] {exc}")
+        raise typer.Exit(code=1) from exc
+    console.print(f"[yellow]Removed project '{name}'[/yellow]")
+
+
+@app.command("login")
+def login(
+    cookie: str = typer.Option(..., "--cookie", help="Overleaf overleaf_session2 cookie value."),
+) -> None:
+    """Authenticate overleaf-cli using an Overleaf session cookie."""
+    client = OverleafClient()
+    try:
+        client.login_cookie(cookie)
+    except OverleafError as exc:
+        console.print(f"[red]Login failed:[/red] {exc}")
+        raise typer.Exit(code=1) from exc
+    console.print("[green]Overleaf session saved successfully.[/green]")
+
+
+@app.command("status")
+def status() -> None:
+    """Show active project, Git working tree status, and Overleaf session health."""
+    reg = ProjectRegistry()
+    active = reg.get_active()
+    session_ok = OverleafClient().check_session()
+    console.print(
+        f"Overleaf session: {'[green]valid[/green]' if session_ok else '[red]expired[/red]'}"
+    )
+    if active is None:
+        console.print("Active project: [yellow]none[/yellow]")
+        return
+    gm = GitManager(active.path)
+    st = gm.status()
+    console.print(f"Active project: [bold]{active.name}[/bold] ({active.local_path})")
+    console.print(f"Git branch: {st.branch} | clean={st.clean}")
+
+
+@app.command("pull")
+def pull(
+    project: str | None = typer.Option(None, "--project", "-p", help="Target project name."),
+    no_backup: bool = typer.Option(False, "--no-backup", help="Skip Git auto-backup before pull."),
+) -> None:
+    """Auto-backup local Git repo and pull latest files from Overleaf."""
+    proj = ProjectRegistry().get_project(project)
+    gm = GitManager(proj.path)
+    backup_sha = None if no_backup else gm.auto_backup("pre-pull")
+    if backup_sha:
+        console.print(f"[cyan]Created Git auto-backup commit {backup_sha}[/cyan]")
+    files = OverleafClient().pull(proj.overleaf_id, proj.path)
+    EventBus().publish_sync(
+        SyncEvent(
+            event_type="overleaf_pull",
+            project=proj.name,
+            message=f"CLI pulled {len(files)} file(s)",
+            payload={"files": files, "backup_commit": backup_sha},
+        )
+    )
+    console.print(f"[green]Pulled {len(files)} file(s) from Overleaf into '{proj.name}'.[/green]")
+
+
+@app.command("push")
+def push(
+    project: str | None = typer.Option(None, "--project", "-p", help="Target project name."),
+    message: str = typer.Option(
+        "chore(leafgit): sync paper", "--message", "-m", help="Commit msg."
+    ),
+    no_github: bool = typer.Option(False, "--no-github", help="Skip git push to GitHub."),
+) -> None:
+    """Commit local changes, optionally push to GitHub, and push files to Overleaf."""
+    proj = ProjectRegistry().get_project(project)
+    gm = GitManager(proj.path)
+    commit_sha = gm.commit(message, add_all=True)
+    if not no_github:
+        gm.push()
+    files = OverleafClient().push(proj.overleaf_id, proj.path)
+    EventBus().publish_sync(
+        SyncEvent(
+            event_type="overleaf_push",
+            project=proj.name,
+            message=f"CLI pushed {len(files)} file(s)",
+            payload={"files": files, "commit": commit_sha},
+        )
+    )
+    console.print(f"[green]Pushed {len(files)} file(s) to Overleaf for '{proj.name}'.[/green]")
+
+
+@app.command("compile")
+def compile_cmd(
+    project: str | None = typer.Option(None, "--project", "-p", help="Target project name."),
+    engine: str | None = typer.Option(None, "--engine", "-e", help="Override LaTeX engine."),
+) -> None:
+    """Compile the active LaTeX project locally using TeX Live."""
+    proj = ProjectRegistry().get_project(project)
+    res = LatexCompiler().compile(proj.path, main_tex=proj.main_tex, engine=engine or proj.engine)
+    EventBus().publish_sync(
+        SyncEvent(
+            event_type="compile_finished",
+            project=proj.name,
+            message="CLI compile succeeded" if res.success else "CLI compile failed",
+            payload={"success": res.success, "duration_ms": res.duration_ms},
+        )
+    )
+    if not res.success:
+        for err in res.errors:
+            console.print(
+                f"[red]ERROR[/red] ({err.file or proj.main_tex}:{err.line or '?'}): {err.message}"
+            )
+        raise typer.Exit(code=1)
+    console.print(f"[green]Compiled successfully[/green] -> {res.pdf_path} ({res.duration_ms}ms)")
+
+
+@app.command("sync")
+def sync(
+    project: str | None = typer.Option(None, "--project", "-p", help="Target project name."),
+    direction: str = typer.Option("both", "--direction", "-d", help="pull|push|both"),
+    message: str = typer.Option("chore(leafgit): sync", "--message", "-m", help="Commit message."),
+) -> None:
+    """Bidirectional sync between Local GitHub repo and Overleaf."""
+    if direction not in {"pull", "push", "both"}:
+        console.print(f"[red]Invalid direction '{direction}'. Use pull, push, or both.[/red]")
+        raise typer.Exit(code=1)
+    if direction in {"pull", "both"}:
+        pull(project=project, no_backup=False)
+    if direction in {"push", "both"}:
+        push(project=project, message=message, no_github=False)
+
+
+@app.command("ui")
+def ui(
+    host: str = typer.Option("0.0.0.0", "--host", help="Bind host."),
+    port: int = typer.Option(8765, "--port", help="Bind port."),
+) -> None:
+    """Start the LeafGit Web IDE & Sync Dashboard server."""
+    uvicorn.run("leafgit.web.app:app", host=host, port=port, reload=False)
+
+
+@app.command("mcp")
+def mcp_cmd() -> None:
+    """Start the LeafGit FastMCP server over stdio."""
+    run_mcp_server()
+
+
+def main() -> None:
+    """Console script entrypoint for `lgit`."""
+    app()

@@ -1,0 +1,450 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>LeafGit — Local-First LaTeX IDE &amp; Sync Dashboard</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    html, body { height: 100%; margin: 0; overflow: hidden; }
+    .split-resizer { width: 6px; cursor: col-resize; background: #1e293b; transition: background 0.15s; }
+    .split-resizer:hover { background: #22c55e; }
+    .cm-editor { height: 100%; font-size: 14px; }
+    .cm-scroller { overflow: auto; font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; }
+  </style>
+</head>
+<body class="bg-slate-950 text-slate-100 flex flex-col h-screen">
+  <!-- Top Navigation Bar -->
+  <header class="h-14 bg-slate-900 border-b border-slate-800 px-4 flex items-center justify-between gap-3 shrink-0">
+    <div class="flex items-center gap-3">
+      <div class="flex items-center gap-2 font-bold text-emerald-400 tracking-tight text-lg">
+        <span>🍃</span><span>LeafGit</span>
+      </div>
+      <select id="projectSelect" class="bg-slate-800 border border-slate-700 rounded px-2.5 py-1 text-sm text-slate-100 focus:outline-none focus:border-emerald-500">
+        <option value="">No project</option>
+      </select>
+      <span id="branchBadge" class="text-xs px-2 py-0.5 rounded bg-slate-800 border border-slate-700 text-slate-300">branch: -</span>
+      <span id="wsBadge" class="text-xs px-2 py-0.5 rounded bg-amber-900/50 text-amber-300 border border-amber-700/50">WS: connecting</span>
+    </div>
+
+    <!-- Tab Switcher -->
+    <nav class="flex bg-slate-800 rounded-lg p-0.5 border border-slate-700">
+      <button id="tabBtnIde" onclick="switchTab('ide')" class="px-3 py-1 text-xs font-medium rounded-md bg-emerald-600 text-white">
+        1. LaTeX IDE &amp; PDF
+      </button>
+      <button id="tabBtnSync" onclick="switchTab('sync')" class="px-3 py-1 text-xs font-medium rounded-md text-slate-300 hover:text-white">
+        2. Git &amp; Sync Monitor
+      </button>
+    </nav>
+
+    <!-- Action Buttons -->
+    <div class="flex items-center gap-2">
+      <button onclick="saveAndCompile()" class="px-3 py-1.5 rounded bg-emerald-600 hover:bg-emerald-500 text-xs font-semibold text-white">
+        ▶ Compile (Ctrl+S)
+      </button>
+      <button onclick="overleafPull()" class="px-3 py-1.5 rounded bg-sky-700 hover:bg-sky-600 text-xs font-semibold text-white">
+        ⬇ Pull Overleaf
+      </button>
+      <button onclick="overleafPush()" class="px-3 py-1.5 rounded bg-indigo-700 hover:bg-indigo-600 text-xs font-semibold text-white">
+        ⬆ Push Overleaf
+      </button>
+    </div>
+  </header>
+
+  <!-- Toast Status Bar -->
+  <div id="toast" class="hidden fixed bottom-4 right-4 z-50 px-4 py-2 rounded-lg shadow-lg text-sm font-medium bg-slate-800 border border-slate-700 text-slate-100"></div>
+
+  <!-- TAB 1: Overleaf-like Split-Pane LaTeX IDE -->
+  <main id="tabIde" class="flex-1 flex min-h-0">
+    <!-- Left Sidebar: File Tree -->
+    <aside class="w-56 bg-slate-900 border-r border-slate-800 flex flex-col shrink-0">
+      <div class="px-3 py-2 border-b border-slate-800 flex items-center justify-between">
+        <span class="text-xs font-semibold uppercase tracking-wider text-slate-400">Project Files</span>
+        <button onclick="loadFiles()" class="text-xs text-slate-400 hover:text-emerald-400" title="Refresh files">↻</button>
+      </div>
+      <ul id="fileList" class="flex-1 overflow-y-auto p-1.5 space-y-0.5 text-sm"></ul>
+    </aside>
+
+    <!-- Center Pane: Editor -->
+    <section id="editorPane" class="flex-1 flex flex-col min-w-[260px] bg-slate-950">
+      <div class="h-9 bg-slate-900/70 border-b border-slate-800 px-3 flex items-center justify-between text-xs text-slate-400">
+        <span id="currentFileLabel">No file selected</span>
+        <span id="compileStatusLabel" class="text-slate-400">Ready</span>
+      </div>
+      <div id="editorHost" class="flex-1 min-h-0 relative">
+        <textarea id="fallbackEditor" class="w-full h-full bg-slate-950 text-slate-100 font-mono text-sm p-4 resize-none focus:outline-none" spellcheck="false" placeholder="Select a .tex file from the sidebar..."></textarea>
+      </div>
+    </section>
+
+    <!-- Resizer -->
+    <div id="splitResizer" class="split-resizer"></div>
+
+    <!-- Right Pane: Live PDF Preview + Diagnostics -->
+    <section id="pdfPane" class="w-[46%] min-w-[280px] flex flex-col bg-slate-900 border-l border-slate-800">
+      <div class="h-9 bg-slate-900 border-b border-slate-800 px-3 flex items-center justify-between text-xs">
+        <span class="font-semibold text-slate-300">PDF Preview</span>
+        <a id="pdfDownloadLink" href="/api/pdf" target="_blank" class="text-emerald-400 hover:underline">Open PDF ↗</a>
+      </div>
+      <div class="flex-1 bg-slate-800 relative">
+        <iframe id="pdfFrame" class="w-full h-full border-0" title="Compiled PDF Preview"></iframe>
+      </div>
+      <div id="diagnosticsPanel" class="h-36 bg-slate-950 border-t border-slate-800 overflow-y-auto p-2.5 text-xs font-mono">
+        <div class="text-slate-400">Compile diagnostics will appear here.</div>
+      </div>
+    </section>
+  </main>
+
+  <!-- TAB 2: Git & Overleaf Sync Monitor -->
+  <main id="tabSync" class="hidden flex-1 overflow-y-auto p-6 space-y-6 bg-slate-950">
+    <div class="grid grid-cols-1 lg:grid-cols-3 gap-4">
+      <!-- Git Commit & Push Card -->
+      <div class="bg-slate-900 border border-slate-800 rounded-xl p-4 space-y-3">
+        <h2 class="text-sm font-semibold text-emerald-400">GitHub Commit &amp; Push</h2>
+        <div id="gitSummary" class="text-xs text-slate-300 space-y-1">Loading git status...</div>
+        <input id="commitMessage" type="text" placeholder="Commit message (e.g., Refine Section 3)" class="w-full bg-slate-950 border border-slate-700 rounded px-3 py-1.5 text-sm focus:outline-none focus:border-emerald-500" />
+        <div class="flex items-center justify-between">
+          <label class="flex items-center gap-2 text-xs text-slate-300">
+            <input id="pushGithubCheck" type="checkbox" checked class="accent-emerald-500" /> Push to origin
+          </label>
+          <button onclick="gitCommit()" class="px-3 py-1.5 rounded bg-emerald-600 hover:bg-emerald-500 text-xs font-semibold text-white">Commit</button>
+        </div>
+      </div>
+
+      <!-- Overleaf Cookie Session Card -->
+      <div class="bg-slate-900 border border-slate-800 rounded-xl p-4 space-y-3">
+        <h2 class="text-sm font-semibold text-sky-400">Overleaf Free Session Cookie</h2>
+        <p class="text-xs text-slate-400">Paste <code class="text-slate-200">overleaf_session2=s%3A...</code> if your session expires.</p>
+        <input id="cookieInput" type="password" placeholder="overleaf_session2=..." class="w-full bg-slate-950 border border-slate-700 rounded px-3 py-1.5 text-sm focus:outline-none focus:border-sky-500" />
+        <button onclick="saveOverleafCookie()" class="px-3 py-1.5 rounded bg-sky-700 hover:bg-sky-600 text-xs font-semibold text-white">Save Session Cookie</button>
+      </div>
+
+      <!-- Register New Local Paper Repo -->
+      <div class="bg-slate-900 border border-slate-800 rounded-xl p-4 space-y-2.5">
+        <h2 class="text-sm font-semibold text-indigo-400">Register Paper Repo</h2>
+        <input id="newProjName" type="text" placeholder="Alias (e.g. neurips2026)" class="w-full bg-slate-950 border border-slate-700 rounded px-2.5 py-1 text-xs" />
+        <input id="newProjPath" type="text" placeholder="/workspace/papers/neurips2026" class="w-full bg-slate-950 border border-slate-700 rounded px-2.5 py-1 text-xs" />
+        <input id="newProjOlId" type="text" placeholder="Overleaf Project ID" class="w-full bg-slate-950 border border-slate-700 rounded px-2.5 py-1 text-xs" />
+        <button onclick="addProject()" class="px-3 py-1.5 rounded bg-indigo-700 hover:bg-indigo-600 text-xs font-semibold text-white">Add Project</button>
+      </div>
+    </div>
+
+    <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+      <!-- Git Diff -->
+      <div class="bg-slate-900 border border-slate-800 rounded-xl p-4 flex flex-col h-80">
+        <div class="flex items-center justify-between mb-2">
+          <h3 class="text-sm font-semibold text-slate-200">Working Tree Diff</h3>
+          <button onclick="loadGitStatus()" class="text-xs text-emerald-400 hover:underline">Refresh</button>
+        </div>
+        <pre id="gitDiff" class="flex-1 overflow-auto bg-slate-950 p-3 rounded text-xs font-mono text-slate-300">(clean)</pre>
+      </div>
+
+      <!-- Real-Time Sync Event Log (CLI + MCP + Web UI) -->
+      <div class="bg-slate-900 border border-slate-800 rounded-xl p-4 flex flex-col h-80">
+        <h3 class="text-sm font-semibold text-slate-200 mb-2">Real-Time Sync Events (WebSocket)</h3>
+        <ul id="eventLog" class="flex-1 overflow-y-auto space-y-1.5 text-xs font-mono"></ul>
+      </div>
+    </div>
+
+    <!-- Commit History -->
+    <div class="bg-slate-900 border border-slate-800 rounded-xl p-4">
+      <h3 class="text-sm font-semibold text-slate-200 mb-2">Recent Git Commits</h3>
+      <ul id="gitLog" class="space-y-1 text-xs font-mono text-slate-300"></ul>
+    </div>
+  </main>
+
+  <script>
+    let currentFile = null;
+    let cmView = null;
+
+    function showToast(msg, isError = false) {
+      const el = document.getElementById('toast');
+      el.textContent = msg;
+      el.className = `fixed bottom-4 right-4 z-50 px-4 py-2 rounded-lg shadow-lg text-sm font-medium border ${
+        isError ? 'bg-rose-950 border-rose-700 text-rose-200' : 'bg-emerald-950 border-emerald-700 text-emerald-200'
+      }`;
+      clearTimeout(window._toastTimer);
+      window._toastTimer = setTimeout(() => el.classList.add('hidden'), 3500);
+    }
+
+    function getEditorValue() {
+      return cmView ? cmView.state.doc.toString() : document.getElementById('fallbackEditor').value;
+    }
+
+    function setEditorValue(text) {
+      if (cmView) {
+        cmView.dispatch({ changes: { from: 0, to: cmView.state.doc.length, insert: text } });
+      } else {
+        document.getElementById('fallbackEditor').value = text;
+      }
+    }
+
+    function switchTab(tab) {
+      const isIde = tab === 'ide';
+      document.getElementById('tabIde').classList.toggle('hidden', !isIde);
+      document.getElementById('tabSync').classList.toggle('hidden', isIde);
+      document.getElementById('tabBtnIde').className = isIde
+        ? 'px-3 py-1 text-xs font-medium rounded-md bg-emerald-600 text-white'
+        : 'px-3 py-1 text-xs font-medium rounded-md text-slate-300 hover:text-white';
+      document.getElementById('tabBtnSync').className = !isIde
+        ? 'px-3 py-1 text-xs font-medium rounded-md bg-emerald-600 text-white'
+        : 'px-3 py-1 text-xs font-medium rounded-md text-slate-300 hover:text-white';
+      if (!isIde) loadGitStatus();
+    }
+
+    async function loadProjects() {
+      const res = await fetch('/api/projects');
+      const data = await res.json();
+      const sel = document.getElementById('projectSelect');
+      sel.innerHTML = '';
+      if (!data.projects.length) {
+        sel.innerHTML = '<option value="">No projects registered</option>';
+        return;
+      }
+      for (const p of data.projects) {
+        const opt = document.createElement('option');
+        opt.value = p.name;
+        opt.textContent = `${p.name} (${p.engine})`;
+        opt.selected = p.name === data.active_project;
+        sel.appendChild(opt);
+      }
+      await loadFiles();
+      await loadGitStatus();
+      refreshPdf();
+    }
+
+    document.getElementById('projectSelect').addEventListener('change', async (e) => {
+      if (!e.target.value) return;
+      await fetch(`/api/projects/${encodeURIComponent(e.target.value)}/activate`, { method: 'POST' });
+      await loadFiles();
+      await loadGitStatus();
+      refreshPdf();
+      showToast(`Switched to ${e.target.value}`);
+    });
+
+    async function loadFiles() {
+      const res = await fetch('/api/files');
+      const ul = document.getElementById('fileList');
+      ul.innerHTML = '';
+      if (!res.ok) return;
+      const data = await res.json();
+      for (const f of data.files) {
+        const li = document.createElement('li');
+        li.innerHTML = `<button class="w-full text-left px-2 py-1 rounded hover:bg-slate-800 truncate ${
+          f.path === currentFile ? 'bg-slate-800 text-emerald-400 font-semibold' : 'text-slate-300'
+        }">${f.path}</button>`;
+        li.onclick = () => openFile(f.path);
+        ul.appendChild(li);
+      }
+      if (!currentFile && data.main_tex) openFile(data.main_tex);
+    }
+
+    async function openFile(path) {
+      const res = await fetch(`/api/files/content?path=${encodeURIComponent(path)}`);
+      if (!res.ok) return;
+      const data = await res.json();
+      currentFile = path;
+      document.getElementById('currentFileLabel').textContent = path;
+      setEditorValue(data.content);
+      loadFiles();
+    }
+
+    async function saveAndCompile() {
+      if (currentFile) {
+        const saveRes = await fetch('/api/files/content', {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ path: currentFile, content: getEditorValue() }),
+        });
+        if (!saveRes.ok) return showToast('Failed to save file', true);
+      }
+      document.getElementById('compileStatusLabel').textContent = 'Compiling...';
+      const res = await fetch('/api/compile', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({}),
+      });
+      const data = await res.json();
+      const diag = document.getElementById('diagnosticsPanel');
+      if (data.success) {
+        document.getElementById('compileStatusLabel').textContent = `Compiled in ${data.duration_ms}ms`;
+        diag.innerHTML = `<div class="text-emerald-400">✓ Compiled successfully in ${data.duration_ms}ms (${data.warnings.length} warnings)</div>`;
+        refreshPdf();
+        showToast('Compiled successfully');
+      } else {
+        document.getElementById('compileStatusLabel').textContent = 'Compile failed';
+        diag.innerHTML = (data.errors || [])
+          .map(e => `<div class="text-rose-400">✗ ${e.file || ''}:${e.line || '?'} — ${e.message}</div>`)
+          .join('') || `<pre class="text-rose-300">${data.raw_log_excerpt || 'Error'}</pre>`;
+        showToast('Compilation failed — see diagnostics', true);
+      }
+    }
+
+    function refreshPdf() {
+      document.getElementById('pdfFrame').src = `/api/pdf?t=${Date.now()}`;
+    }
+
+    async function overleafPull() {
+      showToast('Pulling from Overleaf (with Git auto-backup)...');
+      const res = await fetch('/api/overleaf/pull', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ auto_backup: true }),
+      });
+      if (!res.ok) {
+        const err = await res.json();
+        return showToast(err.detail || 'Overleaf pull failed', true);
+      }
+      const data = await res.json();
+      showToast(`Pulled ${data.files.length} file(s) from Overleaf`);
+      await loadFiles();
+      if (currentFile) await openFile(currentFile);
+      await loadGitStatus();
+    }
+
+    async function overleafPush() {
+      showToast('Pushing to Overleaf...');
+      const res = await fetch('/api/overleaf/push', { method: 'POST' });
+      if (!res.ok) {
+        const err = await res.json();
+        return showToast(err.detail || 'Overleaf push failed', true);
+      }
+      const data = await res.json();
+      showToast(`Pushed ${data.files.length} file(s) to Overleaf`);
+    }
+
+    async function loadGitStatus() {
+      const res = await fetch('/api/git/status');
+      if (!res.ok) return;
+      const data = await res.json();
+      document.getElementById('branchBadge').textContent = `branch: ${data.status.branch}`;
+      document.getElementById('gitSummary').innerHTML = `
+        <div>Branch: <strong class="text-slate-100">${data.status.branch}</strong> (${data.status.clean ? 'clean' : 'modified'})</div>
+        <div>Modified: ${data.status.modified.join(', ') || 'none'}</div>
+        <div>Untracked: ${data.status.untracked.join(', ') || 'none'}</div>
+      `;
+      document.getElementById('gitDiff').textContent = data.diff || '(working tree clean)';
+      document.getElementById('gitLog').innerHTML = data.log
+        .map(c => `<li><span class="text-emerald-400">${c.sha}</span> <span class="text-slate-500">${c.date}</span> ${c.message}</li>`)
+        .join('');
+    }
+
+    async function gitCommit() {
+      const message = document.getElementById('commitMessage').value.trim();
+      if (!message) return showToast('Enter a commit message', true);
+      const push = document.getElementById('pushGithubCheck').checked;
+      const res = await fetch('/api/git/commit', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ message, push }),
+      });
+      if (!res.ok) return showToast('Git commit failed', true);
+      document.getElementById('commitMessage').value = '';
+      showToast('Git commit completed');
+      loadGitStatus();
+    }
+
+    async function saveOverleafCookie() {
+      const cookie = document.getElementById('cookieInput').value.trim();
+      if (!cookie) return showToast('Paste cookie first', true);
+      const res = await fetch('/api/overleaf/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ cookie }),
+      });
+      if (!res.ok) return showToast('Failed to save cookie', true);
+      document.getElementById('cookieInput').value = '';
+      showToast('Overleaf session saved');
+    }
+
+    async function addProject() {
+      const name = document.getElementById('newProjName').value.trim();
+      const local_path = document.getElementById('newProjPath').value.trim();
+      const overleaf_id = document.getElementById('newProjOlId').value.trim();
+      if (!name || !local_path || !overleaf_id) return showToast('Fill all fields', true);
+      const res = await fetch('/api/projects', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name, local_path, overleaf_id }),
+      });
+      if (!res.ok) return showToast('Could not add project', true);
+      showToast(`Added project ${name}`);
+      loadProjects();
+    }
+
+    function appendEvent(ev) {
+      const ul = document.getElementById('eventLog');
+      const li = document.createElement('li');
+      li.className = 'p-1.5 rounded bg-slate-950 border border-slate-800';
+      li.innerHTML = `<span class="text-emerald-400">[${ev.event_type}]</span> <span class="text-slate-400">${ev.project || '-'}</span> ${ev.message}`;
+      ul.prepend(li);
+    }
+
+    function connectWs() {
+      const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
+      const ws = new WebSocket(`${proto}//${location.host}/ws/events`);
+      const badge = document.getElementById('wsBadge');
+      ws.onopen = () => {
+        badge.textContent = 'WS: live';
+        badge.className = 'text-xs px-2 py-0.5 rounded bg-emerald-900/50 text-emerald-300 border border-emerald-700/50';
+      };
+      ws.onmessage = (msg) => {
+        const ev = JSON.parse(msg.data);
+        appendEvent(ev);
+        if (ev.event_type === 'compile_finished') refreshPdf();
+      };
+      ws.onclose = () => {
+        badge.textContent = 'WS: reconnecting';
+        badge.className = 'text-xs px-2 py-0.5 rounded bg-amber-900/50 text-amber-300 border border-amber-700/50';
+        setTimeout(connectWs, 3000);
+      };
+    }
+
+    // Ctrl+S / Cmd+S shortcut to Save & Compile
+    window.addEventListener('keydown', (e) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
+        e.preventDefault();
+        saveAndCompile();
+      }
+    });
+
+    // Split pane drag resizer
+    const resizer = document.getElementById('splitResizer');
+    const pdfPane = document.getElementById('pdfPane');
+    let dragging = false;
+    resizer.addEventListener('mousedown', () => { dragging = true; });
+    window.addEventListener('mouseup', () => { dragging = false; });
+    window.addEventListener('mousemove', (e) => {
+      if (!dragging) return;
+      const rightWidth = window.innerWidth - e.clientX;
+      if (rightWidth > 280 && rightWidth < window.innerWidth - 420) {
+        pdfPane.style.width = `${rightWidth}px`;
+      }
+    });
+
+    // Initialize
+    fetch('/api/events').then(r => r.json()).then(d => (d.events || []).forEach(appendEvent));
+    connectWs();
+    loadProjects();
+  </script>
+
+  <!-- Progressive enhancement: CodeMirror 6 from ESM CDN when online -->
+  <script type="module">
+    try {
+      const [{ EditorView, basicSetup }, { oneDark }] = await Promise.all([
+        import('https://esm.sh/codemirror@6.0.1'),
+        import('https://esm.sh/@codemirror/theme-one-dark@6.1.2'),
+      ]);
+      const fallback = document.getElementById('fallbackEditor');
+      const initial = fallback.value;
+      fallback.classList.add('hidden');
+      window.cmView = new EditorView({
+        doc: initial,
+        extensions: [basicSetup, oneDark],
+        parent: document.getElementById('editorHost'),
+      });
+    } catch (_) {
+      // Offline mode: fallback textarea remains active seamlessly
+    }
+  </script>
+</body>
+</html>

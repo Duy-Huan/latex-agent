@@ -1,0 +1,69 @@
+# syntax=docker/dockerfile:1
+# Rootless Podman / OCI Containerfile for LeafGit
+# Includes: Python 3.12+, Node.js 20+, dylantmoore/overleaf-cli, TeX Live (Overleaf-compatible), git, ripgrep
+
+FROM fedora:41
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    LEAFGIT_CONFIG_DIR=/home/leafgit/.config/leafgit \
+    LEAFGIT_HOST=0.0.0.0 \
+    LEAFGIT_PORT=8765
+
+# Install Python, Node.js (for dylantmoore/overleaf-cli), Git, Ripgrep, and TeX Live
+# Uses texlive-scheme-medium + IEEE/ACM/Elsevier/biblatex/biber (~1.8GB vs ~6GB for texlive-full)
+RUN dnf -y install --setopt=install_weak_deps=False \
+        python3 \
+        python3-pip \
+        nodejs \
+        npm \
+        git \
+        ripgrep \
+        curl \
+        ca-certificates \
+        texlive-scheme-medium \
+        texlive-latexmk \
+        texlive-xetex \
+        texlive-luatex \
+        texlive-biblatex \
+        texlive-biber \
+        texlive-ieeetran \
+        texlive-acmart \
+        texlive-elsarticle \
+        texlive-algorithm2e \
+        texlive-algorithmicx \
+        texlive-booktabs \
+        texlive-hyperref \
+        texlive-pgf \
+        texlive-subfig \
+        texlive-xcolor \
+        texlive-collection-fontsrecommended \
+    && dnf clean all \
+    && rm -rf /var/cache/dnf
+
+# Install dylantmoore/overleaf-cli globally so `overleaf` is available in $PATH
+RUN npm install -g git+https://github.com/dylantmoore/overleaf-cli.git \
+    && npm cache clean --force
+
+# Create non-root user for rootless Podman execution
+RUN useradd -m -u 1000 -s /bin/bash leafgit \
+    && mkdir -p /app /workspace/papers /home/leafgit/.config/leafgit /home/leafgit/.config/overleaf-cli \
+    && chown -R leafgit:leafgit /app /workspace /home/leafgit
+
+WORKDIR /app
+
+# Install LeafGit Python package
+COPY --chown=leafgit:leafgit pyproject.toml README.md ./
+COPY --chown=leafgit:leafgit leafgit ./leafgit
+
+RUN pip3 install --no-cache-dir --upgrade pip \
+    && pip3 install --no-cache-dir .
+
+USER leafgit
+
+EXPOSE 8765
+
+HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
+    CMD curl -fsS http://127.0.0.1:${LEAFGIT_PORT}/api/projects || exit 1
+
+CMD ["lgit", "ui", "--host", "0.0.0.0", "--port", "8765"]

@@ -1,0 +1,30 @@
+version: "3.8"
+
+services:
+  leafgit:
+    build:
+      context: .
+      dockerfile: Containerfile
+    image: localhost/leafgit:latest
+    container_name: leafgit
+    restart: unless-stopped
+    userns_mode: keep-id
+    ports:
+      - "${LEAFGIT_PORT:-8765}:8765"
+    environment:
+      - LEAFGIT_CONFIG_DIR=/home/leafgit/.config/leafgit
+      - LEAFGIT_PORT=8765
+    volumes:
+      # Persist LeafGit project registry (projects.yaml) and event log
+      - ${HOME}/.config/leafgit:/home/leafgit/.config/leafgit:Z
+      # Persist overleaf-cli session cookie (session.json)
+      - ${HOME}/.config/overleaf-cli:/home/leafgit/.config/overleaf-cli:Z
+      # Reuse host Git identity & SSH keys for GitHub push/pull
+      - ${HOME}/.gitconfig:/home/leafgit/.gitconfig:ro,Z
+      - ${HOME}/.ssh:/home/leafgit/.ssh:ro,Z
+      # Mount multiple local LaTeX GitHub repositories from host disk(s)
+      # Add as many host directories as needed:
+      - ${PAPERS_DIR:-./papers}:/workspace/papers:Z
+      # Example extra mount on Fedora NVMe partition:
+      # - /mnt/nvme1n1p1/research-papers:/workspace/nvme-papers:Z
+    working_dir: /workspace/papers

@@ -1,0 +1,191 @@
+"""TDD tests for leafgit.web.app (FastAPI REST + WebSocket)."""
+
+from __future__ import annotations
+
+from pathlib import Path
+from unittest.mock import MagicMock
+
+import pytest
+from fastapi.testclient import TestClient
+
+from leafgit.compiler import CompileResult
+from leafgit.overleaf_wrapper import OverleafAuthError
+from leafgit.web import app as web_app_module
+
+
+def test_index_serves_html(config_dir: Path) -> None:
+    app = web_app_module.create_app(config_dir=config_dir)
+    client = TestClient(app)
+    res = client.get("/")
+    assert res.status_code == 200
+    assert "LeafGit" in res.text
+
+
+def test_projects_crud_and_file_operations(config_dir: Path, sample_git_repo: Path) -> None:
+    app = web_app_module.create_app(config_dir=config_dir)
+    client = TestClient(app)
+
+    # Empty initially
+    assert client.get("/api/projects").json()["projects"] == []
+    assert client.get("/api/files").status_code == 404
+
+    # Add project
+    res_add = client.post(
+        "/api/projects",
+        json={
+            "name": "paper1",
+            "local_path": str(sample_git_repo),
+            "overleaf_id": "ol_123",
+            "main_tex": "main.tex",
+            "engine": "pdflatex",
+        },
+    )
+    assert res_add.status_code == 201
+    assert res_add.json()["name"] == "paper1"
+
+    # Duplicate returns 409
+    res_dup = client.post(
+        "/api/projects",
+        json={
+            "name": "paper1",
+            "local_path": str(sample_git_repo),
+            "overleaf_id": "ol_123",
+        },
+    )
+    assert res_dup.status_code == 409
+
+    # Activate existing & missing
+    assert client.post("/api/projects/paper1/activate").status_code == 200
+    assert client.post("/api/projects/missing/activate").status_code == 404
+
+    # List files
+    files_res = client.get("/api/files")
+    assert files_res.status_code == 200
+    paths = [f["path"] for f in files_res.json()["files"]]
+    assert "main.tex" in paths
+    assert "refs.bib" in paths
+
+    # Read file
+    read_res = client.get("/api/files/content", params={"path": "main.tex"})
+    assert read_res.status_code == 200
+    assert "Hello LeafGit!" in read_res.json()["content"]
+
+    # Missing file -> 404, path traversal -> 400
+    assert client.get("/api/files/content", params={"path": "nope.tex"}).status_code == 404
+    assert client.get("/api/files/content", params={"path": "../secret.txt"}).status_code == 400
+
+    # Save file
+    save_res = client.put(
+        "/api/files/content",
+        json={
+            "path": "main.tex",
+            "content": "\\documentclass{article}\\begin{document}Saved\\end{document}\n",
+        },
+    )
+    assert save_res.status_code == 200
+    assert "Saved" in (sample_git_repo / "main.tex").read_text(encoding="utf-8")
+
+    # Save traversal -> 400
+    assert (
+        client.put("/api/files/content", json={"path": "../bad.tex", "content": "x"}).status_code
+        == 400
+    )
+
+    # Delete project & missing
+    assert client.delete("/api/projects/paper1").status_code == 200
+    assert client.delete("/api/projects/paper1").status_code == 404
+
+
+def test_compile_pdf_git_overleaf_and_websocket(
+    config_dir: Path, sample_git_repo: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    app = web_app_module.create_app(config_dir=config_dir)
+    client = TestClient(app)
+
+    client.post(
+        "/api/projects",
+        json={
+            "name": "paper1",
+            "local_path": str(sample_git_repo),
+            "overleaf_id": "ol_123",
+        },
+    )
+
+    # PDF missing before compile
+    assert client.get("/api/pdf").status_code == 404
+
+    # Mock compiler
+    pdf_file = sample_git_repo / "main.pdf"
+
+    def fake_compile(*args: object, **kwargs: object) -> CompileResult:
+        pdf_file.write_bytes(b"%PDF-1.4\n%test\n")
+        return CompileResult(
+            success=True,
+            pdf_path=str(pdf_file),
+            engine="pdflatex",
+            duration_ms=33,
+            errors=[],
+            warnings=[],
+            raw_log_excerpt="ok",
+        )
+
+    fake_comp = MagicMock()
+    fake_comp.compile.side_effect = fake_compile
+    monkeypatch.setattr(web_app_module, "LatexCompiler", lambda: fake_comp)
+
+    comp_res = client.post("/api/compile", json={})
+    assert comp_res.status_code == 200
+    assert comp_res.json()["success"] is True
+
+    pdf_res = client.get("/api/pdf")
+    assert pdf_res.status_code == 200
+    assert pdf_res.headers["content-type"] == "application/pdf"
+
+    # Git status & commit
+    (sample_git_repo / "main.tex").write_text("web edit\n", encoding="utf-8")
+    git_st = client.get("/api/git/status")
+    assert git_st.status_code == 200
+    assert git_st.json()["status"]["clean"] is False
+    assert "+web edit" in git_st.json()["diff"]
+
+    commit_res = client.post("/api/git/commit", json={"message": "Web commit", "push": False})
+    assert commit_res.status_code == 200
+    assert commit_res.json()["commit"] is not None
+
+    fake_gm = MagicMock()
+    fake_gm.commit.return_value = "abc1234"
+    fake_gm.push.return_value = "ok"
+    fake_gm.auto_backup.return_value = None
+    monkeypatch.setattr(web_app_module, "GitManager", lambda _p: fake_gm)
+    commit_push_res = client.post("/api/git/commit", json={"message": "Web push", "push": True})
+    assert commit_push_res.status_code == 200
+    assert commit_push_res.json()["pushed"] is True
+    fake_gm.push.assert_called_once()
+
+    # Mock Overleaf client
+    fake_ol = MagicMock()
+    fake_ol.pull.return_value = ["main.tex"]
+    fake_ol.push.return_value = ["main.tex"]
+    fake_ol.login_cookie.return_value = {"ok": True}
+    monkeypatch.setattr(web_app_module, "OverleafClient", lambda: fake_ol)
+
+    assert client.post("/api/overleaf/pull", json={"auto_backup": True}).status_code == 200
+    assert client.post("/api/overleaf/push").status_code == 200
+    assert (
+        client.post("/api/overleaf/login", json={"cookie": "overleaf_session2=ok"}).status_code
+        == 200
+    )
+
+    # Auth error returns 401
+    fake_ol.pull.side_effect = OverleafAuthError("session expired")
+    assert client.post("/api/overleaf/pull", json={"auto_backup": False}).status_code == 401
+
+    # Events endpoint & WebSocket real-time stream
+    events_res = client.get("/api/events")
+    assert events_res.status_code == 200
+    assert len(events_res.json()["events"]) >= 1
+
+    with client.websocket_connect("/ws/events") as ws:
+        client.post("/api/overleaf/push")
+        msg = ws.receive_json()
+        assert msg["event_type"] == "overleaf_push"

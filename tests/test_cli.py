@@ -1,0 +1,189 @@
+"""TDD tests for leafgit.cli."""
+
+from __future__ import annotations
+
+from pathlib import Path
+from unittest.mock import MagicMock
+
+import pytest
+from typer.testing import CliRunner
+
+from leafgit import cli
+from leafgit.compiler import CompileErrorItem, CompileResult
+from leafgit.overleaf_wrapper import OverleafAuthError
+
+runner = CliRunner()
+
+
+def test_project_add_list_use_remove_cli(config_dir: Path, sample_git_repo: Path) -> None:
+    res = runner.invoke(
+        cli.app,
+        [
+            "project",
+            "add",
+            "paper1",
+            str(sample_git_repo),
+            "--overleaf-id",
+            "ol_123",
+            "--main-tex",
+            "main.tex",
+            "--engine",
+            "pdflatex",
+        ],
+    )
+    assert res.exit_code == 0, res.output
+    assert "paper1" in res.output
+
+    # Duplicate fails cleanly
+    res_dup = runner.invoke(
+        cli.app,
+        ["project", "add", "paper1", str(sample_git_repo), "--overleaf-id", "ol_123"],
+    )
+    assert res_dup.exit_code == 1
+
+    res_list = runner.invoke(cli.app, ["project", "list"])
+    assert res_list.exit_code == 0
+    assert "paper1" in res_list.output
+    assert "ol_123" in res_list.output
+
+    res_use = runner.invoke(cli.app, ["project", "use", "paper1"])
+    assert res_use.exit_code == 0
+
+    res_use_bad = runner.invoke(cli.app, ["project", "use", "missing"])
+    assert res_use_bad.exit_code == 1
+
+    res_rm = runner.invoke(cli.app, ["project", "remove", "paper1"])
+    assert res_rm.exit_code == 0
+
+    res_rm_bad = runner.invoke(cli.app, ["project", "remove", "paper1"])
+    assert res_rm_bad.exit_code == 1
+
+    res_list_empty = runner.invoke(cli.app, ["project", "list"])
+    assert res_list_empty.exit_code == 0
+    assert "No projects" in res_list_empty.output
+
+
+def test_login_and_status_cli(
+    config_dir: Path, sample_git_repo: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    fake_ol = MagicMock()
+    fake_ol.login_cookie.return_value = {"ok": True}
+    fake_ol.check_session.return_value = True
+    monkeypatch.setattr(cli, "OverleafClient", lambda: fake_ol)
+
+    res_login = runner.invoke(cli.app, ["login", "--cookie", "overleaf_session2=xyz"])
+    assert res_login.exit_code == 0
+
+    # Status with no project
+    res_st_empty = runner.invoke(cli.app, ["status"])
+    assert res_st_empty.exit_code == 0
+
+    # Add project and check status
+    runner.invoke(
+        cli.app,
+        ["project", "add", "paper1", str(sample_git_repo), "--overleaf-id", "ol_123"],
+    )
+    res_st = runner.invoke(cli.app, ["status"])
+    assert res_st.exit_code == 0
+    assert "paper1" in res_st.output
+
+    # Login failure
+    fake_ol.login_cookie.side_effect = OverleafAuthError("expired")
+    res_login_fail = runner.invoke(cli.app, ["login", "--cookie", "bad"])
+    assert res_login_fail.exit_code == 1
+
+
+def test_pull_push_compile_sync_cli(
+    config_dir: Path, sample_git_repo: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    runner.invoke(
+        cli.app,
+        ["project", "add", "paper1", str(sample_git_repo), "--overleaf-id", "ol_123"],
+    )
+
+    fake_ol = MagicMock()
+    fake_ol.pull.return_value = ["main.tex"]
+    fake_ol.push.return_value = ["main.tex"]
+    monkeypatch.setattr(cli, "OverleafClient", lambda: fake_ol)
+
+    fake_compiler = MagicMock()
+    fake_compiler.compile.return_value = CompileResult(
+        success=True,
+        pdf_path=str(sample_git_repo / "main.pdf"),
+        engine="pdflatex",
+        duration_ms=50,
+        errors=[],
+        warnings=[],
+        raw_log_excerpt="ok",
+    )
+    monkeypatch.setattr(cli, "LatexCompiler", lambda: fake_compiler)
+
+    # Pull with backup
+    (sample_git_repo / "main.tex").write_text("local edit\n", encoding="utf-8")
+    res_pull = runner.invoke(cli.app, ["pull"])
+    assert res_pull.exit_code == 0, res_pull.output
+    assert "Pulled 1 file(s)" in res_pull.output
+
+    # Pull without backup
+    res_pull_nb = runner.invoke(cli.app, ["pull", "--no-backup"])
+    assert res_pull_nb.exit_code == 0
+
+    # Push (--no-github so no remote needed)
+    (sample_git_repo / "main.tex").write_text("push edit\n", encoding="utf-8")
+    res_push = runner.invoke(cli.app, ["push", "--message", "Sync edit", "--no-github"])
+    assert res_push.exit_code == 0, res_push.output
+    assert "Pushed 1 file(s)" in res_push.output
+
+    # Push with GitHub push mocked
+    fake_gm = MagicMock()
+    fake_gm.commit.return_value = "abc1234"
+    fake_gm.push.return_value = "pushed"
+    fake_gm.auto_backup.return_value = None
+    monkeypatch.setattr(cli, "GitManager", lambda _p: fake_gm)
+    res_push_gh = runner.invoke(cli.app, ["push", "--message", "With GH"])
+    assert res_push_gh.exit_code == 0
+    fake_gm.push.assert_called_once()
+
+    # Compile success
+    res_comp = runner.invoke(cli.app, ["compile"])
+    assert res_comp.exit_code == 0
+    assert "Compiled successfully" in res_comp.output
+
+    # Compile failure
+    fake_compiler.compile.return_value = CompileResult(
+        success=False,
+        pdf_path=None,
+        engine="pdflatex",
+        duration_ms=20,
+        errors=[CompileErrorItem(file="main.tex", line=3, message="Undefined", severity="error")],
+        warnings=[],
+        raw_log_excerpt="err",
+    )
+    res_comp_fail = runner.invoke(cli.app, ["compile"])
+    assert res_comp_fail.exit_code == 1
+    assert "Undefined" in res_comp_fail.output
+
+    # Sync pull, push, both, invalid
+    assert runner.invoke(cli.app, ["sync", "--direction", "pull"]).exit_code == 0
+    assert runner.invoke(cli.app, ["sync", "--direction", "push"]).exit_code == 0
+    assert runner.invoke(cli.app, ["sync", "--direction", "both"]).exit_code == 0
+    assert runner.invoke(cli.app, ["sync", "--direction", "invalid"]).exit_code == 1
+
+
+def test_cli_ui_mcp_and_main(monkeypatch: pytest.MonkeyPatch) -> None:
+    uvicorn_run = MagicMock()
+    monkeypatch.setattr(cli.uvicorn, "run", uvicorn_run)
+    res_ui = runner.invoke(cli.app, ["ui", "--host", "127.0.0.1", "--port", "9999"])
+    assert res_ui.exit_code == 0
+    uvicorn_run.assert_called_once()
+
+    mcp_run = MagicMock()
+    monkeypatch.setattr(cli, "run_mcp_server", mcp_run)
+    res_mcp = runner.invoke(cli.app, ["mcp"])
+    assert res_mcp.exit_code == 0
+    mcp_run.assert_called_once()
+
+    app_mock = MagicMock()
+    monkeypatch.setattr(cli, "app", app_mock)
+    cli.main()
+    app_mock.assert_called_once()

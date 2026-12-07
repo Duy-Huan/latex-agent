@@ -1,0 +1,178 @@
+"""Local TeX Live compiler runner and compact log parser."""
+
+from __future__ import annotations
+
+import re
+import subprocess
+import time
+from pathlib import Path
+from typing import Literal
+
+from pydantic import BaseModel, Field
+
+SUPPORTED_ENGINES = {"pdflatex", "xelatex", "lualatex", "latexmk"}
+
+_FILE_LINE_ERR_RE = re.compile(r"^(?:\./)?([^\s:]+\.(?:tex|sty|cls|bib)):(\d+):\s*(.+)$")
+_BANG_ERR_RE = re.compile(r"^!\s*(.+)$")
+_LINE_NUM_RE = re.compile(r"^l\.(\d+)\b")
+_WARNING_RE = re.compile(r"^(?:LaTeX|Package\s+\S+)\s+Warning:\s*(.+)$")
+_INPUT_LINE_RE = re.compile(r"on input line (\d+)")
+
+
+class CompileErrorItem(BaseModel):
+    """Single parsed LaTeX error or warning."""
+
+    file: str | None = None
+    line: int | None = None
+    message: str
+    severity: Literal["error", "warning"] = "error"
+
+
+class CompileResult(BaseModel):
+    """Structured result of a local LaTeX compilation."""
+
+    success: bool
+    pdf_path: str | None = None
+    engine: str
+    duration_ms: int
+    errors: list[CompileErrorItem] = Field(default_factory=list)
+    warnings: list[CompileErrorItem] = Field(default_factory=list)
+    raw_log_excerpt: str = ""
+
+
+def parse_latex_log(log_text: str) -> tuple[list[CompileErrorItem], list[CompileErrorItem]]:
+    """Parse TeX/LaTeX stdout or .log text into compact structured errors and warnings."""
+    errors: list[CompileErrorItem] = []
+    warnings: list[CompileErrorItem] = []
+    lines = log_text.splitlines()
+
+    idx = 0
+    while idx < len(lines):
+        line = lines[idx].strip()
+
+        fl_match = _FILE_LINE_ERR_RE.match(line)
+        if fl_match:
+            errors.append(
+                CompileErrorItem(
+                    file=fl_match.group(1),
+                    line=int(fl_match.group(2)),
+                    message=fl_match.group(3).strip(),
+                    severity="error",
+                )
+            )
+            idx += 1
+            continue
+
+        bang_match = _BANG_ERR_RE.match(line)
+        if bang_match:
+            err_line: int | None = None
+            if idx + 1 < len(lines):
+                ln_match = _LINE_NUM_RE.match(lines[idx + 1].strip())
+                if ln_match:
+                    err_line = int(ln_match.group(1))
+            errors.append(
+                CompileErrorItem(
+                    file=None,
+                    line=err_line,
+                    message=bang_match.group(1).strip(),
+                    severity="error",
+                )
+            )
+            idx += 1
+            continue
+
+        warn_match = _WARNING_RE.match(line)
+        if warn_match:
+            msg = warn_match.group(1).strip()
+            line_match = _INPUT_LINE_RE.search(msg)
+            warnings.append(
+                CompileErrorItem(
+                    file=None,
+                    line=int(line_match.group(1)) if line_match else None,
+                    message=msg,
+                    severity="warning",
+                )
+            )
+
+        idx += 1
+
+    return errors, warnings
+
+
+class LatexCompiler:
+    """Executes TeX Live engines (pdflatex, xelatex, lualatex, latexmk) locally."""
+
+    def _build_command(self, engine: str, main_tex: str) -> list[str]:
+        if engine not in SUPPORTED_ENGINES:
+            raise ValueError(f"Unsupported LaTeX engine: {engine}")
+        if engine == "latexmk":
+            return ["latexmk", "-pdf", "-interaction=nonstopmode", "-file-line-error", main_tex]
+        return [engine, "-interaction=nonstopmode", "-file-line-error", main_tex]
+
+    def compile(
+        self,
+        project_dir: Path,
+        main_tex: str = "main.tex",
+        engine: str = "pdflatex",
+        timeout: int = 120,
+    ) -> CompileResult:
+        """Compile main_tex inside project_dir and return structured diagnostics."""
+        start = time.monotonic()
+        root = project_dir.resolve()
+        tex_path = root / main_tex
+        if not tex_path.exists():
+            return CompileResult(
+                success=False,
+                pdf_path=None,
+                engine=engine,
+                duration_ms=int((time.monotonic() - start) * 1000),
+                errors=[CompileErrorItem(file=main_tex, message=f"File not found: {main_tex}")],
+            )
+
+        cmd = self._build_command(engine, main_tex)
+        try:
+            proc = subprocess.run(
+                cmd,
+                cwd=root,
+                capture_output=True,
+                text=True,
+                timeout=timeout,
+                check=False,
+            )
+        except FileNotFoundError:
+            return CompileResult(
+                success=False,
+                pdf_path=None,
+                engine=engine,
+                duration_ms=int((time.monotonic() - start) * 1000),
+                errors=[CompileErrorItem(message=f"LaTeX engine '{engine}' is not installed.")],
+            )
+        except subprocess.TimeoutExpired:
+            return CompileResult(
+                success=False,
+                pdf_path=None,
+                engine=engine,
+                duration_ms=int((time.monotonic() - start) * 1000),
+                errors=[CompileErrorItem(message=f"Compilation timed out after {timeout}s.")],
+            )
+
+        log_path = tex_path.with_suffix(".log")
+        log_content = (
+            log_path.read_text(encoding="utf-8", errors="replace") if log_path.exists() else ""
+        )
+        combined = f"{proc.stdout}\n{proc.stderr}\n{log_content}".strip()
+        errors, warnings = parse_latex_log(combined)
+
+        pdf_candidate = tex_path.with_suffix(".pdf")
+        success = proc.returncode == 0 and pdf_candidate.exists()
+        duration_ms = int((time.monotonic() - start) * 1000)
+
+        return CompileResult(
+            success=success,
+            pdf_path=str(pdf_candidate) if success else None,
+            engine=engine,
+            duration_ms=duration_ms,
+            errors=errors,
+            warnings=warnings,
+            raw_log_excerpt=combined[-2000:],
+        )

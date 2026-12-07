@@ -1,0 +1,146 @@
+"""Multi-repository project registry for LeafGit."""
+
+from __future__ import annotations
+
+import os
+from pathlib import Path
+from typing import Literal
+
+import yaml
+from pydantic import BaseModel, Field
+
+LatexEngine = Literal["pdflatex", "xelatex", "lualatex", "latexmk"]
+
+
+class RegistryError(Exception):
+    """Base error for project registry operations."""
+
+
+class ProjectNotFoundError(RegistryError):
+    """Raised when a requested project or active project does not exist."""
+
+
+class ProjectAlreadyExistsError(RegistryError):
+    """Raised when attempting to register a project name that already exists."""
+
+
+class ProjectConfig(BaseModel):
+    """Configuration for a single local GitHub LaTeX repository linked to Overleaf."""
+
+    name: str
+    local_path: str
+    overleaf_id: str
+    main_tex: str = "main.tex"
+    engine: LatexEngine = "pdflatex"
+    branch: str = "main"
+
+    @property
+    def path(self) -> Path:
+        """Return resolved Path object for the local repository."""
+        return Path(self.local_path).expanduser().resolve()
+
+
+class RegistryData(BaseModel):
+    """Serializable registry state persisted in projects.yaml."""
+
+    active_project: str | None = None
+    projects: dict[str, ProjectConfig] = Field(default_factory=dict)
+
+
+def get_default_config_dir() -> Path:
+    """Return LeafGit config directory from LEAFGIT_CONFIG_DIR or ~/.config/leafgit."""
+    env_dir = os.environ.get("LEAFGIT_CONFIG_DIR")
+    if env_dir:
+        return Path(env_dir).expanduser()
+    return Path.home() / ".config" / "leafgit"
+
+
+class ProjectRegistry:
+    """Manages multiple LaTeX GitHub repositories mapped to Overleaf projects."""
+
+    def __init__(self, config_dir: Path | None = None) -> None:
+        self.config_dir = config_dir if config_dir is not None else get_default_config_dir()
+        self.config_dir.mkdir(parents=True, exist_ok=True)
+        self.registry_file = self.config_dir / "projects.yaml"
+        self._data = self.load()
+
+    def load(self) -> RegistryData:
+        """Load registry state from projects.yaml."""
+        if not self.registry_file.exists():
+            return RegistryData()
+        raw = yaml.safe_load(self.registry_file.read_text(encoding="utf-8"))
+        if not raw:
+            return RegistryData()
+        return RegistryData.model_validate(raw)
+
+    def save(self) -> None:
+        """Persist current registry state to projects.yaml."""
+        self.config_dir.mkdir(parents=True, exist_ok=True)
+        payload = self._data.model_dump(mode="json")
+        self.registry_file.write_text(
+            yaml.safe_dump(payload, sort_keys=True, allow_unicode=True),
+            encoding="utf-8",
+        )
+
+    def add_project(
+        self,
+        name: str,
+        local_path: str | Path,
+        overleaf_id: str,
+        main_tex: str = "main.tex",
+        engine: LatexEngine = "pdflatex",
+        branch: str = "main",
+    ) -> ProjectConfig:
+        """Register a new LaTeX project repository."""
+        if name in self._data.projects:
+            raise ProjectAlreadyExistsError(f"Project '{name}' already exists.")
+        project = ProjectConfig(
+            name=name,
+            local_path=str(Path(local_path).expanduser().resolve()),
+            overleaf_id=overleaf_id,
+            main_tex=main_tex,
+            engine=engine,
+            branch=branch,
+        )
+        self._data.projects[name] = project
+        if self._data.active_project is None:
+            self._data.active_project = name
+        self.save()
+        return project
+
+    def remove_project(self, name: str) -> None:
+        """Unregister a project by name."""
+        if name not in self._data.projects:
+            raise ProjectNotFoundError(f"Project '{name}' not found.")
+        del self._data.projects[name]
+        if self._data.active_project == name:
+            remaining = sorted(self._data.projects.keys())
+            self._data.active_project = remaining[0] if remaining else None
+        self.save()
+
+    def list_projects(self) -> list[ProjectConfig]:
+        """Return all registered projects sorted by name."""
+        return [self._data.projects[k] for k in sorted(self._data.projects.keys())]
+
+    def set_active(self, name: str) -> ProjectConfig:
+        """Switch the active project."""
+        if name not in self._data.projects:
+            raise ProjectNotFoundError(f"Project '{name}' not found.")
+        self._data.active_project = name
+        self.save()
+        return self._data.projects[name]
+
+    def get_active(self) -> ProjectConfig | None:
+        """Return the currently active project, or None if none registered."""
+        if self._data.active_project is None:
+            return None
+        return self._data.projects.get(self._data.active_project)
+
+    def get_project(self, name: str | None = None) -> ProjectConfig:
+        """Return the named project or the active project if name is omitted."""
+        target = name if name is not None else self._data.active_project
+        if target is None or target not in self._data.projects:
+            raise ProjectNotFoundError(
+                f"Project '{target}' not found." if target else "No active project configured."
+            )
+        return self._data.projects[target]

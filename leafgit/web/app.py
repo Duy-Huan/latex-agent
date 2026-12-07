@@ -1,0 +1,277 @@
+"""FastAPI backend for LeafGit Web IDE, PDF preview, Git/Overleaf sync, and WebSocket events."""
+
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Any
+
+from fastapi import FastAPI, HTTPException, Query, WebSocket
+from fastapi.responses import FileResponse, HTMLResponse
+from pydantic import BaseModel
+
+from leafgit.compiler import LatexCompiler
+from leafgit.event_bus import EventBus, SyncEvent
+from leafgit.git_ops import GitManager
+from leafgit.overleaf_wrapper import IGNORED_DIRS, OverleafAuthError, OverleafClient
+from leafgit.registry import (
+    LatexEngine,
+    ProjectAlreadyExistsError,
+    ProjectNotFoundError,
+    ProjectRegistry,
+)
+
+STATIC_DIR = Path(__file__).parent / "static"
+
+
+class AddProjectRequest(BaseModel):
+    name: str
+    local_path: str
+    overleaf_id: str
+    main_tex: str = "main.tex"
+    engine: LatexEngine = "pdflatex"
+
+
+class SaveFileRequest(BaseModel):
+    path: str
+    content: str
+
+
+class CompileRequest(BaseModel):
+    engine: str | None = None
+
+
+class GitCommitRequest(BaseModel):
+    message: str
+    push: bool = True
+
+
+class OverleafPullRequest(BaseModel):
+    auto_backup: bool = True
+
+
+class OverleafLoginRequest(BaseModel):
+    cookie: str
+
+
+def _safe_path(root: Path, rel_path: str) -> Path:
+    resolved_root = root.resolve()
+    target = (resolved_root / rel_path).resolve()
+    if not target.is_relative_to(resolved_root):
+        raise HTTPException(status_code=400, detail="Path escapes project directory.")
+    return target
+
+
+def create_app(config_dir: Path | None = None) -> FastAPI:
+    """Application factory for the LeafGit FastAPI Web IDE server."""
+    fastapi_app = FastAPI(title="LeafGit Web IDE & Sync Dashboard", version="0.1.0")
+    bus = EventBus(config_dir=config_dir)
+
+    def _registry() -> ProjectRegistry:
+        return ProjectRegistry(config_dir=config_dir)
+
+    def _active_project() -> Any:
+        try:
+            return _registry().get_project()
+        except ProjectNotFoundError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+    @fastapi_app.get("/", response_class=HTMLResponse)
+    def index() -> HTMLResponse:
+        html_path = STATIC_DIR / "index.html"
+        return HTMLResponse(content=html_path.read_text(encoding="utf-8"))
+
+    @fastapi_app.get("/api/projects")
+    def list_projects() -> dict[str, Any]:
+        reg = _registry()
+        active = reg.get_active()
+        return {
+            "active_project": active.name if active else None,
+            "projects": [p.model_dump() for p in reg.list_projects()],
+        }
+
+    @fastapi_app.post("/api/projects", status_code=201)
+    def add_project(req: AddProjectRequest) -> dict[str, Any]:
+        reg = _registry()
+        try:
+            proj = reg.add_project(
+                name=req.name,
+                local_path=req.local_path,
+                overleaf_id=req.overleaf_id,
+                main_tex=req.main_tex,
+                engine=req.engine,
+            )
+        except ProjectAlreadyExistsError as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
+        return proj.model_dump()
+
+    @fastapi_app.post("/api/projects/{name}/activate")
+    def activate_project(name: str) -> dict[str, Any]:
+        reg = _registry()
+        try:
+            proj = reg.set_active(name)
+        except ProjectNotFoundError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        bus.publish_sync(
+            SyncEvent(
+                event_type="project_switched", project=proj.name, message=f"Switched to {name}"
+            )
+        )
+        return proj.model_dump()
+
+    @fastapi_app.delete("/api/projects/{name}")
+    def delete_project(name: str) -> dict[str, str]:
+        reg = _registry()
+        try:
+            reg.remove_project(name)
+        except ProjectNotFoundError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        return {"removed": name}
+
+    @fastapi_app.get("/api/files")
+    def list_files() -> dict[str, Any]:
+        proj = _active_project()
+        root = proj.path
+        items: list[dict[str, Any]] = []
+        for path in sorted(root.rglob("*")):
+            if not path.is_file():
+                continue
+            rel = path.relative_to(root)
+            if any(part in IGNORED_DIRS for part in rel.parts):
+                continue
+            items.append({"path": rel.as_posix(), "size": path.stat().st_size})
+        return {"project": proj.name, "main_tex": proj.main_tex, "files": items}
+
+    @fastapi_app.get("/api/files/content")
+    def read_file(path: str = Query(...)) -> dict[str, str]:
+        proj = _active_project()
+        target = _safe_path(proj.path, path)
+        if not target.is_file():
+            raise HTTPException(status_code=404, detail=f"File not found: {path}")
+        return {"path": path, "content": target.read_text(encoding="utf-8", errors="replace")}
+
+    @fastapi_app.put("/api/files/content")
+    def save_file(req: SaveFileRequest) -> dict[str, Any]:
+        proj = _active_project()
+        target = _safe_path(proj.path, req.path)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(req.content, encoding="utf-8")
+        bus.publish_sync(
+            SyncEvent(
+                event_type="file_saved",
+                project=proj.name,
+                message=f"Saved {req.path}",
+                payload={"path": req.path},
+            )
+        )
+        return {"saved": req.path, "bytes": len(req.content.encode("utf-8"))}
+
+    @fastapi_app.post("/api/compile")
+    def compile_project(req: CompileRequest) -> dict[str, Any]:
+        proj = _active_project()
+        res = LatexCompiler().compile(
+            project_dir=proj.path,
+            main_tex=proj.main_tex,
+            engine=req.engine or proj.engine,
+        )
+        bus.publish_sync(
+            SyncEvent(
+                event_type="compile_finished",
+                project=proj.name,
+                message="Compiled successfully" if res.success else "Compilation failed",
+                payload={"success": res.success, "duration_ms": res.duration_ms},
+            )
+        )
+        return res.model_dump()
+
+    @fastapi_app.get("/api/pdf")
+    def get_pdf() -> FileResponse:
+        proj = _active_project()
+        pdf_path = (proj.path / proj.main_tex).with_suffix(".pdf")
+        if not pdf_path.exists():
+            raise HTTPException(status_code=404, detail="Compiled PDF not found. Compile first.")
+        return FileResponse(pdf_path, media_type="application/pdf", filename=pdf_path.name)
+
+    @fastapi_app.get("/api/git/status")
+    def git_status() -> dict[str, Any]:
+        proj = _active_project()
+        gm = GitManager(proj.path)
+        return {
+            "project": proj.name,
+            "status": gm.status().model_dump(),
+            "diff": gm.diff(),
+            "log": gm.log(limit=15),
+        }
+
+    @fastapi_app.post("/api/git/commit")
+    def git_commit(req: GitCommitRequest) -> dict[str, Any]:
+        proj = _active_project()
+        gm = GitManager(proj.path)
+        sha = gm.commit(req.message, add_all=True)
+        if req.push:
+            gm.push()
+        bus.publish_sync(
+            SyncEvent(
+                event_type="git_commit",
+                project=proj.name,
+                message=f"Committed {sha or 'clean'}",
+                payload={"commit": sha, "pushed": req.push},
+            )
+        )
+        return {"commit": sha, "pushed": req.push}
+
+    @fastapi_app.post("/api/overleaf/pull")
+    def overleaf_pull(req: OverleafPullRequest) -> dict[str, Any]:
+        proj = _active_project()
+        gm = GitManager(proj.path)
+        backup_sha = gm.auto_backup("pre-pull") if req.auto_backup else None
+        try:
+            files = OverleafClient().pull(proj.overleaf_id, proj.path)
+        except OverleafAuthError as exc:
+            raise HTTPException(status_code=401, detail=str(exc)) from exc
+        bus.publish_sync(
+            SyncEvent(
+                event_type="overleaf_pull",
+                project=proj.name,
+                message=f"Pulled {len(files)} file(s) from Overleaf",
+                payload={"files": files, "backup_commit": backup_sha},
+            )
+        )
+        return {"backup_commit": backup_sha, "files": files}
+
+    @fastapi_app.post("/api/overleaf/push")
+    def overleaf_push() -> dict[str, Any]:
+        proj = _active_project()
+        files = OverleafClient().push(proj.overleaf_id, proj.path)
+        bus.publish_sync(
+            SyncEvent(
+                event_type="overleaf_push",
+                project=proj.name,
+                message=f"Pushed {len(files)} file(s) to Overleaf",
+                payload={"files": files},
+            )
+        )
+        return {"files": files}
+
+    @fastapi_app.post("/api/overleaf/login")
+    def overleaf_login(req: OverleafLoginRequest) -> dict[str, Any]:
+        return OverleafClient().login_cookie(req.cookie)
+
+    @fastapi_app.get("/api/events")
+    def get_events(limit: int = Query(50, ge=1, le=200)) -> dict[str, Any]:
+        return {"events": [e.model_dump() for e in bus.recent_events(limit=limit)]}
+
+    @fastapi_app.websocket("/ws/events")
+    async def ws_events(websocket: WebSocket) -> None:
+        await websocket.accept()
+        queue = bus.subscribe()
+        try:
+            while True:
+                event = await queue.get()
+                await websocket.send_json(event.model_dump())
+        finally:
+            bus.unsubscribe(queue)
+
+    return fastapi_app
+
+
+app = create_app()
