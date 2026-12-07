@@ -216,3 +216,50 @@ def test_notebooklm_mcp_web_and_cli(tmp_path: Path, monkeypatch: Any) -> None:
     ask_res = runner.invoke(cli_app, ["nlm", "ask", "Key contribution?"])
     assert ask_res.exit_code == 0
     assert "Grounded answer" in ask_res.stdout
+
+
+def test_notebooklm_studio_notes_and_rest_api(tmp_path: Path, monkeypatch: Any) -> None:
+    cfg_dir, repo_dir = _init_paper_repo(tmp_path, monkeypatch)
+    bridge = NotebookLMBridge(repo_dir)
+
+    # Corrupt studio notes JSON recovery
+    bridge.notes_path.write_text("{corrupt", encoding="utf-8")
+    assert bridge.status()["studio_notes"] == []
+
+    # Empty content validation
+    with pytest.raises(ValueError, match="Note content cannot be empty"):
+        bridge.save_note("Title", "   ")
+
+    # Save & delete note directly via bridge
+    saved = bridge.save_note(
+        title="Baseline Matrix",
+        content="| Model | Acc |\n|---|---|\n| Ours | 94.2% |",
+        kind="briefing",
+    )
+    assert saved["id"]
+    assert saved["title"] == "Baseline Matrix"
+    assert len(bridge.status()["studio_notes"]) == 1
+    assert bridge.delete_note("non-existent-id") is False
+    assert bridge.delete_note(saved["id"]) is True
+    assert bridge.status()["studio_notes"] == []
+
+    # Web REST API: POST /api/notebooklm/notes & DELETE /api/notebooklm/notes/{note_id}
+    client = TestClient(create_app(config_dir=cfg_dir))
+    assert (
+        client.post("/api/notebooklm/notes", json={"title": "Empty", "content": "  "}).status_code
+        == 400
+    )
+    create_resp = client.post(
+        "/api/notebooklm/notes",
+        json={
+            "title": "Reviewer FAQ",
+            "content": "Grounded answer with [1] citation.",
+            "kind": "note",
+        },
+    )
+    assert create_resp.status_code == 200
+    note_id = create_resp.json()["note"]["id"]
+    assert len(client.get("/api/notebooklm/status").json()["studio_notes"]) == 1
+    assert client.delete("/api/notebooklm/notes/missing-id").status_code == 404
+    assert client.delete(f"/api/notebooklm/notes/{note_id}").status_code == 200
+    assert client.get("/api/notebooklm/status").json()["studio_notes"] == []

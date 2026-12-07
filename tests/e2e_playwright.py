@@ -348,18 +348,9 @@ def run_e2e(screenshots_dir: Path) -> None:
                     timeout=10000,
                 )
                 assert page.locator("#bibDetailLinks a[href*='scholar.google.com']").is_visible()
-                # Bind a NotebookLM (notebooklm-py) notebook 1-to-1 in Tab 4
-                page.fill("#nlmNotebookIdInput", "nb-icml-2026-demo")
-                page.fill("#nlmNotebookTitleInput", "ICML 2026 References")
-                page.click("#btnNlmBind")
-                page.wait_for_function(
-                    "document.getElementById('nlmBoundBadge')"
-                    ".textContent.includes('ICML 2026 References')",
-                    timeout=10000,
-                )
                 shot_bib = screenshots_dir / "leafgit_references_bib.png"
                 page.screenshot(path=str(shot_bib), full_page=False)
-                print(f"[PASS] Tab 4 Reference Manager + NotebookLM Bind -> {shot_bib}")
+                print(f"[PASS] Tab 4 Reference Manager -> {shot_bib}")
 
                 # 9. Switch to Tab 5 (Claude/Gemini Web-Style AI Sessions + Multimodal + PTY)
                 page.evaluate(
@@ -619,6 +610,33 @@ def run_e2e(screenshots_dir: Path) -> None:
                 shot_orch = screenshots_dir / "leafgit_paper_orchestra.png"
                 page.screenshot(path=str(shot_orch), full_page=False)
                 print(f"[PASS] Tab 6 Orchestra + Core/Repo Skills + Revise -> {shot_orch}")
+
+                # 11. Switch to Tab 7 (Google NotebookLM Web-Style 3-Pane Studio)
+                page.click("#tabBtnNotebookLM")
+                page.fill("#nlmNotebookIdInput", "nb-icml-2026-demo")
+                page.fill("#nlmNotebookTitleInput", "ICML 2026 References")
+                page.click("#btnNlmBind")
+                page.wait_for_function(
+                    "document.getElementById('nlmBoundBadge')"
+                    ".textContent.includes('ICML 2026 References')",
+                    timeout=10000,
+                )
+                page.click("#btnNlmToggleAddNote")
+                page.fill("#nlmNoteTitleInput", "Baseline Comparison Matrix")
+                page.fill(
+                    "#nlmNoteContentInput",
+                    "Vaswani2017 uses O(n^2) attention; LeafGit grounds citations with "
+                    "90% fewer tokens.",
+                )
+                page.click("#btnNlmSaveNote")
+                page.wait_for_function(
+                    "document.getElementById('nlmStudioNotesList')"
+                    ".textContent.includes('Baseline Comparison Matrix')",
+                    timeout=10000,
+                )
+                shot_nlm = screenshots_dir / "leafgit_notebooklm_studio.png"
+                page.screenshot(path=str(shot_nlm), full_page=False)
+                print(f"[PASS] Tab 7 NotebookLM 3-Pane Studio -> {shot_nlm}")
 
                 browser.close()
         finally:
