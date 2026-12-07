@@ -9,6 +9,8 @@ import zipfile
 from pathlib import Path
 from typing import Any
 
+from pydantic import BaseModel, Field
+
 AUTH_ERROR_MARKERS = (
     "401",
     "unauthorized",
@@ -49,6 +51,15 @@ TEXT_SUFFIXES = {
     ".yml",
     ".tikz",
 }
+
+
+class WorktreeParity(BaseModel):
+    """Comparison between local Git worktree files and remote Overleaf files."""
+
+    in_sync: bool
+    matched: list[str] = Field(default_factory=list)
+    only_local: list[str] = Field(default_factory=list)
+    only_remote: list[str] = Field(default_factory=list)
 
 
 class OverleafError(Exception):
@@ -137,11 +148,23 @@ class OverleafClient:
             return list(data.get("files", []))
         return list(data)
 
-    def pull(self, project_id: str, dest_dir: Path) -> list[str]:
-        """Download an Overleaf project archive and safely extract it into dest_dir."""
+    def _prune_empty_dirs(self, root: Path) -> None:
+        for directory in sorted(
+            (p for p in root.rglob("*") if p.is_dir()),
+            key=lambda p: len(p.parts),
+            reverse=True,
+        ):
+            rel_parts = directory.relative_to(root).parts
+            if any(part in IGNORED_DIRS for part in rel_parts):
+                continue
+            if not any(directory.iterdir()):
+                directory.rmdir()
+
+    def pull(self, project_id: str, dest_dir: Path, mirror: bool = True) -> list[str]:
+        """Download Overleaf project archive and mirror it into dest_dir for worktree parity."""
         dest_root = dest_dir.resolve()
         dest_root.mkdir(parents=True, exist_ok=True)
-        extracted: list[str] = []
+        extracted: set[str] = set()
 
         with tempfile.TemporaryDirectory(prefix="leafgit_ol_") as tmpdir:
             zip_path = Path(tmpdir) / "project.zip"
@@ -159,7 +182,14 @@ class OverleafClient:
                         raise OverleafCommandError(f"Unsafe zip path detected: {info.filename}")
                     target.parent.mkdir(parents=True, exist_ok=True)
                     target.write_bytes(zf.read(info.filename))
-                    extracted.append(target.relative_to(dest_root).as_posix())
+                    extracted.add(target.relative_to(dest_root).as_posix())
+
+        if mirror:
+            for existing in self._collect_local_files(dest_root):
+                rel_posix = existing.relative_to(dest_root).as_posix()
+                if rel_posix not in extracted:
+                    existing.unlink()
+            self._prune_empty_dirs(dest_root)
 
         return sorted(extracted)
 
@@ -178,24 +208,59 @@ class OverleafClient:
             collected.append(path)
         return collected
 
-    def push(self, project_id: str, src_dir: Path, files: list[str] | None = None) -> list[str]:
-        """Push local LaTeX and asset files to an Overleaf project."""
-        src_root = src_dir.resolve()
+    def check_parity(self, project_id: str, local_dir: Path) -> WorktreeParity:
+        """Compare local Git worktree files against remote Overleaf files."""
+        src_root = local_dir.resolve()
+        local_set = {
+            p.relative_to(src_root).as_posix() for p in self._collect_local_files(src_root)
+        }
         remote_files = self.list_files(project_id)
-        remote_paths = {
+        remote_set = {
             str(item.get("path", "")).lstrip("/") for item in remote_files if item.get("path")
         }
+        matched = sorted(local_set & remote_set)
+        only_local = sorted(local_set - remote_set)
+        only_remote = sorted(remote_set - local_set)
+        return WorktreeParity(
+            in_sync=not only_local and not only_remote,
+            matched=matched,
+            only_local=only_local,
+            only_remote=only_remote,
+        )
 
+    def push(
+        self,
+        project_id: str,
+        src_dir: Path,
+        files: list[str] | None = None,
+        mirror: bool = True,
+    ) -> list[str]:
+        """Push local LaTeX and asset files to Overleaf, mirroring deletions when mirror=True."""
+        src_root = src_dir.resolve()
+        remote_files = self.list_files(project_id)
+        remote_by_path = {
+            str(item.get("path", "")).lstrip("/"): item for item in remote_files if item.get("path")
+        }
+
+        local_files = self._collect_local_files(src_root, files)
+        local_rel_set: set[str] = set()
         pushed: list[str] = []
-        for local_file in self._collect_local_files(src_root, files):
+        for local_file in local_files:
             rel_posix = local_file.relative_to(src_root).as_posix()
+            local_rel_set.add(rel_posix)
             if local_file.suffix.lower() in TEXT_SUFFIXES:
                 content = local_file.read_text(encoding="utf-8")
-                if rel_posix not in remote_paths:
+                if rel_posix not in remote_by_path:
                     self._run(["create-doc", project_id, rel_posix])
                 self._run(["edit", project_id, rel_posix, "--content", content])
             else:
                 self._run(["upload", project_id, str(local_file)])
             pushed.append(rel_posix)
+
+        if mirror and files is None:
+            for remote_path, item in remote_by_path.items():
+                doc_id = item.get("id")
+                if remote_path not in local_rel_set and doc_id:
+                    self._run(["delete-doc", project_id, str(doc_id)])
 
         return sorted(pushed)

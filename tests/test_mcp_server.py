@@ -101,3 +101,36 @@ def test_run_mcp_server_invokes_stdio(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(mcp_server.mcp, "run", run_mock)
     mcp_server.run_mcp_server()
     run_mock.assert_called_once_with(transport="stdio")
+
+
+def test_mcp_parity_manifest_and_invoke_tool(
+    config_dir: Path, sample_git_repo: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from leafgit.overleaf_wrapper import WorktreeParity
+
+    reg = ProjectRegistry(config_dir=config_dir)
+    reg.add_project(name="paper1", local_path=sample_git_repo, overleaf_id="ol_123")
+
+    fake_ol = MagicMock()
+    fake_ol.check_parity.return_value = WorktreeParity(
+        in_sync=True,
+        matched=["main.tex", "refs.bib"],
+        only_local=[],
+        only_remote=[],
+    )
+    monkeypatch.setattr(mcp_server, "OverleafClient", lambda: fake_ol)
+
+    parity = mcp_server.check_worktree_parity()
+    assert parity["in_sync"] is True
+    assert parity["matched"] == ["main.tex", "refs.bib"]
+
+    manifest = mcp_server.get_mcp_tools_manifest()
+    names = [t["name"] for t in manifest]
+    assert "list_projects" in names
+    assert "check_worktree_parity" in names
+
+    res = mcp_server.invoke_mcp_tool("list_projects", {})
+    assert res["active_project"] == "paper1"
+
+    with pytest.raises(KeyError, match="Unknown MCP tool"):
+        mcp_server.invoke_mcp_tool("does_not_exist", {})

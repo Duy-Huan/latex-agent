@@ -156,7 +156,7 @@ def sync_pull_overleaf(project: str | None = None, auto_backup: bool = True) -> 
 
 @mcp.tool()
 def sync_push_overleaf(project: str | None = None) -> dict[str, Any]:
-    """Push local LaTeX and figure files to Overleaf."""
+    """Push local LaTeX and figure files to Overleaf, mirroring Git worktree deletions."""
     proj = _resolve_project(project)
     files = OverleafClient().push(proj.overleaf_id, proj.path)
     EventBus().publish_sync(
@@ -168,6 +168,62 @@ def sync_push_overleaf(project: str | None = None) -> dict[str, Any]:
         )
     )
     return {"project": proj.name, "files": files}
+
+
+@mcp.tool()
+def check_worktree_parity(project: str | None = None) -> dict[str, Any]:
+    """Verify exact 1-to-1 file parity between local Git worktree and remote Overleaf."""
+    proj = _resolve_project(project)
+    parity = OverleafClient().check_parity(proj.overleaf_id, proj.path)
+    return {"project": proj.name, **parity.model_dump()}
+
+
+MCP_TOOL_FUNCTIONS: dict[str, Any] = {
+    "list_projects": list_projects,
+    "switch_project": switch_project,
+    "read_latex_file": read_latex_file,
+    "write_latex_file": write_latex_file,
+    "compile_project": compile_project,
+    "git_status_and_diff": git_status_and_diff,
+    "git_commit_and_push": git_commit_and_push,
+    "sync_pull_overleaf": sync_pull_overleaf,
+    "sync_push_overleaf": sync_push_overleaf,
+    "check_worktree_parity": check_worktree_parity,
+}
+
+
+def get_mcp_tools_manifest() -> list[dict[str, Any]]:
+    """Return metadata and parameter schemas for all registered LeafGit MCP tools."""
+    import inspect
+
+    manifest: list[dict[str, Any]] = []
+    for name, fn in MCP_TOOL_FUNCTIONS.items():
+        sig = inspect.signature(fn)
+        params: list[dict[str, Any]] = []
+        for pname, param in sig.parameters.items():
+            params.append(
+                {
+                    "name": pname,
+                    "required": param.default is inspect.Parameter.empty,
+                    "default": None if param.default is inspect.Parameter.empty else param.default,
+                }
+            )
+        manifest.append(
+            {
+                "name": name,
+                "description": (inspect.getdoc(fn) or "").strip(),
+                "parameters": params,
+            }
+        )
+    return manifest
+
+
+def invoke_mcp_tool(tool_name: str, arguments: dict[str, Any]) -> Any:
+    """Invoke a registered LeafGit MCP tool by name with keyword arguments."""
+    if tool_name not in MCP_TOOL_FUNCTIONS:
+        raise KeyError(f"Unknown MCP tool: {tool_name}")
+    fn = MCP_TOOL_FUNCTIONS[tool_name]
+    return fn(**arguments)
 
 
 def run_mcp_server() -> None:

@@ -189,3 +189,44 @@ def test_compile_pdf_git_overleaf_and_websocket(
         client.post("/api/overleaf/push")
         msg = ws.receive_json()
         assert msg["event_type"] == "overleaf_push"
+
+    # Worktree parity endpoint
+    from leafgit.overleaf_wrapper import WorktreeParity
+
+    fake_ol.check_parity.return_value = WorktreeParity(
+        in_sync=True, matched=["main.tex"], only_local=[], only_remote=[]
+    )
+    parity_res = client.get("/api/overleaf/parity")
+    assert parity_res.status_code == 200
+    assert parity_res.json()["in_sync"] is True
+
+    fake_ol.check_parity.side_effect = OverleafAuthError("expired")
+    assert client.get("/api/overleaf/parity").status_code == 401
+
+    # MCP Server UI API endpoints
+    tools_res = client.get("/api/mcp/tools")
+    assert tools_res.status_code == 200
+    body = tools_res.json()
+    assert body["server_name"] == "leafgit"
+    assert len(body["tools"]) >= 10
+    assert "podman" in body["configs"]["podman"]
+
+    monkeypatch.delenv("LEAFGIT_CONFIG_DIR", raising=False)
+    call_res = client.post("/api/mcp/call", json={"tool": "list_projects", "arguments": {}})
+    assert call_res.status_code == 200
+    assert call_res.json()["result"]["active_project"] == "paper1"
+
+    monkeypatch.setenv("LEAFGIT_CONFIG_DIR", str(config_dir))
+    call_res2 = client.post("/api/mcp/call", json={"tool": "list_projects", "arguments": {}})
+    assert call_res2.status_code == 200
+
+    assert (
+        client.post("/api/mcp/call", json={"tool": "unknown_tool", "arguments": {}}).status_code
+        == 404
+    )
+    assert (
+        client.post(
+            "/api/mcp/call", json={"tool": "read_latex_file", "arguments": {"bad_arg": 1}}
+        ).status_code
+        == 400
+    )

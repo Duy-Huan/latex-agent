@@ -53,6 +53,11 @@ class OverleafLoginRequest(BaseModel):
     cookie: str
 
 
+class McpCallRequest(BaseModel):
+    tool: str
+    arguments: dict[str, Any] = {}
+
+
 def _safe_path(root: Path, rel_path: str) -> Path:
     resolved_root = root.resolve()
     target = (resolved_root / rel_path).resolve()
@@ -255,6 +260,79 @@ def create_app(config_dir: Path | None = None) -> FastAPI:
     @fastapi_app.post("/api/overleaf/login")
     def overleaf_login(req: OverleafLoginRequest) -> dict[str, Any]:
         return OverleafClient().login_cookie(req.cookie)
+
+    @fastapi_app.get("/api/overleaf/parity")
+    def overleaf_parity() -> dict[str, Any]:
+        proj = _active_project()
+        try:
+            parity = OverleafClient().check_parity(proj.overleaf_id, proj.path)
+        except OverleafAuthError as exc:
+            raise HTTPException(status_code=401, detail=str(exc)) from exc
+        return {"project": proj.name, **parity.model_dump()}
+
+    @fastapi_app.get("/api/mcp/tools")
+    def mcp_tools() -> dict[str, Any]:
+        import json
+
+        from leafgit.mcp_server import get_mcp_tools_manifest
+
+        podman_cfg = {
+            "mcpServers": {
+                "leafgit": {
+                    "command": "podman",
+                    "args": ["exec", "-i", "leafgit", "lgit", "mcp"],
+                }
+            }
+        }
+        local_cfg = {
+            "mcpServers": {
+                "leafgit": {
+                    "command": "lgit",
+                    "args": ["mcp"],
+                }
+            }
+        }
+        return {
+            "server_name": "leafgit",
+            "transport": "stdio",
+            "tools": get_mcp_tools_manifest(),
+            "configs": {
+                "podman": json.dumps(podman_cfg, indent=2),
+                "local": json.dumps(local_cfg, indent=2),
+            },
+        }
+
+    @fastapi_app.post("/api/mcp/call")
+    def mcp_call(req: McpCallRequest) -> dict[str, Any]:
+        import os
+
+        from leafgit.mcp_server import invoke_mcp_tool
+
+        prev_cfg = os.environ.get("LEAFGIT_CONFIG_DIR")
+        if config_dir is not None:
+            os.environ["LEAFGIT_CONFIG_DIR"] = str(config_dir)
+        try:
+            result = invoke_mcp_tool(req.tool, req.arguments)
+        except KeyError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        except (TypeError, ValueError, FileNotFoundError) as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        finally:
+            if config_dir is not None:
+                if prev_cfg is None:
+                    os.environ.pop("LEAFGIT_CONFIG_DIR", None)
+                else:
+                    os.environ["LEAFGIT_CONFIG_DIR"] = prev_cfg
+
+        bus.publish_sync(
+            SyncEvent(
+                event_type="mcp_tool_called",
+                project=None,
+                message=f"MCP tool '{req.tool}' executed from Web UI",
+                payload={"tool": req.tool},
+            )
+        )
+        return {"tool": req.tool, "result": result}
 
     @fastapi_app.get("/api/events")
     def get_events(limit: int = Query(50, ge=1, le=200)) -> dict[str, Any]:

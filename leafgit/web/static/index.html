@@ -42,6 +42,9 @@
       <button id="tabBtnSync" onclick="switchTab('sync')" class="px-3 py-1 text-xs font-medium rounded-md text-slate-300 hover:text-white">
         2. Git &amp; Sync Monitor
       </button>
+      <button id="tabBtnMcp" onclick="switchTab('mcp')" class="px-3 py-1 text-xs font-medium rounded-md text-slate-300 hover:text-white">
+        3. MCP Server
+      </button>
     </nav>
 
     <!-- Action Buttons -->
@@ -167,10 +170,91 @@
       </div>
     </div>
 
+    <!-- Git Worktree <-> Overleaf Parity Card -->
+    <div class="bg-slate-900 border border-slate-800 rounded-xl p-4 space-y-3">
+      <div class="flex items-center justify-between">
+        <div class="flex items-center gap-3">
+          <h3 class="text-sm font-semibold text-slate-200">Git Worktree ↔ Overleaf Exact Parity</h3>
+          <span id="parityBadge" class="text-xs px-2 py-0.5 rounded bg-slate-800 border border-slate-700 text-slate-300">Not checked</span>
+        </div>
+        <button id="btnCheckParity" onclick="checkParity()" class="px-3 py-1 rounded bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-semibold text-emerald-400">
+          ↻ Check Parity
+        </button>
+      </div>
+      <div id="parityDetails" class="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs font-mono">
+        <div class="bg-slate-950 p-3 rounded border border-slate-800">
+          <div class="text-emerald-400 font-semibold mb-1">Matched Files</div>
+          <div id="parityMatched" class="text-slate-300">-</div>
+        </div>
+        <div class="bg-slate-950 p-3 rounded border border-slate-800">
+          <div class="text-amber-400 font-semibold mb-1">Only in Local Git</div>
+          <div id="parityLocal" class="text-slate-300">-</div>
+        </div>
+        <div class="bg-slate-950 p-3 rounded border border-slate-800">
+          <div class="text-sky-400 font-semibold mb-1">Only on Overleaf</div>
+          <div id="parityRemote" class="text-slate-300">-</div>
+        </div>
+      </div>
+    </div>
+
     <!-- Commit History -->
     <div class="bg-slate-900 border border-slate-800 rounded-xl p-4">
       <h3 class="text-sm font-semibold text-slate-200 mb-2">Recent Git Commits</h3>
       <ul id="gitLog" class="space-y-1 text-xs font-mono text-slate-300"></ul>
+    </div>
+  </main>
+
+  <!-- TAB 3: MCP Server Inspector & Interactive Playground -->
+  <main id="tabMcp" class="hidden flex-1 overflow-y-auto p-6 space-y-6 bg-slate-950">
+    <!-- Top Status & Client Config Cards -->
+    <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+      <div class="bg-slate-900 border border-slate-800 rounded-xl p-4 space-y-2">
+        <div class="flex items-center justify-between">
+          <h2 class="text-sm font-semibold text-emerald-400">FastMCP Server — Podman Container Config</h2>
+          <span id="mcpServerBadge" class="text-xs px-2 py-0.5 rounded bg-emerald-900/50 text-emerald-300 border border-emerald-700/50">stdio • ready</span>
+        </div>
+        <p class="text-xs text-slate-400">Paste into Claude Code / Antigravity <code class="text-slate-200">.mcp.json</code>:</p>
+        <pre id="mcpConfigPodman" class="bg-slate-950 p-3 rounded border border-slate-800 text-xs font-mono text-emerald-300 overflow-x-auto"></pre>
+      </div>
+      <div class="bg-slate-900 border border-slate-800 rounded-xl p-4 space-y-2">
+        <div class="flex items-center justify-between">
+          <h2 class="text-sm font-semibold text-sky-400">FastMCP Server — Local CLI Config</h2>
+          <button onclick="copyMcpConfig('podman')" class="px-2.5 py-1 rounded bg-slate-800 hover:bg-slate-700 text-xs text-slate-200">Copy Podman JSON</button>
+        </div>
+        <p class="text-xs text-slate-400">Use when running <code class="text-slate-200">lgit mcp</code> directly on the host:</p>
+        <pre id="mcpConfigLocal" class="bg-slate-950 p-3 rounded border border-slate-800 text-xs font-mono text-sky-300 overflow-x-auto"></pre>
+      </div>
+    </div>
+
+    <!-- Interactive MCP Tool Explorer & Playground -->
+    <div class="grid grid-cols-1 lg:grid-cols-12 gap-4">
+      <div class="lg:col-span-5 bg-slate-900 border border-slate-800 rounded-xl p-4 flex flex-col max-h-[500px]">
+        <div class="flex items-center justify-between mb-3">
+          <h3 class="text-sm font-semibold text-slate-200">Registered MCP Tools</h3>
+          <span id="mcpToolCount" class="text-xs text-slate-400">0 tools</span>
+        </div>
+        <ul id="mcpToolList" class="flex-1 overflow-y-auto space-y-1.5 text-xs"></ul>
+      </div>
+
+      <div class="lg:col-span-7 bg-slate-900 border border-slate-800 rounded-xl p-4 flex flex-col space-y-3">
+        <div class="flex items-center justify-between">
+          <div>
+            <h3 id="mcpSelectedToolName" class="text-sm font-semibold text-emerald-400">Select an MCP tool</h3>
+            <p id="mcpSelectedToolDesc" class="text-xs text-slate-400 mt-0.5">Click any tool on the left to inspect its parameters and test it live.</p>
+          </div>
+          <button id="btnRunMcpTool" onclick="runSelectedMcpTool()" class="px-3 py-1.5 rounded bg-emerald-600 hover:bg-emerald-500 text-xs font-semibold text-white">
+            ▶ Execute Tool
+          </button>
+        </div>
+        <div>
+          <label class="block text-xs font-semibold text-slate-400 mb-1">JSON Arguments</label>
+          <textarea id="mcpArgsInput" rows="4" class="w-full bg-slate-950 border border-slate-700 rounded p-2.5 text-xs font-mono text-slate-100 focus:outline-none focus:border-emerald-500">{}</textarea>
+        </div>
+        <div class="flex-1 flex flex-col min-h-[200px]">
+          <label class="block text-xs font-semibold text-slate-400 mb-1">Tool Output (JSON)</label>
+          <pre id="mcpToolOutput" class="flex-1 overflow-auto bg-slate-950 border border-slate-800 rounded p-3 text-xs font-mono text-slate-200">// Output will appear here</pre>
+        </div>
+      </div>
     </div>
   </main>
 
@@ -203,16 +287,17 @@
     };
 
     function switchTab(tab) {
-      const isIde = tab === 'ide';
-      document.getElementById('tabIde').classList.toggle('hidden', !isIde);
-      document.getElementById('tabSync').classList.toggle('hidden', isIde);
-      document.getElementById('tabBtnIde').className = isIde
-        ? 'px-3 py-1 text-xs font-medium rounded-md bg-emerald-600 text-white'
-        : 'px-3 py-1 text-xs font-medium rounded-md text-slate-300 hover:text-white';
-      document.getElementById('tabBtnSync').className = !isIde
-        ? 'px-3 py-1 text-xs font-medium rounded-md bg-emerald-600 text-white'
-        : 'px-3 py-1 text-xs font-medium rounded-md text-slate-300 hover:text-white';
-      if (!isIde) loadGitStatus();
+      const tabs = { ide: 'tabIde', sync: 'tabSync', mcp: 'tabMcp' };
+      const btns = { ide: 'tabBtnIde', sync: 'tabBtnSync', mcp: 'tabBtnMcp' };
+      for (const key of Object.keys(tabs)) {
+        const active = key === tab;
+        document.getElementById(tabs[key]).classList.toggle('hidden', !active);
+        document.getElementById(btns[key]).className = active
+          ? 'px-3 py-1 text-xs font-medium rounded-md bg-emerald-600 text-white'
+          : 'px-3 py-1 text-xs font-medium rounded-md text-slate-300 hover:text-white';
+      }
+      if (tab === 'sync') loadGitStatus();
+      if (tab === 'mcp') loadMcpTools();
     }
 
     function fileIcon(path) {
@@ -477,6 +562,110 @@
       li.className = 'p-1.5 rounded bg-slate-950 border border-slate-800';
       li.innerHTML = `<span class="text-emerald-400">[${ev.event_type}]</span> <span class="text-slate-400">${ev.project || '-'}</span> ${ev.message}`;
       ul.prepend(li);
+    }
+
+    let mcpToolsCache = [];
+    let selectedMcpTool = null;
+
+    async function checkParity() {
+      const badge = document.getElementById('parityBadge');
+      badge.textContent = 'Checking...';
+      const res = await fetch('/api/overleaf/parity');
+      if (!res.ok) {
+        const err = await res.json();
+        badge.textContent = 'Auth required';
+        badge.className = 'text-xs px-2 py-0.5 rounded bg-rose-950 border border-rose-700 text-rose-300';
+        return showToast(err.detail || 'Parity check failed', true);
+      }
+      const data = await res.json();
+      if (data.in_sync) {
+        badge.textContent = 'In Sync ✓ (1-to-1 Parity)';
+        badge.className = 'text-xs px-2 py-0.5 rounded bg-emerald-950 border border-emerald-700 text-emerald-300';
+      } else {
+        badge.textContent = 'Diverged — Sync Recommended';
+        badge.className = 'text-xs px-2 py-0.5 rounded bg-amber-950 border border-amber-700 text-amber-300';
+      }
+      document.getElementById('parityMatched').textContent = (data.matched || []).join('\n') || '(none)';
+      document.getElementById('parityLocal').textContent = (data.only_local || []).join('\n') || '(none)';
+      document.getElementById('parityRemote').textContent = (data.only_remote || []).join('\n') || '(none)';
+    }
+
+    async function loadMcpTools() {
+      const res = await fetch('/api/mcp/tools');
+      if (!res.ok) return;
+      const data = await res.json();
+      mcpToolsCache = data.tools || [];
+      document.getElementById('mcpConfigPodman').textContent = data.configs.podman;
+      document.getElementById('mcpConfigLocal').textContent = data.configs.local;
+      document.getElementById('mcpToolCount').textContent = `${mcpToolsCache.length} tools`;
+      document.getElementById('mcpServerBadge').textContent = `${data.transport} • ${mcpToolsCache.length} tools ready`;
+
+      const ul = document.getElementById('mcpToolList');
+      ul.innerHTML = '';
+      for (const t of mcpToolsCache) {
+        const li = document.createElement('li');
+        const active = selectedMcpTool && selectedMcpTool.name === t.name;
+        li.innerHTML = `<button data-mcp-tool="${t.name}" class="w-full text-left p-2.5 rounded-lg border transition ${
+          active
+            ? 'bg-slate-800 border-emerald-500/70 text-emerald-300'
+            : 'bg-slate-950 border-slate-800 hover:border-slate-700 text-slate-200'
+        }">
+          <div class="font-mono font-semibold">${t.name}</div>
+          <div class="text-slate-400 text-[11px] mt-0.5 truncate">${t.description}</div>
+        </button>`;
+        li.onclick = () => selectMcpTool(t);
+        ul.appendChild(li);
+      }
+      if (!selectedMcpTool && mcpToolsCache.length) {
+        selectMcpTool(mcpToolsCache[0]);
+      }
+    }
+
+    function selectMcpTool(tool) {
+      selectedMcpTool = tool;
+      document.getElementById('mcpSelectedToolName').textContent = tool.name;
+      document.getElementById('mcpSelectedToolDesc').textContent = tool.description;
+      const template = {};
+      for (const p of tool.parameters || []) {
+        if (p.required) template[p.name] = '';
+      }
+      document.getElementById('mcpArgsInput').value = JSON.stringify(template, null, 2);
+      // Update highlight
+      document.querySelectorAll('#mcpToolList button').forEach(btn => {
+        const isAct = btn.getAttribute('data-mcp-tool') === tool.name;
+        btn.className = `w-full text-left p-2.5 rounded-lg border transition ${
+          isAct
+            ? 'bg-slate-800 border-emerald-500/70 text-emerald-300'
+            : 'bg-slate-950 border-slate-800 hover:border-slate-700 text-slate-200'
+        }`;
+      });
+    }
+
+    async function runSelectedMcpTool() {
+      if (!selectedMcpTool) return showToast('Select an MCP tool first', true);
+      let args = {};
+      try {
+        args = JSON.parse(document.getElementById('mcpArgsInput').value || '{}');
+      } catch (e) {
+        return showToast('Invalid JSON arguments', true);
+      }
+      const outEl = document.getElementById('mcpToolOutput');
+      outEl.textContent = '// Executing...';
+      const res = await fetch('/api/mcp/call', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ tool: selectedMcpTool.name, arguments: args }),
+      });
+      const body = await res.json();
+      outEl.textContent = JSON.stringify(body, null, 2);
+      if (!res.ok) return showToast(body.detail || 'MCP tool call failed', true);
+      showToast(`Executed MCP tool: ${selectedMcpTool.name}`);
+    }
+
+    function copyMcpConfig(kind) {
+      const text = document.getElementById(kind === 'podman' ? 'mcpConfigPodman' : 'mcpConfigLocal').textContent;
+      if (navigator.clipboard) navigator.clipboard.writeText(text);
+      showToast('Copied MCP JSON config');
     }
 
     function connectWs() {

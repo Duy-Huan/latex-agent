@@ -225,6 +225,22 @@ def run_e2e(screenshots_dir: Path) -> None:
                 assert "(working tree clean)" in page.locator("#gitDiff").inner_text()
                 print("[PASS] Git commit from Web UI verified!")
 
+                # 7. Switch to Tab 3 (MCP Server Inspector & Playground)
+                page.click("#tabBtnMcp")
+                page.wait_for_function(
+                    "document.querySelectorAll('#mcpToolList button').length >= 10",
+                    timeout=10000,
+                )
+                page.click("#mcpToolList button[data-mcp-tool='git_status_and_diff']")
+                page.click("#btnRunMcpTool")
+                page.wait_for_function(
+                    "document.getElementById('mcpToolOutput').textContent.includes('icml2026')",
+                    timeout=10000,
+                )
+                shot_mcp = screenshots_dir / "leafgit_mcp_server.png"
+                page.screenshot(path=str(shot_mcp), full_page=False)
+                print(f"[PASS] Tab 3 MCP Server Playground verified -> {shot_mcp}")
+
                 browser.close()
         finally:
             server.should_exit = True

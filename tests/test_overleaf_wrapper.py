@@ -212,3 +212,89 @@ def test_push_specific_files_subset(tmp_path: Path, monkeypatch: pytest.MonkeyPa
     client = OverleafClient()
     pushed = client.push("proj123", src, files=["main.tex"])
     assert pushed == ["main.tex"]
+
+
+def test_pull_mirror_deletes_stale_local_files_for_exact_parity(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    dest = tmp_path / "repo"
+    dest.mkdir()
+    (dest / ".git").mkdir()
+    (dest / ".git" / "HEAD").write_text("ref: refs/heads/main\n", encoding="utf-8")
+    (dest / "stale.tex").write_text("old local file", encoding="utf-8")
+    (dest / "obsolete_dir").mkdir()
+    (dest / "obsolete_dir" / "old.tex").write_text("gone", encoding="utf-8")
+    (dest / "main.pdf").write_bytes(b"%PDF-1.4")  # build artifact preserved
+
+    def fake_run(cmd: list[str], **kwargs: object) -> subprocess.CompletedProcess[str]:
+        out_zip = Path(cmd[cmd.index("-o") + 1])
+        with zipfile.ZipFile(out_zip, "w") as zf:
+            zf.writestr("main.tex", "\\documentclass{article}\n")
+        return _completed(0, "{}")
+
+    monkeypatch.setattr(subprocess, "run", fake_run)
+    client = OverleafClient()
+    extracted = client.pull("proj123", dest, mirror=True)
+    assert extracted == ["main.tex"]
+    assert not (dest / "stale.tex").exists()
+    assert not (dest / "obsolete_dir").exists()
+    assert (dest / ".git" / "HEAD").exists()
+    assert (dest / "main.pdf").exists()
+
+
+def test_push_mirror_deletes_stale_remote_files_for_exact_parity(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    src = tmp_path / "repo"
+    src.mkdir()
+    (src / "main.tex").write_text("hello", encoding="utf-8")
+
+    calls: list[list[str]] = []
+
+    def fake_run(cmd: list[str], **kwargs: object) -> subprocess.CompletedProcess[str]:
+        calls.append(cmd)
+        if cmd[1] == "files":
+            return _completed(
+                0,
+                json.dumps(
+                    [
+                        {"id": "d1", "path": "main.tex", "type": "doc"},
+                        {"id": "d2", "path": "removed_locally.tex", "type": "doc"},
+                    ]
+                ),
+            )
+        return _completed(0, "{}")
+
+    monkeypatch.setattr(subprocess, "run", fake_run)
+    client = OverleafClient()
+    pushed = client.push("proj123", src, mirror=True)
+    assert pushed == ["main.tex"]
+    assert ["overleaf", "delete-doc", "proj123", "d2"] in calls
+
+
+def test_check_parity_reports_in_sync_and_divergence(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    local = tmp_path / "repo"
+    local.mkdir()
+    (local / "main.tex").write_text("main", encoding="utf-8")
+    (local / "local_only.tex").write_text("local", encoding="utf-8")
+
+    def fake_run(cmd: list[str], **kwargs: object) -> subprocess.CompletedProcess[str]:
+        return _completed(
+            0,
+            json.dumps(
+                [
+                    {"id": "d1", "path": "main.tex"},
+                    {"id": "d2", "path": "remote_only.tex"},
+                ]
+            ),
+        )
+
+    monkeypatch.setattr(subprocess, "run", fake_run)
+    client = OverleafClient()
+    parity = client.check_parity("proj123", local)
+    assert parity.in_sync is False
+    assert parity.matched == ["main.tex"]
+    assert parity.only_local == ["local_only.tex"]
+    assert parity.only_remote == ["remote_only.tex"]
