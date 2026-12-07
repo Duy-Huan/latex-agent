@@ -517,6 +517,20 @@ def run_e2e(screenshots_dir: Path) -> None:
                 assert page.locator("#agentSidebarPanel").is_visible()
                 print("[PASS] /leafgit-remote Hook Install, Native / Commands & Live WS Sync!")
 
+                # 9e. Test v1.4.0 Decoupled Orca Pool Toggle Switch & External Bridge Config
+                page.evaluate("toggleOrcaPoolMode(true)")
+                page.wait_for_function(
+                    "!document.getElementById('orcaRoutingBar').classList.contains('hidden')",
+                    timeout=10000,
+                )
+                page.click("#orcaAgentChips [data-orca-agent='codex']")
+                page.click("#btnOrcaBridgeConfig")
+                page.fill("#orcaBridgeUrlInput", "http://ai-agents:8766")
+                shot_orca = screenshots_dir / "leafgit_orca_pool.png"
+                page.screenshot(path=str(shot_orca), full_page=False)
+                print(f"[PASS] Tab 5 Orca Pool Toggle & Bridge Config -> {shot_orca}")
+                page.evaluate("toggleOrcaPoolMode(false)")
+
                 # 10. Switch to Tab 6 (PaperOrchestra & .paper_materials/)
                 page.click("#tabBtnOrchestra")
                 page.wait_for_function(
@@ -637,6 +651,55 @@ def run_e2e(screenshots_dir: Path) -> None:
                 shot_nlm = screenshots_dir / "leafgit_notebooklm_studio.png"
                 page.screenshot(path=str(shot_nlm), full_page=False)
                 print(f"[PASS] Tab 7 NotebookLM 3-Pane Studio -> {shot_nlm}")
+
+                # 12. Test v1.4.0 Active Worktrees Monitor (Tab 2) & Stale-TeX Guard (Tab 1)
+                child_wt = Path(tmp) / "wt_codex_ablation"
+                subprocess.run(
+                    [
+                        "git",
+                        "-C",
+                        str(repo_dir),
+                        "worktree",
+                        "add",
+                        "-b",
+                        "orca/codex-ablation",
+                        str(child_wt),
+                    ],
+                    check=True,
+                    capture_output=True,
+                )
+                (child_wt / "main.tex").write_text(
+                    (child_wt / "main.tex").read_text(encoding="utf-8")
+                    + "\n% Codex ablation table update\n",
+                    encoding="utf-8",
+                )
+                subprocess.run(
+                    ["git", "-C", str(child_wt), "add", "-A"], check=True, capture_output=True
+                )
+                subprocess.run(
+                    ["git", "-C", str(child_wt), "commit", "-m", "feat: add ablation table"],
+                    check=True,
+                    capture_output=True,
+                )
+                page.click("#tabBtnSync")
+                page.wait_for_function(
+                    "document.getElementById('worktreesMonitorList')"
+                    ".textContent.includes('orca/codex-ablation')",
+                    timeout=10000,
+                )
+                shot_wt = screenshots_dir / "leafgit_git_sync.png"
+                page.screenshot(path=str(shot_wt), full_page=False)
+                print(f"[PASS] Tab 2 GitTree Active Worktrees Monitor -> {shot_wt}")
+
+                page.click("#tabBtnIde")
+                page.evaluate("openFile('main.tex')")
+                page.wait_for_function(
+                    "!document.getElementById('staleTexBanner').classList.contains('hidden')",
+                    timeout=10000,
+                )
+                shot_stale = screenshots_dir / "leafgit_stale_tex_guard.png"
+                page.screenshot(path=str(shot_stale), full_page=False)
+                print(f"[PASS] Tab 1 Stale-TeX Guard Warning Banner -> {shot_stale}")
 
                 browser.close()
         finally:
