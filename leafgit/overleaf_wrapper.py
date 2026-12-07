@@ -22,6 +22,7 @@ AUTH_ERROR_MARKERS = (
 
 IGNORED_DIRS = {
     ".git",
+    ".claude",
     ".leafgit",
     ".paper_materials",
     "skills",
@@ -187,6 +188,7 @@ class OverleafClient:
                         ".git",
                         ".leafgit",
                         ".paper_materials",
+                        ".claude",
                         "skills",
                     }:
                         continue

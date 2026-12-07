@@ -121,6 +121,23 @@ class RemoteSessionUpdateRequest(BaseModel):
     remote_url: str
 
 
+class RemoteSyncEventRequest(BaseModel):
+    provider: str = "claude"
+    native_session_id: str | None = None
+    session_uid: str | None = None
+    session_title: str | None = None
+    hook_event: str | None = None
+    user_message: str = ""
+    assistant_message: str = ""
+    remote_url: str | None = None
+    model_name: str | None = None
+    is_compaction: bool = False
+
+
+class RemoteSyncInstallRequest(BaseModel):
+    leafgit_url: str = "http://localhost:8765"
+
+
 def _safe_path(root: Path, rel_path: str) -> Path:
     resolved_root = root.resolve()
     target = (resolved_root / rel_path).resolve()
@@ -170,7 +187,7 @@ def create_app(config_dir: Path | None = None, auth_token: str | None = None) ->
     from leafgit.sync_engine import AutoSyncDaemon, SyncEngine
     from leafgit.web.pty_manager import PtyManager
 
-    fastapi_app = FastAPI(title="LeafGit Web IDE & Sync Dashboard", version="0.6.0")
+    fastapi_app = FastAPI(title="LeafGit Web IDE & Sync Dashboard", version="0.7.0")
     bus = EventBus(config_dir=config_dir)
     session_store = AgentSessionStore(config_dir=config_dir)
     pty_manager = PtyManager()
@@ -1179,6 +1196,37 @@ def create_app(config_dir: Path | None = None, auth_token: str | None = None) ->
                 await reader_task
             if not persist:
                 pty_manager.kill(session_id)
+
+    @fastapi_app.post("/api/remote-sync/event")
+    async def remote_sync_event(req: RemoteSyncEventRequest) -> dict[str, Any]:
+        from leafgit.remote_bridge import process_remote_sync_event
+
+        proj = _active_project()
+        result = process_remote_sync_event(
+            payload=req.model_dump(),
+            session_store=session_store,
+            repo_path=proj.path,
+            project=proj.name,
+        )
+        await bus.publish(
+            SyncEvent(
+                event_type="remote_sync_turn",
+                project=proj.name,
+                message=(
+                    f"[{result['provider']}] Live remote session synced ({result['session_uid']})"
+                ),
+                payload=result,
+            )
+        )
+        return {"project": proj.name, **result}
+
+    @fastapi_app.post("/api/remote-sync/install")
+    def remote_sync_install(req: RemoteSyncInstallRequest) -> dict[str, Any]:
+        from leafgit.remote_bridge import install_remote_command_and_hooks
+
+        proj = _active_project()
+        result = install_remote_command_and_hooks(proj.path, leafgit_url=req.leafgit_url)
+        return {"project": proj.name, **result}
 
     @fastapi_app.get("/api/events")
     def get_events(limit: int = Query(50, ge=1, le=200)) -> dict[str, Any]:

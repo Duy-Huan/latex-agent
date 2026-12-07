@@ -1,6 +1,6 @@
-# LeafGit v0.4.0 — Tài Liệu Hướng Dẫn Sử Dụng Toàn Tập (Web UI & CLI)
+# LeafGit v0.7.0 — Tài Liệu Hướng Dẫn Sử Dụng Toàn Tập (Web UI & CLI)
 
-Tài liệu này hướng dẫn chi tiết cách sử dụng **LeafGit v0.4.0** — hệ thống viết bài báo khoa học LaTeX local-first tích hợp đồng bộ 2 chiều với Overleaf Free, quản lý phiên bản GitHub, Dual-Mode MCP Server cho AI CLI (`claude` & `agy`), quy trình chuẩn **Google Research PaperOrchestra**, quản lý BibTeX & đọc paper gốc, bộ kỹ năng viết báo/vẽ hình TikZ (`skills/` + `images/`), và bảng giải trình phản biện 4 cột (`.paper_materials/reviews/`).
+Tài liệu này hướng dẫn chi tiết cách sử dụng **LeafGit v0.7.0** — hệ thống viết bài báo khoa học LaTeX local-first tích hợp đồng bộ 2 chiều với Overleaf Free, quản lý phiên bản GitHub, Dual-Mode MCP Server (36 tools + `/leafgit-remote` MCP Prompt & Real-Time Hook Bridge cho kiến trúc 2 container `ai-agents` -> `leafgit`), quy trình chuẩn **Google Research PaperOrchestra**, quản lý BibTeX & đọc paper gốc, bộ kỹ năng viết báo/vẽ hình TikZ (`skills/` + `images/`), và bảng giải trình phản biện 4 cột (`.paper_materials/reviews/`).
 
 ---
 
@@ -10,12 +10,15 @@ Mỗi repo bài báo (hoặc luận văn) tách biệt hoàn toàn **nguyên li�
 
 ```text
 paper-repo/
+├── .claude/                        # Cô lập khỏi Overleaf — slash command /leafgit-remote & hooks
+│   ├── commands/leafgit-remote.md  # Lệnh /leafgit-remote đồng bộ song song Claude Web & LeafGit
+│   └── settings.local.json         # Hook chuẩn Claude Code (UserPromptSubmit, Stop, PreCompact)
 ├── .paper_materials/               # Cô lập khỏi Overleaf (chỉ lưu GitHub)
 │   ├── 01_idea_summary.md          # (I) Ý tưởng & đóng góp chính
 │   ├── 02_experimental_logs/       # (E) Kết quả CSV, JSON metrics, log train PyTorch/MATLAB
 │   ├── 03_latex_template/          # (T) Template gốc của hội nghị/tạp chí
 │   ├── 04_conference_guideline.md  # (G) Giới hạn trang, Double-Blind, format IEEE/ACM
-│   ├── agent_sessions/sessions.jsonl # Lịch sử hội thoại của claude / agy (append-only)
+│   ├── agent_sessions/             # Lịch sử phiên zero-conflict (records/*.json) + active_remotes.json + leafgit_hook_sync.py
 │   ├── reviews/                    # Phản biện nhiều vòng (round_1_stanford.md, round_2_ieee.md) + Matrix 4 cột
 │   ├── orchestra_state.json        # Trạng thái 5 bước PaperOrchestra & lịch sử AgentReview
 │   └── bib_knowledge.json          # Cache metadata Semantic Scholar / Crossref / PDF trích xuất
@@ -23,7 +26,8 @@ paper-repo/
 │   ├── ieee_conference.md
 │   ├── acm_sigconf.md
 │   ├── thesis_monograph.md
-│   └── tikz_diagram.md
+│   ├── tikz_diagram.md
+│   └── leafgit_remote.md           # Skill đồng bộ real-time /leafgit-remote
 ├── images/                         # Đồng bộ 1-1 với Overleaf — file TikZ .tex độc lập + .pdf đã biên dịch
 ├── main.tex                        # Mã nguồn LaTeX chính đồng bộ Overleaf
 ├── sections/                       # Các mục nội dung bài báo
@@ -204,6 +208,7 @@ Toàn bộ chức năng trên Web UI đều có lệnh CLI tương ứng thông 
 | `lgit remote list` | Liệt kê tất cả phiên `/remote-control` đang sống trong `.paper_materials/agent_sessions/active_remotes.json`. |
 | `lgit remote publish <claude\|agy\|codex> <url> [--model <id>] [--push]` | Công bố link `/remote-control` từ PC ở nhà vào repo GitHub để Laptop mở ngay 1 chạm. |
 | `lgit remote open [claude\|agy\|codex] [--pull]` | Kéo link mới nhất từ GitHub và mở nhanh phiên **Claude Web / Antigravity Web / Codex Web** đang chạy trên PC ở nhà. |
+| `lgit remote init-hooks [--url http://localhost:8765]` | **Khởi tạo 1 chạm** slash command `/leafgit-remote` (`.claude/commands/leafgit-remote.md`) + stdlib hook (`.paper_materials/agent_sessions/leafgit_hook_sync.py`) + `.claude/settings.local.json` cho kiến trúc 2 container (`ai-agents` -> `leafgit`), **không cần mount `~/.claude` hay `/opt/...`**. |
 | `lgit bootstrap <git_repo_url> [--dir <path>] [--name <tên>]` | **1 lệnh duy nhất trên Laptop:** tự `git clone`, đăng ký project, hydrate toàn bộ lịch sử chat từ PC và hiển thị link `/remote-control` đang sống. |
 | `lgit repo init-lfs` | Tự động cấu hình `.gitattributes` cho Git LFS trên ảnh/PDF/CSV trong `.paper_materials/`. |
 
@@ -211,31 +216,34 @@ Toàn bộ chức năng trên Web UI đều có lệnh CLI tương ứng thông 
 
 ## 4. Hai phương thức (2 Options) sử dụng AI Agent với LeafGit
 
-LeafGit hỗ trợ song song **2 cách làm việc** tùy theo thói quen của bạn — cả hai đều dùng chung bộ **30 công cụ MCP chính thức**, chung kho `.paper_materials/` và đồng bộ lịch sử phiên thời gian thực:
+LeafGit hỗ trợ song song **2 cách làm việc** tùy theo thói quen của bạn — cả hai đều dùng chung bộ **36 công cụ MCP chính thức**, MCP Prompt `/leafgit-remote`, chung kho `.paper_materials/` và đồng bộ lịch sử phiên thời gian thực qua WebSocket:
 
-| Tiêu chí | Option 1: Kết nối MCP trực tiếp qua AI CLI | Option 2: Dùng Chatbox MCP ngay trên Web UI (Tab 5) |
+| Tiêu chí | Option 1: Kết nối MCP trực tiếp qua AI CLI (`ai-agents` container) | Option 2: Dùng Chatbox MCP ngay trên Web UI (Tab 5) |
 |---|---|---|
-| **Cách tương tác** | Chat trực tiếp trong session `claude` CLI, `agy` CLI, hoặc `codex` CLI (terminal ngoài, PTY nhúng, hoặc `/remote-control` sang web). | Chat trực quan ngay trên khung hội thoại chuẩn Claude Web / Antigravity của LeafGit Tab 5. |
+| **Cách tương tác** | Chat trực tiếp trong session `claude` CLI, `agy` CLI, hoặc `codex` CLI; gõ **`/leafgit-remote`** để đồng bộ real-time sang Tab 5 song song với `/remote-control`. | Chat trực quan ngay trên khung hội thoại chuẩn Claude Web / Antigravity của LeafGit Tab 5. |
 | **Chọn Model** | Theo cấu hình CLI (`--model ...`). | Chọn tức thì từ **Live Model Pool** (cập nhật thời gian thực từ **Claude · Antigravity · Codex** qua nút `↻ Sync Live`). |
 | **Đính kèm ảnh / file** | Kéo-thả hoặc gõ `@path` trong CLI. | **Dán ảnh chụp màn hình (`Ctrl+V`)**, kéo-thả PDF/CSV/LaTeX hoặc bấm `+ Attach` / `🖼 Image` -> tự lưu `.paper_materials/chat_attachments/` và chuyển tiếp `@path`. |
-| **Remote Web Session** | Gõ `/remote-control` trong CLI -> mở link trên trình duyệt. | Bấm `✦ Claude` / `◈ Agy` / `⬡ Codex` hoặc nút `🔗 Remote` -> tự động bắt URL và gắn nút **Open in Claude/Antigravity/Codex Web ↗**. |
+| **Remote Web Session** | Gõ `/remote-control` + `/leafgit-remote <url>` trong CLI -> tự stream từng turn sang LeafGit Tab 5 qua Hook/MCP. | Bấm `✦ Claude` / `◈ Agy` / `⬡ Codex` hoặc nút **`⚡ Setup /leafgit-remote & Hooks`** -> tự bắt URL và gắn nút **Open in Claude/Antigravity/Codex Web ↗**. |
 
-### Option 1 — Kết nối MCP trực tiếp từ AI CLI (`claude`, `agy`, `codex`)
+### Option 1 — Kết nối MCP trực tiếp & `/leafgit-remote` Real-Time Sync (`ai-agents` -> `leafgit`)
 
-Khi `lgit ui` đang chạy tại `http://localhost:8765`, đăng ký cổng MCP SSE cho từng CLI (hoặc dùng `lgit mcp` ở chế độ `stdio`):
+Khi container `leafgit` đang chạy `lgit ui` tại `http://localhost:8765`, đăng ký cổng MCP SSE từ bên trong container `ai-agents`:
 
 ```bash
-# Kết nối Claude CLI qua SSE
+# 1. Kết nối AI CLI vào LeafGit MCP SSE
 claude mcp add --transport sse leafgit http://localhost:8765/mcp/sse?agent=claude
-
-# Kết nối Antigravity (agy) CLI qua SSE
 agy mcp add --transport sse leafgit http://localhost:8765/mcp/sse?agent=agy
-
-# Kết nối OpenAI Codex CLI qua SSE
 codex mcp add --transport sse leafgit http://localhost:8765/mcp/sse?agent=codex
+
+# 2. (Tùy chọn, chạy 1 lần mỗi repo) Cài slash command /leafgit-remote & stdlib Claude Code Hooks
+#    Hoặc bấm nút "⚡ Setup /leafgit-remote & Hooks" trên Tab 5 Web UI
+lgit remote init-hooks --url http://localhost:8765
 ```
 
-Sau đó chỉ cần mở session CLI trong thư mục paper và chat trực tiếp — mọi lệnh gọi tool và tóm tắt phiên (`log_agent_session`) sẽ tự động hiện thời gian thực trên Tab 5 của LeafGit Web UI.
+Trong phiên `claude` / `agy` / `codex` đang sống:
+1. Gõ `/remote-control` (nếu muốn dùng song song Claude Web / Antigravity Web).
+2. Gõ `/leafgit-remote <url_remote_control>` (hoặc `/mcp__leafgit__leafgit-remote` qua MCP Prompt).
+3. Mọi lượt hội thoại (`UserPromptSubmit`, `Stop`, `PreCompact`) và link `/remote-control` sẽ tự động stream real-time qua `POST /api/remote-sync/event` -> WebSocket `/ws/events` lên **Tab 5 LeafGit Web UI** mà không cần reload trang hay mount thư mục `/opt/...` giữa 2 container!
 
 ### Option 2 — Dùng trực tiếp Chatbox MCP trên LeafGit Web UI (Tab 5)
 
