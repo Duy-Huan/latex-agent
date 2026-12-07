@@ -145,6 +145,33 @@ class RemoteDispatchRequest(BaseModel):
     prompt: str
 
 
+class ResolveSelectionRequest(BaseModel):
+    page: int = 1
+    x_pt: float = 72.0
+    y_pt: float = 72.0
+    selected_text: str = ""
+
+
+class ScopedEditCreateRequest(BaseModel):
+    file_path: str
+    start_line: int
+    end_line: int
+    instruction: str
+    provider: str = "claude"
+    session_id: int | None = None
+    auto_apply: bool = False
+    pty_session_id: str | None = None
+
+
+class ScopedEditProposalRequest(BaseModel):
+    replacement_latex: str
+    explanation: str = ""
+
+
+class ScopedEditAcceptRequest(BaseModel):
+    recompile: bool = True
+
+
 def _safe_path(root: Path, rel_path: str) -> Path:
     resolved_root = root.resolve()
     target = (resolved_root / rel_path).resolve()
@@ -194,7 +221,7 @@ def create_app(config_dir: Path | None = None, auth_token: str | None = None) ->
     from leafgit.sync_engine import AutoSyncDaemon, SyncEngine
     from leafgit.web.pty_manager import PtyManager
 
-    fastapi_app = FastAPI(title="LeafGit Web IDE & Sync Dashboard", version="0.8.0")
+    fastapi_app = FastAPI(title="LeafGit Web IDE & Sync Dashboard", version="0.9.0")
     bus = EventBus(config_dir=config_dir)
     session_store = AgentSessionStore(config_dir=config_dir)
     pty_manager = PtyManager()
@@ -901,6 +928,15 @@ def create_app(config_dir: Path | None = None, auth_token: str | None = None) ->
                 payload={"tool": req.tool},
             )
         )
+        if req.tool == "apply_scoped_edit" and isinstance(result, dict) and "task" in result:
+            bus.publish_sync(
+                SyncEvent(
+                    event_type="scoped_edit_ready",
+                    project=result.get("project"),
+                    message=f"Scoped edit {result['task']['edit_id']} ready for review",
+                    payload=result["task"],
+                )
+            )
         return {"tool": req.tool, "result": result}
 
     from leafgit.model_pool import LiveModelPool
@@ -1264,6 +1300,191 @@ def create_app(config_dir: Path | None = None, auth_token: str | None = None) ->
         proj = _active_project()
         prompts = pop_pending_prompts(proj.path, provider=provider)
         return {"project": proj.name, "count": len(prompts), "prompts": prompts}
+
+    @fastapi_app.post("/api/ide/resolve-selection")
+    def ide_resolve_selection(req: ResolveSelectionRequest) -> dict[str, Any]:
+        from leafgit.synctex_mapper import resolve_pdf_selection
+
+        proj = _active_project()
+        resolved = resolve_pdf_selection(
+            project_dir=proj.path,
+            main_tex=proj.main_tex,
+            page=req.page,
+            x_pt=req.x_pt,
+            y_pt=req.y_pt,
+            selected_text=req.selected_text,
+        )
+        return {"project": proj.name, **resolved.model_dump()}
+
+    @fastapi_app.post("/api/ide/scoped-edit/request")
+    async def ide_scoped_edit_request(req: ScopedEditCreateRequest) -> dict[str, Any]:
+        from leafgit.remote_bridge import enqueue_outbound_prompt
+        from leafgit.scoped_edit import ScopedEditStore
+
+        proj = _active_project()
+        store = ScopedEditStore(proj.path)
+
+        # Mirror into active Tab 5 session (or create one) so IDE inline edit stays synced
+        target_sid = req.session_id
+        session_uid = ""
+        if target_sid is not None:
+            detail = session_store.get_session_detail(target_sid)
+            if detail:
+                session_uid = detail["session"].get("session_uid", "")
+            else:
+                target_sid = None
+        if target_sid is None:
+            existing = session_store.list_sessions(project=proj.name, limit=1)
+            if existing:
+                target_sid = existing[0].id
+                session_uid = existing[0].session_uid
+            else:
+                created = session_store.log_session(
+                    project=proj.name,
+                    agent_name=req.provider,
+                    session_title=f"Inline Edit · {req.file_path}",
+                    user_intent="",
+                    agent_response_summary="",
+                    status="live",
+                    repo_path=proj.path,
+                )
+                target_sid = created.id
+                session_uid = created.session_uid
+
+        try:
+            task = store.create_task(
+                project=proj.name,
+                file_path=req.file_path,
+                start_line=req.start_line,
+                end_line=req.end_line,
+                instruction=req.instruction,
+                provider=req.provider,
+                session_uid=session_uid,
+                auto_apply=req.auto_apply,
+            )
+        except (ValueError, FileNotFoundError) as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+        scoped_prompt = (
+            f"[Scoped Edit {task.edit_id} | Skill: skills/scoped_inline_edit.md]\n"
+            f"Locked span: {task.file_path}:L{task.start_line}-L{task.end_line}\n"
+            f"Instruction: {task.instruction}\n"
+            f"Call get_scoped_edit_task('{task.edit_id}') and submit ONLY via "
+            f"apply_scoped_edit('{task.edit_id}', replacement_latex)."
+        )
+        session_store.add_message(target_sid, "user", scoped_prompt, repo_path=proj.path)
+
+        forwarded_pty = False
+        if req.pty_session_id:
+            pty_sess = pty_manager._sessions.get(req.pty_session_id)
+            if pty_sess and pty_sess.alive:
+                pty_sess.write(scoped_prompt.replace("\n", " ") + "\n")
+                forwarded_pty = True
+        if not forwarded_pty:
+            enqueue_outbound_prompt(
+                repo_path=proj.path,
+                provider=req.provider,
+                prompt=scoped_prompt,
+                session_uid=session_uid,
+            )
+
+        await bus.publish(
+            SyncEvent(
+                event_type="scoped_edit_requested",
+                project=proj.name,
+                message=(
+                    f"[{req.provider}] Scoped edit {task.edit_id} "
+                    f"({task.file_path}:L{task.start_line}-L{task.end_line})"
+                ),
+                payload={**task.model_dump(), "session_id": target_sid},
+            )
+        )
+        return {
+            "project": proj.name,
+            "session_id": target_sid,
+            "forwarded_to_pty": forwarded_pty,
+            "task": task.model_dump(),
+        }
+
+    @fastapi_app.get("/api/ide/scoped-edit/{edit_id}")
+    def ide_scoped_edit_get(edit_id: str) -> dict[str, Any]:
+        from leafgit.scoped_edit import ScopedEditStore
+
+        proj = _active_project()
+        task = ScopedEditStore(proj.path).get_task(edit_id)
+        if task is None:
+            raise HTTPException(status_code=404, detail=f"Scoped edit '{edit_id}' not found.")
+        return {"project": proj.name, "task": task.model_dump()}
+
+    @fastapi_app.post("/api/ide/scoped-edit/{edit_id}/propose")
+    async def ide_scoped_edit_propose(
+        edit_id: str, req: ScopedEditProposalRequest
+    ) -> dict[str, Any]:
+        from leafgit.scoped_edit import ScopedEditStore
+
+        proj = _active_project()
+        try:
+            task = ScopedEditStore(proj.path).submit_proposal(
+                edit_id=edit_id,
+                replacement_latex=req.replacement_latex,
+                explanation=req.explanation,
+            )
+        except KeyError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        await bus.publish(
+            SyncEvent(
+                event_type="scoped_edit_ready",
+                project=proj.name,
+                message=f"Scoped edit {task.edit_id} ready ({task.file_path})",
+                payload=task.model_dump(),
+            )
+        )
+        return {"project": proj.name, "task": task.model_dump()}
+
+    @fastapi_app.post("/api/ide/scoped-edit/{edit_id}/accept")
+    async def ide_scoped_edit_accept(edit_id: str, req: ScopedEditAcceptRequest) -> dict[str, Any]:
+        from leafgit.scoped_edit import ScopedEditStore
+
+        proj = _active_project()
+        try:
+            task = ScopedEditStore(proj.path).accept_task(edit_id)
+        except KeyError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        except ValueError as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+        compile_res: dict[str, Any] | None = None
+        if req.recompile:
+            comp = LatexCompiler().compile(proj.path, main_tex=proj.main_tex, engine=proj.engine)
+            compile_res = comp.model_dump()
+        await bus.publish(
+            SyncEvent(
+                event_type="scoped_edit_accepted",
+                project=proj.name,
+                message=f"Applied scoped edit {task.edit_id} to {task.file_path}",
+                payload=task.model_dump(),
+            )
+        )
+        return {"project": proj.name, "task": task.model_dump(), "compile": compile_res}
+
+    @fastapi_app.post("/api/ide/scoped-edit/{edit_id}/reject")
+    async def ide_scoped_edit_reject(edit_id: str) -> dict[str, Any]:
+        from leafgit.scoped_edit import ScopedEditStore
+
+        proj = _active_project()
+        try:
+            task = ScopedEditStore(proj.path).reject_task(edit_id)
+        except KeyError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        await bus.publish(
+            SyncEvent(
+                event_type="scoped_edit_rejected",
+                project=proj.name,
+                message=f"Rejected scoped edit {task.edit_id}",
+                payload=task.model_dump(),
+            )
+        )
+        return {"project": proj.name, "task": task.model_dump()}
 
     @fastapi_app.get("/api/events")
     def get_events(limit: int = Query(50, ge=1, le=200)) -> dict[str, Any]:

@@ -106,8 +106,15 @@ class LatexCompiler:
         if engine not in SUPPORTED_ENGINES:
             raise ValueError(f"Unsupported LaTeX engine: {engine}")
         if engine == "latexmk":
-            return ["latexmk", "-pdf", "-interaction=nonstopmode", "-file-line-error", main_tex]
-        return [engine, "-interaction=nonstopmode", "-file-line-error", main_tex]
+            return [
+                "latexmk",
+                "-pdf",
+                "-synctex=1",
+                "-interaction=nonstopmode",
+                "-file-line-error",
+                main_tex,
+            ]
+        return [engine, "-synctex=1", "-interaction=nonstopmode", "-file-line-error", main_tex]
 
     def compile(
         self,

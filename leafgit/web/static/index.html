@@ -56,10 +56,34 @@
     .cm-scroller { overflow: auto; }
     #pdfCanvasContainer canvas {
       display: block;
+      border-radius: 6px;
+      background: #ffffff;
+    }
+    .pdf-page-wrap {
+      position: relative;
       margin: 0 auto 18px auto;
       box-shadow: 0 12px 32px rgba(0, 0, 0, 0.38);
       border-radius: 6px;
       background: #ffffff;
+      width: fit-content;
+    }
+    .pdf-text-layer {
+      position: absolute;
+      inset: 0;
+      overflow: hidden;
+      line-height: 1;
+      user-select: text;
+      -webkit-user-select: text;
+    }
+    .pdf-text-layer span {
+      position: absolute;
+      white-space: pre;
+      color: transparent;
+      cursor: text;
+      transform-origin: 0% 0%;
+    }
+    .pdf-text-layer ::selection {
+      background: rgba(217, 119, 87, 0.38);
     }
     /* Custom subtle scrollbars */
     ::-webkit-scrollbar { width: 6px; height: 6px; }
@@ -152,8 +176,8 @@
   <!-- Toast Status Bar -->
   <div id="toast" class="hidden fixed bottom-4 right-4 z-50 px-4 py-2 rounded-xl shadow-xl text-xs font-medium bg-[#1c1c22] border border-zinc-700 text-zinc-100"></div>
 
-  <!-- TAB 1: Overleaf-like Split-Pane LaTeX IDE -->
-  <main id="tabIde" class="flex-1 flex min-h-0">
+  <!-- TAB 1: Overleaf-like Split-Pane LaTeX IDE + Overleaf AI-Mode Inline Scoped Edit -->
+  <main id="tabIde" class="flex-1 flex min-h-0 relative">
     <!-- Left Sidebar: File Tree -->
     <aside class="w-56 bg-slate-900 border-r border-slate-800 flex flex-col shrink-0">
       <div class="px-3 py-2 border-b border-slate-800 flex items-center justify-between">
@@ -173,6 +197,9 @@
           <span id="currentFileLabel" class="font-mono text-slate-200">No file selected</span>
           <button id="btnToggleFind" onclick="toggleFindBar()" class="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 border border-slate-700 text-[11px] text-slate-200" title="Find / Grep / Replace (Ctrl+F)">
             🔍 Find / Grep
+          </button>
+          <button id="btnOpenInlineAi" onclick="openInlineAiFromEditorSelection()" class="px-2 py-0.5 rounded bg-[#2a1f1a] hover:bg-[#382720] border border-[#d97757]/50 text-[11px] text-[#f2a68d] font-medium transition" title="Edit ONLY the highlighted LaTeX lines with AI (Ctrl+I)">
+            ✨ AI Edit Selection
           </button>
         </div>
         <span id="compileStatusLabel" class="text-slate-400">Ready</span>
@@ -209,12 +236,13 @@
     <!-- Resizer -->
     <div id="splitResizer" class="split-resizer"></div>
 
-    <!-- Right Pane: Live PDF Preview (PDF.js Canvas + Fallback) + Diagnostics -->
+    <!-- Right Pane: Live PDF Preview (PDF.js Canvas + Selectable TextLayer + SyncTeX) + Diagnostics -->
     <section id="pdfPane" class="w-[46%] min-w-[300px] flex flex-col bg-slate-900 border-l border-slate-800">
       <div class="h-9 bg-slate-900 border-b border-slate-800 px-3 flex items-center justify-between text-xs">
         <div class="flex items-center gap-2">
           <span class="font-semibold text-slate-300">PDF Preview</span>
           <span id="pdfPageInfo" class="text-slate-400"></span>
+          <span class="hidden xl:inline text-[10px] text-zinc-500">Highlight text to AI-edit · Double-click to jump</span>
         </div>
         <div class="flex items-center gap-2">
           <button onclick="changeZoom(-0.15)" class="px-1.5 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-200">−</button>
@@ -234,6 +262,65 @@
         <div class="text-slate-400">Compile diagnostics will appear here.</div>
       </div>
     </section>
+
+    <!-- Floating Quick Trigger Pill near Highlighted Selection -->
+    <button id="inlineAiFloatTrigger" type="button" onclick="openInlineAiFromPending()" class="hidden fixed z-40 px-3 py-1.5 rounded-full bg-[#2a1f1a] hover:bg-[#382720] border border-[#d97757]/70 text-[#f2a68d] text-xs font-semibold shadow-2xl flex items-center gap-1.5 transition">
+      <span>✨</span><span>Ask AI to Edit Selection</span>
+    </button>
+
+    <!-- Overleaf AI-Mode Floating Inline Scoped Edit Pop-up -->
+    <div id="inlineAiPopup" class="hidden fixed bottom-6 left-1/2 -translate-x-1/2 z-50 w-[640px] max-w-[94vw] bg-[#16161b] border border-zinc-700 rounded-2xl shadow-2xl p-4 space-y-3 text-xs text-zinc-100">
+      <div class="flex items-center justify-between gap-2">
+        <div class="flex items-center gap-2 min-w-0">
+          <span class="text-[#f2a68d] font-semibold">✨ Overleaf AI-Mode</span>
+          <span id="inlineAiScopeBadge" class="px-2 py-0.5 rounded-lg bg-amber-950/70 border border-amber-700/60 font-mono text-[11px] text-amber-200 truncate">🔒 Locked: main.tex:L1-L1</span>
+        </div>
+        <div class="flex items-center gap-2 shrink-0">
+          <select id="inlineAiProvider" class="bg-[#101014] border border-zinc-700 rounded-lg px-2 py-0.5 text-[11px] text-zinc-200 focus:outline-none">
+            <option value="claude">✦ Claude</option>
+            <option value="agy">◈ Agy</option>
+            <option value="codex">⬡ Codex</option>
+          </select>
+          <label class="flex items-center gap-1 text-[11px] text-zinc-400 cursor-pointer" title="Automatically apply & recompile when AI returns scoped edit">
+            <input id="inlineAiAutoApply" type="checkbox" class="accent-emerald-500" />
+            <span>Auto-apply</span>
+          </label>
+          <button type="button" onclick="closeInlineAiPopup()" class="px-1.5 py-0.5 rounded hover:bg-zinc-800 text-zinc-400 hover:text-zinc-100">✕</button>
+        </div>
+      </div>
+
+      <!-- Locked LaTeX Span Preview -->
+      <pre id="inlineAiOriginalPreview" class="max-h-24 overflow-auto bg-[#0d0d10] border border-zinc-800/90 rounded-xl p-2.5 font-mono text-[11px] text-zinc-300 whitespace-pre-wrap"></pre>
+
+      <!-- 1-Click Academic Polish Presets -->
+      <div class="flex items-center gap-1.5 flex-wrap">
+        <button type="button" onclick="applyInlinePreset('Polish academic tone and clarity for a top-tier conference while preserving all LaTeX macros and citations.')" class="px-2.5 py-1 rounded-lg bg-zinc-800/90 hover:bg-zinc-700 text-[11px] text-zinc-200 transition">✨ Academic Polish</button>
+        <button type="button" onclick="applyInlinePreset('Make this passage more concise without losing technical precision or citations.')" class="px-2.5 py-1 rounded-lg bg-zinc-800/90 hover:bg-zinc-700 text-[11px] text-zinc-200 transition">✂️ Concise</button>
+        <button type="button" onclick="applyInlinePreset('Fix grammar, phrasing, and flow only.')" class="px-2.5 py-1 rounded-lg bg-zinc-800/90 hover:bg-zinc-700 text-[11px] text-zinc-200 transition">🔧 Fix Grammar</button>
+        <button type="button" onclick="applyInlinePreset('Fix LaTeX syntax, math notation, and formatting in this selection.')" class="px-2.5 py-1 rounded-lg bg-zinc-800/90 hover:bg-zinc-700 text-[11px] text-zinc-200 transition">📐 Fix LaTeX/Math</button>
+      </div>
+
+      <!-- Direct Inline Chat Input -->
+      <div class="flex items-center gap-2">
+        <input id="inlineAiPromptInput" type="text" onkeydown="if(event.key==='Enter'){event.preventDefault();submitInlineAiEdit();}else if(event.key==='Escape'){closeInlineAiPopup();}" placeholder="Tell Claude / Agy / Codex how to revise ONLY this locked selection (synced to Tab 5)..." class="flex-1 bg-[#0e0e12] border border-zinc-700 focus:border-[#d97757] rounded-xl px-3 py-2 text-xs text-zinc-100 placeholder-zinc-500 focus:outline-none" />
+        <button id="btnSendInlineAi" type="button" onclick="submitInlineAiEdit()" class="px-3.5 py-2 rounded-xl bg-zinc-100 hover:bg-white text-zinc-950 font-semibold text-xs transition shrink-0">Send ↑</button>
+      </div>
+
+      <!-- Live Waiting / Hard-Locked Red-Green Diff Review -->
+      <div id="inlineAiStatusRow" class="hidden flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-[#101015] border border-zinc-800 text-[11px] text-zinc-400">
+        <span id="inlineAiStatusText" class="flex items-center gap-2"><span class="w-2 h-2 rounded-full bg-amber-400 animate-pulse"></span><span>Waiting for AI scoped edit via MCP...</span></span>
+        <button type="button" onclick="switchTab('agents')" class="text-sky-400 hover:underline shrink-0">View in Tab 5 ↗</button>
+      </div>
+
+      <div id="inlineAiDiffSection" class="hidden space-y-2">
+        <div id="inlineAiExplanation" class="text-[11px] text-zinc-300"></div>
+        <div id="inlineAiDiffBox" class="max-h-44 overflow-auto bg-[#0b0b0e] border border-zinc-800 rounded-xl p-2.5 font-mono text-[11px] space-y-0.5"></div>
+        <div class="flex items-center justify-end gap-2">
+          <button id="btnRejectScopedEdit" type="button" onclick="rejectScopedEdit()" class="px-3 py-1.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-zinc-200 font-medium transition">✕ Reject</button>
+          <button id="btnAcceptScopedEdit" type="button" onclick="acceptScopedEdit(true)" class="px-3.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-semibold transition">✓ Accept &amp; Recompile</button>
+        </div>
+      </div>
+    </div>
   </main>
 
   <!-- TAB 2: Git & Overleaf Sync Monitor -->
@@ -1142,15 +1229,45 @@
             const baseViewport = page.getViewport({ scale: 1.0 });
             const fitScale = (viewportWidth / baseViewport.width) * pdfZoom;
             const dpr = window.devicePixelRatio || 1;
+            const cssViewport = page.getViewport({ scale: fitScale });
             const viewport = page.getViewport({ scale: fitScale * dpr });
+
+            const pageWrap = document.createElement('div');
+            pageWrap.className = 'pdf-page-wrap';
+            pageWrap.dataset.pageNum = String(pageNum);
+            pageWrap.dataset.fitScale = String(fitScale);
+            pageWrap.style.width = `${Math.floor(cssViewport.width)}px`;
+            pageWrap.style.height = `${Math.floor(cssViewport.height)}px`;
+
             const canvas = document.createElement('canvas');
             canvas.width = Math.floor(viewport.width);
             canvas.height = Math.floor(viewport.height);
-            canvas.style.width = `${Math.floor(viewport.width / dpr)}px`;
-            canvas.style.height = `${Math.floor(viewport.height / dpr)}px`;
+            canvas.style.width = `${Math.floor(cssViewport.width)}px`;
+            canvas.style.height = `${Math.floor(cssViewport.height)}px`;
             const ctx = canvas.getContext('2d');
             await page.render({ canvasContext: ctx, viewport }).promise;
-            container.appendChild(canvas);
+            pageWrap.appendChild(canvas);
+
+            // Render selectable transparent PDF.js TextLayer for highlight -> AI edit & SyncTeX
+            const textLayer = document.createElement('div');
+            textLayer.className = 'pdf-text-layer';
+            try {
+              const tc = await page.getTextContent();
+              for (const item of tc.items) {
+                if (!item.str) continue;
+                const tx = window.pdfjsLib.Util.transform(cssViewport.transform, item.transform);
+                const fontSize = Math.hypot(tx[2], tx[3]) || 10;
+                const span = document.createElement('span');
+                span.textContent = item.str;
+                span.style.left = `${tx[4]}px`;
+                span.style.top = `${tx[5] - fontSize}px`;
+                span.style.fontSize = `${fontSize}px`;
+                span.style.fontFamily = 'serif';
+                textLayer.appendChild(span);
+              }
+            } catch (_) {}
+            pageWrap.appendChild(textLayer);
+            container.appendChild(pageWrap);
           }
           return;
         } catch (err) {
@@ -1163,6 +1280,281 @@
       frame.classList.remove('hidden');
       frame.src = url;
     }
+
+    // ------------------------------------------------------------------
+    // Overleaf AI-Mode: Pinpoint Selection Edit (PDF SyncTeX + IDE)
+    // ------------------------------------------------------------------
+    let activeInlineSelection = null; // { file_path, start_line, end_line, exact_latex }
+    let activeScopedEditId = null;
+
+    function hideInlineFloatTrigger() {
+      const btn = document.getElementById('inlineAiFloatTrigger');
+      if (btn) btn.classList.add('hidden');
+    }
+
+    function showInlineFloatTrigger(clientX, clientY) {
+      const btn = document.getElementById('inlineAiFloatTrigger');
+      if (!btn) return;
+      const x = Math.min(Math.max(16, clientX - 80), window.innerWidth - 220);
+      const y = Math.min(Math.max(60, clientY - 42), window.innerHeight - 60);
+      btn.style.left = `${x}px`;
+      btn.style.top = `${y}px`;
+      btn.classList.remove('hidden');
+    }
+
+    function getEditorLineSelection() {
+      if (!currentFile) return null;
+      if (window.cmView) {
+        const sel = window.cmView.state.selection.main;
+        if (sel.from === sel.to) return null;
+        const doc = window.cmView.state.doc;
+        const startLine = doc.lineAt(sel.from).number;
+        const endLine = doc.lineAt(Math.max(sel.from, sel.to - 1)).number;
+        const exact = doc.sliceString(doc.line(startLine).from, doc.line(endLine).to);
+        return { file_path: currentFile, start_line: startLine, end_line: endLine, exact_latex: exact };
+      }
+      const ta = document.getElementById('fallbackEditor');
+      if (!ta || ta.selectionStart === ta.selectionEnd) return null;
+      const val = ta.value;
+      const startLine = val.slice(0, ta.selectionStart).split('\n').length;
+      const endLine = val.slice(0, ta.selectionEnd).split('\n').length;
+      const allLines = val.split('\n');
+      return {
+        file_path: currentFile,
+        start_line: startLine,
+        end_line: endLine,
+        exact_latex: allLines.slice(startLine - 1, endLine).join('\n'),
+      };
+    }
+
+    async function selectLinesInEditor(filePath, startLine, endLine) {
+      if (filePath && filePath !== currentFile) {
+        await openFile(filePath);
+      }
+      if (window.cmView) {
+        const doc = window.cmView.state.doc;
+        const s = Math.min(Math.max(1, startLine), doc.lines);
+        const e = Math.min(Math.max(s, endLine), doc.lines);
+        window.cmView.dispatch({
+          selection: { anchor: doc.line(s).from, head: doc.line(e).to },
+          scrollIntoView: true,
+        });
+      }
+    }
+
+    function openInlineAiPopup(sel) {
+      hideInlineFloatTrigger();
+      activeInlineSelection = sel;
+      activeScopedEditId = null;
+      document.getElementById('inlineAiScopeBadge').textContent =
+        `🔒 Locked: ${sel.file_path}:L${sel.start_line}-L${sel.end_line}`;
+      document.getElementById('inlineAiOriginalPreview').textContent = sel.exact_latex || '';
+      document.getElementById('inlineAiProvider').value =
+        document.getElementById('activeChatAgentSelect')?.value || 'claude';
+      document.getElementById('inlineAiPromptInput').value = '';
+      document.getElementById('inlineAiStatusRow').classList.add('hidden');
+      document.getElementById('inlineAiDiffSection').classList.add('hidden');
+      document.getElementById('inlineAiPopup').classList.remove('hidden');
+      document.getElementById('inlineAiPromptInput').focus();
+    }
+
+    function closeInlineAiPopup() {
+      document.getElementById('inlineAiPopup').classList.add('hidden');
+      hideInlineFloatTrigger();
+    }
+
+    function openInlineAiFromPending() {
+      if (activeInlineSelection) openInlineAiPopup(activeInlineSelection);
+    }
+
+    function openInlineAiFromEditorSelection() {
+      const sel = getEditorLineSelection();
+      if (!sel) {
+        if (!currentFile) return showToast('Open a .tex file and highlight lines first', true);
+        // Fallback: lock current cursor line if nothing highlighted
+        const doc = window.cmView ? window.cmView.state.doc : null;
+        const curLine = doc ? doc.lineAt(window.cmView.state.selection.main.head).number : 1;
+        const exact = doc ? doc.line(curLine).text : (getEditorValue().split('\n')[0] || '');
+        return openInlineAiPopup({
+          file_path: currentFile,
+          start_line: curLine,
+          end_line: curLine,
+          exact_latex: exact,
+        });
+      }
+      openInlineAiPopup(sel);
+    }
+
+    function applyInlinePreset(text) {
+      const inp = document.getElementById('inlineAiPromptInput');
+      inp.value = text;
+      inp.focus();
+    }
+
+    async function submitInlineAiEdit() {
+      if (!activeInlineSelection) return;
+      const instruction = document.getElementById('inlineAiPromptInput').value.trim();
+      if (!instruction) return showToast('Enter an edit instruction first', true);
+      const provider = document.getElementById('inlineAiProvider').value || 'claude';
+      const autoApply = document.getElementById('inlineAiAutoApply').checked;
+
+      // Ensure latest editor buffer is saved before locking line slice
+      if (currentFile === activeInlineSelection.file_path) {
+        await fetch('/api/file', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ path: currentFile, content: getEditorValue() }),
+        });
+      }
+
+      const res = await fetch('/api/ide/scoped-edit/request', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          file_path: activeInlineSelection.file_path,
+          start_line: activeInlineSelection.start_line,
+          end_line: activeInlineSelection.end_line,
+          instruction,
+          provider,
+          session_id: selectedAgentSessionId,
+          auto_apply: autoApply,
+          pty_session_id: activePtyId,
+        }),
+      });
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        return showToast(err.detail || 'Failed to create scoped edit task', true);
+      }
+      const data = await res.json();
+      activeScopedEditId = data.task.edit_id;
+      document.getElementById('inlineAiStatusText').innerHTML =
+        `<span class="w-2 h-2 rounded-full bg-amber-400 animate-pulse"></span>` +
+        `<span>Locked <strong>${escHtml(activeScopedEditId)}</strong> · Sent to ${escHtml(provider)} CLI &amp; synced to Tab 5...</span>`;
+      document.getElementById('inlineAiStatusRow').classList.remove('hidden');
+      document.getElementById('inlineAiDiffSection').classList.add('hidden');
+      showToast(`Scoped edit ${activeScopedEditId} sent to ${provider}!`);
+    }
+
+    function renderInlineAiDiff(task) {
+      if (!task) return;
+      activeScopedEditId = task.edit_id;
+      document.getElementById('inlineAiPopup').classList.remove('hidden');
+      document.getElementById('inlineAiScopeBadge').textContent =
+        `🔒 Locked: ${task.file_path}:L${task.start_line}-L${task.end_line}`;
+      document.getElementById('inlineAiStatusRow').classList.add('hidden');
+      document.getElementById('inlineAiExplanation').textContent =
+        task.explanation || 'AI proposed a hard-locked scoped revision:';
+
+      const diffLines = (task.unified_diff || '').split('\n');
+      document.getElementById('inlineAiDiffBox').innerHTML = diffLines.map(line => {
+        if (line.startsWith('+') && !line.startsWith('+++')) {
+          return `<div class="bg-emerald-950/60 text-emerald-300 px-2 py-0.5 rounded">${escHtml(line)}</div>`;
+        }
+        if (line.startsWith('-') && !line.startsWith('---')) {
+          return `<div class="bg-rose-950/60 text-rose-300 px-2 py-0.5 rounded">${escHtml(line)}</div>`;
+        }
+        return `<div class="text-zinc-500 px-2 py-0.5">${escHtml(line)}</div>`;
+      }).join('');
+      document.getElementById('inlineAiDiffSection').classList.remove('hidden');
+      if (task.status === 'accepted') {
+        openFile(task.file_path);
+        refreshPdf();
+        showToast(`Auto-applied scoped edit ${task.edit_id}!`);
+      }
+    }
+
+    async function acceptScopedEdit(recompile = true) {
+      if (!activeScopedEditId) return;
+      const res = await fetch(`/api/ide/scoped-edit/${activeScopedEditId}/accept`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ recompile }),
+      });
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        return showToast(err.detail || 'Could not apply scoped edit', true);
+      }
+      const data = await res.json();
+      closeInlineAiPopup();
+      await openFile(data.task.file_path);
+      if (recompile) await refreshPdf();
+      showToast(`Applied scoped edit to ${data.task.file_path}:L${data.task.start_line}-L${data.task.end_line}!`);
+    }
+
+    async function rejectScopedEdit() {
+      if (!activeScopedEditId) return closeInlineAiPopup();
+      await fetch(`/api/ide/scoped-edit/${activeScopedEditId}/reject`, { method: 'POST' });
+      closeInlineAiPopup();
+      showToast('Rejected scoped edit — file unchanged');
+    }
+
+    (function initInlineAiListeners() {
+      const pdfBox = document.getElementById('pdfCanvasContainer');
+      if (pdfBox) {
+        pdfBox.addEventListener('mouseup', async (e) => {
+          const selText = (window.getSelection()?.toString() || '').trim();
+          if (selText.length < 3) return;
+          const wrap = e.target.closest?.('.pdf-page-wrap');
+          if (!wrap) return;
+          const rect = wrap.getBoundingClientRect();
+          const scale = parseFloat(wrap.dataset.fitScale || '1') || 1;
+          const page = parseInt(wrap.dataset.pageNum || '1', 10);
+          const x_pt = Math.max(0, (e.clientX - rect.left) / scale);
+          const y_pt = Math.max(0, (e.clientY - rect.top) / scale);
+          const res = await fetch('/api/ide/resolve-selection', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ page, x_pt, y_pt, selected_text: selText }),
+          });
+          if (!res.ok) return;
+          const resolved = await res.json();
+          activeInlineSelection = resolved;
+          await selectLinesInEditor(resolved.file_path, resolved.start_line, resolved.end_line);
+          showInlineFloatTrigger(e.clientX, e.clientY);
+        });
+
+        pdfBox.addEventListener('dblclick', async (e) => {
+          const wrap = e.target.closest?.('.pdf-page-wrap');
+          if (!wrap) return;
+          const rect = wrap.getBoundingClientRect();
+          const scale = parseFloat(wrap.dataset.fitScale || '1') || 1;
+          const page = parseInt(wrap.dataset.pageNum || '1', 10);
+          const x_pt = Math.max(0, (e.clientX - rect.left) / scale);
+          const y_pt = Math.max(0, (e.clientY - rect.top) / scale);
+          const res = await fetch('/api/ide/resolve-selection', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ page, x_pt, y_pt, selected_text: '' }),
+          });
+          if (!res.ok) return;
+          const resolved = await res.json();
+          await selectLinesInEditor(resolved.file_path, resolved.start_line, resolved.end_line);
+          showToast(`Jumped to ${resolved.file_path}:L${resolved.start_line}`);
+        });
+      }
+
+      const editorHost = document.getElementById('editorHost');
+      if (editorHost) {
+        editorHost.addEventListener('mouseup', (e) => {
+          const sel = getEditorLineSelection();
+          if (sel) {
+            activeInlineSelection = sel;
+            showInlineFloatTrigger(e.clientX, e.clientY);
+          } else {
+            hideInlineFloatTrigger();
+          }
+        });
+      }
+
+      document.addEventListener('keydown', (e) => {
+        if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'i') {
+          if (!document.getElementById('tabIde').classList.contains('hidden')) {
+            e.preventDefault();
+            openInlineAiFromEditorSelection();
+          }
+        }
+      });
+    })();
 
     async function overleafPull() {
       showToast('Pulling from Overleaf (with Git auto-backup)...');
@@ -2943,7 +3335,10 @@
       ws.onmessage = (msg) => {
         const ev = JSON.parse(msg.data);
         appendEvent(ev);
-        if (
+        if (ev.event_type === 'scoped_edit_ready' && ev.payload) {
+          renderInlineAiDiff(ev.payload);
+          loadAgentProcesses();
+        } else if (
           ev.event_type === 'remote_sync_turn' ||
           ev.event_type === 'remote_session_bound' ||
           ev.event_type === 'remote_prompt_dispatched'

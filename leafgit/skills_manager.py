@@ -61,6 +61,17 @@ DEFAULT_SKILLS: dict[str, str] = {
         "3. After every substantive LaTeX edit or milestone, call `push_remote_turn(...)` "
         "(or rely on the installed Claude Code Hook) to stream progress live to LeafGit.\n"
     ),
+    "scoped_inline_edit": (
+        "# LeafGit Scoped Inline Edit Skill (`apply_scoped_edit`)\n\n"
+        "## Strict Zero-Collateral Rule\n"
+        "1. When given a `Scoped Edit` task (`edit_id`), call `get_scoped_edit_task(edit_id)` "
+        "to inspect the locked span (`file_path:start_line..end_line`) and read-only context.\n"
+        "2. NEVER call `write_latex_file` on the whole document for a scoped edit.\n"
+        "3. Revise ONLY the locked `original_latex` snippet while preserving surrounding "
+        "macros, labels, citations, and formatting.\n"
+        "4. Submit the revision via `apply_scoped_edit(edit_id, replacement_latex, explanation)` "
+        "— LeafGit enforces a hard line-slice lock so lines outside the highlight cannot change.\n"
+    ),
 }
 
 _STANDALONE_TEMPLATE = r"""\documentclass[tikz,border=2pt]{standalone}

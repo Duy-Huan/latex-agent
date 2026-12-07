@@ -1,0 +1,192 @@
+"""Hard-locked scoped inline edit engine preventing AI from modifying lines outside selection."""
+
+from __future__ import annotations
+
+import difflib
+import json
+import uuid
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any, Literal
+
+from pydantic import BaseModel, Field
+
+
+class ScopedEditTask(BaseModel):
+    """A pinpoint LaTeX edit task locked to an exact line range in a single file."""
+
+    edit_id: str
+    project: str
+    file_path: str
+    start_line: int
+    end_line: int
+    original_latex: str
+    instruction: str
+    provider: str = "claude"
+    session_uid: str = ""
+    auto_apply: bool = False
+    status: Literal["pending", "ready", "accepted", "rejected"] = "pending"
+    proposed_latex: str | None = None
+    unified_diff: str = ""
+    explanation: str = ""
+    created_at: str = Field(default_factory=lambda: datetime.now(UTC).isoformat())
+
+
+class ScopedEditStore:
+    """Repo-backed store for scoped inline edits with strict hard-locked slice replacement."""
+
+    def __init__(self, repo_path: Path) -> None:
+        self.repo_path = repo_path.resolve()
+        self.store_path = (
+            self.repo_path / ".paper_materials" / "agent_sessions" / "scoped_edits.json"
+        )
+
+    def _load_all(self) -> list[ScopedEditTask]:
+        if not self.store_path.is_file():
+            return []
+        try:
+            raw = json.loads(self.store_path.read_text(encoding="utf-8"))
+        except json.JSONDecodeError:
+            return []
+        return [ScopedEditTask(**item) for item in raw if isinstance(item, dict)]
+
+    def _save_all(self, tasks: list[ScopedEditTask]) -> None:
+        self.store_path.parent.mkdir(parents=True, exist_ok=True)
+        self.store_path.write_text(
+            json.dumps([t.model_dump() for t in tasks[-50:]], indent=2) + "\n",
+            encoding="utf-8",
+        )
+
+    def _resolve_target(self, file_path: str) -> Path:
+        target = (self.repo_path / file_path).resolve()
+        if not target.is_relative_to(self.repo_path):
+            raise ValueError("Target file escapes repository directory.")
+        if not target.is_file():
+            raise FileNotFoundError(f"Target file not found: {file_path}")
+        return target
+
+    def create_task(
+        self,
+        project: str,
+        file_path: str,
+        start_line: int,
+        end_line: int,
+        instruction: str,
+        provider: str = "claude",
+        session_uid: str = "",
+        auto_apply: bool = False,
+    ) -> ScopedEditTask:
+        """Create and lock a scoped edit task for exact 1-indexed lines [start_line..end_line]."""
+        target = self._resolve_target(file_path)
+        lines = target.read_text(encoding="utf-8").splitlines()
+        if start_line < 1 or end_line < start_line or end_line > len(lines):
+            raise ValueError(
+                f"Invalid line range {start_line}..{end_line} for {file_path} ({len(lines)} lines)."
+            )
+        original = "\n".join(lines[start_line - 1 : end_line])
+        task = ScopedEditTask(
+            edit_id=f"edit_{uuid.uuid4().hex[:10]}",
+            project=project,
+            file_path=target.relative_to(self.repo_path).as_posix(),
+            start_line=start_line,
+            end_line=end_line,
+            original_latex=original,
+            instruction=instruction.strip(),
+            provider=provider.strip() or "claude",
+            session_uid=session_uid.strip(),
+            auto_apply=auto_apply,
+        )
+        tasks = self._load_all()
+        tasks.append(task)
+        self._save_all(tasks)
+        return task
+
+    def get_task(self, edit_id: str) -> ScopedEditTask | None:
+        return next((t for t in self._load_all() if t.edit_id == edit_id), None)
+
+    def list_tasks(self, limit: int = 20) -> list[ScopedEditTask]:
+        return list(reversed(self._load_all()))[:limit]
+
+    def get_task_with_context(self, edit_id: str, context_lines: int = 5) -> dict[str, Any]:
+        """Return locked edit task plus read-only surrounding context lines for the AI."""
+        task = self.get_task(edit_id)
+        if task is None:
+            raise KeyError(f"Scoped edit task '{edit_id}' not found.")
+        target = self._resolve_target(task.file_path)
+        lines = target.read_text(encoding="utf-8").splitlines()
+        before = lines[max(0, task.start_line - 1 - context_lines) : task.start_line - 1]
+        after = lines[task.end_line : min(len(lines), task.end_line + context_lines)]
+        return {
+            **task.model_dump(),
+            "readonly_context_before": "\n".join(before),
+            "readonly_context_after": "\n".join(after),
+        }
+
+    def submit_proposal(
+        self, edit_id: str, replacement_latex: str, explanation: str = ""
+    ) -> ScopedEditTask:
+        """Record an AI's scoped replacement proposal and compute a locked unified diff."""
+        tasks = self._load_all()
+        idx = next((i for i, t in enumerate(tasks) if t.edit_id == edit_id), None)
+        if idx is None:
+            raise KeyError(f"Scoped edit task '{edit_id}' not found.")
+        task = tasks[idx]
+        clean_replacement = replacement_latex.rstrip("\n")
+        diff_lines = list(
+            difflib.unified_diff(
+                task.original_latex.splitlines(),
+                clean_replacement.splitlines(),
+                fromfile=f"{task.file_path}:L{task.start_line}-L{task.end_line} (original)",
+                tofile=f"{task.file_path}:L{task.start_line}-L{task.end_line} (proposed)",
+                lineterm="",
+            )
+        )
+        task.proposed_latex = clean_replacement
+        task.unified_diff = "\n".join(diff_lines)
+        task.explanation = explanation.strip()
+        task.status = "ready"
+        tasks[idx] = task
+        self._save_all(tasks)
+        if task.auto_apply:
+            return self.accept_task(edit_id)
+        return task
+
+    def accept_task(self, edit_id: str) -> ScopedEditTask:
+        """Surgically apply ONLY lines [start_line..end_line], leaving all other lines untouched."""
+        tasks = self._load_all()
+        idx = next((i for i, t in enumerate(tasks) if t.edit_id == edit_id), None)
+        if idx is None:
+            raise KeyError(f"Scoped edit task '{edit_id}' not found.")
+        task = tasks[idx]
+        if task.proposed_latex is None:
+            raise ValueError(f"Scoped edit task '{edit_id}' has no proposed replacement yet.")
+        target = self._resolve_target(task.file_path)
+        raw_text = target.read_text(encoding="utf-8")
+        had_trailing_nl = raw_text.endswith("\n")
+        lines = raw_text.splitlines()
+        current_slice = "\n".join(lines[task.start_line - 1 : task.end_line])
+        if current_slice != task.original_latex:
+            raise ValueError(
+                f"File '{task.file_path}' changed outside locked span "
+                f"L{task.start_line}-L{task.end_line}."
+            )
+        replacement_lines = task.proposed_latex.splitlines()
+        new_lines = lines[: task.start_line - 1] + replacement_lines + lines[task.end_line :]
+        new_text = "\n".join(new_lines) + ("\n" if had_trailing_nl else "")
+        target.write_text(new_text, encoding="utf-8")
+        task.status = "accepted"
+        tasks[idx] = task
+        self._save_all(tasks)
+        return task
+
+    def reject_task(self, edit_id: str) -> ScopedEditTask:
+        """Reject a proposed scoped edit without modifying the LaTeX file."""
+        tasks = self._load_all()
+        idx = next((i for i, t in enumerate(tasks) if t.edit_id == edit_id), None)
+        if idx is None:
+            raise KeyError(f"Scoped edit task '{edit_id}' not found.")
+        task = tasks[idx]
+        task.status = "rejected"
+        tasks[idx] = task
+        self._save_all(tasks)
+        return task

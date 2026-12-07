@@ -734,6 +734,52 @@ def poll_pending_prompts(
     return {"project": proj.name, "count": len(prompts), "prompts": prompts}
 
 
+@mcp.prompt(name="scoped-edit")
+def scoped_edit_prompt(edit_id: str) -> str:
+    """Revise ONLY the highlighted LaTeX span locked by edit_id without touching other lines."""
+    return (
+        "# /scoped-edit — Pinpoint LaTeX Selection Revision\n\n"
+        f"1. Call `get_scoped_edit_task(edit_id={edit_id!r})` to read the locked LaTeX span "
+        "and surrounding read-only context.\n"
+        "2. Revise ONLY the locked snippet according to the user's instruction.\n"
+        "3. Call `apply_scoped_edit(edit_id=..., replacement_latex=..., explanation=...)`. "
+        "Do NOT call `write_latex_file`.\n"
+    )
+
+
+@mcp.tool()
+def get_scoped_edit_task(
+    edit_id: str,
+    context_lines: int = 5,
+    project: str | None = None,
+) -> dict[str, Any]:
+    """Read a locked pinpoint selection edit task plus read-only surrounding LaTeX lines."""
+    from leafgit.scoped_edit import ScopedEditStore
+
+    proj = _resolve_project(project)
+    data = ScopedEditStore(proj.path).get_task_with_context(edit_id, context_lines=context_lines)
+    return {"project": proj.name, **data}
+
+
+@mcp.tool()
+def apply_scoped_edit(
+    edit_id: str,
+    replacement_latex: str,
+    explanation: str = "",
+    project: str | None = None,
+) -> dict[str, Any]:
+    """Submit a hard-locked replacement for ONLY the user-highlighted LaTeX line span."""
+    from leafgit.scoped_edit import ScopedEditStore
+
+    proj = _resolve_project(project)
+    task = ScopedEditStore(proj.path).submit_proposal(
+        edit_id=edit_id,
+        replacement_latex=replacement_latex,
+        explanation=explanation,
+    )
+    return {"project": proj.name, "task": task.model_dump()}
+
+
 MCP_TOOL_FUNCTIONS: dict[str, Any] = {
     "list_projects": list_projects,
     "switch_project": switch_project,
@@ -758,6 +804,8 @@ MCP_TOOL_FUNCTIONS: dict[str, Any] = {
     "bind_remote_session": bind_remote_session,
     "push_remote_turn": push_remote_turn,
     "poll_pending_prompts": poll_pending_prompts,
+    "get_scoped_edit_task": get_scoped_edit_task,
+    "apply_scoped_edit": apply_scoped_edit,
     "orchestra_status": orchestra_status,
     "orchestra_get_materials": orchestra_get_materials,
     "orchestra_save_outline": orchestra_save_outline,
