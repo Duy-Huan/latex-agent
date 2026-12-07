@@ -138,6 +138,13 @@ class RemoteSyncInstallRequest(BaseModel):
     leafgit_url: str = "http://localhost:8765"
 
 
+class RemoteDispatchRequest(BaseModel):
+    provider: str = "claude"
+    session_uid: str = ""
+    model_name: str | None = None
+    prompt: str
+
+
 def _safe_path(root: Path, rel_path: str) -> Path:
     resolved_root = root.resolve()
     target = (resolved_root / rel_path).resolve()
@@ -187,7 +194,7 @@ def create_app(config_dir: Path | None = None, auth_token: str | None = None) ->
     from leafgit.sync_engine import AutoSyncDaemon, SyncEngine
     from leafgit.web.pty_manager import PtyManager
 
-    fastapi_app = FastAPI(title="LeafGit Web IDE & Sync Dashboard", version="0.7.0")
+    fastapi_app = FastAPI(title="LeafGit Web IDE & Sync Dashboard", version="0.8.0")
     bus = EventBus(config_dir=config_dir)
     session_store = AgentSessionStore(config_dir=config_dir)
     pty_manager = PtyManager()
@@ -1227,6 +1234,36 @@ def create_app(config_dir: Path | None = None, auth_token: str | None = None) ->
         proj = _active_project()
         result = install_remote_command_and_hooks(proj.path, leafgit_url=req.leafgit_url)
         return {"project": proj.name, **result}
+
+    @fastapi_app.post("/api/remote-sync/dispatch")
+    async def remote_sync_dispatch(req: RemoteDispatchRequest) -> dict[str, Any]:
+        from leafgit.remote_bridge import enqueue_outbound_prompt
+
+        proj = _active_project()
+        entry = enqueue_outbound_prompt(
+            repo_path=proj.path,
+            provider=req.provider,
+            prompt=req.prompt,
+            session_uid=req.session_uid,
+            model_name=req.model_name,
+        )
+        await bus.publish(
+            SyncEvent(
+                event_type="remote_prompt_dispatched",
+                project=proj.name,
+                message=f"[{entry['provider']}] Prompt dispatched to native engine",
+                payload=entry,
+            )
+        )
+        return {"project": proj.name, "queued": entry}
+
+    @fastapi_app.get("/api/remote-sync/pending")
+    def remote_sync_pending(provider: str | None = Query(None)) -> dict[str, Any]:
+        from leafgit.remote_bridge import pop_pending_prompts
+
+        proj = _active_project()
+        prompts = pop_pending_prompts(proj.path, provider=provider)
+        return {"project": proj.name, "count": len(prompts), "prompts": prompts}
 
     @fastapi_app.get("/api/events")
     def get_events(limit: int = Query(50, ge=1, le=200)) -> dict[str, Any]:

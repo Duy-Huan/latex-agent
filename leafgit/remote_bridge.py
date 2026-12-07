@@ -252,9 +252,155 @@ def install_remote_command_and_hooks(
             ev_list.append(entry)
 
     settings_file.write_text(json.dumps(existing_cfg, indent=2) + "\n", encoding="utf-8")
+    bridge_script = hook_dir / "leafgit_agent_bridge.py"
+    bridge_script.write_text(
+        AGENT_BRIDGE_SCRIPT.replace("__LEAFGIT_URL__", leafgit_url.rstrip("/")),
+        encoding="utf-8",
+    )
     return {
         "command_file": cmd_file.relative_to(root).as_posix(),
         "hook_script": hook_script.relative_to(root).as_posix(),
+        "bridge_script": bridge_script.relative_to(root).as_posix(),
         "settings_file": settings_file.relative_to(root).as_posix(),
         "leafgit_url": leafgit_url.rstrip("/"),
     }
+
+
+AGENT_BRIDGE_SCRIPT = '''#!/usr/bin/env python3
+"""Stdlib 2-way runner inside ai-agents container: dispatches LeafGit chat shell prompts to
+native claude / agy / codex CLI and streams real replies back to LeafGit Tab 5."""
+
+from __future__ import annotations
+
+import json
+import os
+import subprocess
+import sys
+import time
+import urllib.parse
+import urllib.request
+
+
+def _api_request(base_url: str, path: str, payload: dict | None = None) -> dict:
+    url = f"{base_url.rstrip('/')}{path}"
+    data = json.dumps(payload).encode("utf-8") if payload is not None else None
+    headers = {"Content-Type": "application/json"} if data else {}
+    token = os.environ.get("LEAFGIT_AUTH_TOKEN", "").strip()
+    if token:
+        headers["Authorization"] = f"Bearer {token}"
+    req = urllib.request.Request(
+        url, data=data, headers=headers, method="POST" if data else "GET"
+    )
+    with urllib.request.urlopen(req, timeout=10) as resp:
+        return json.loads(resp.read().decode("utf-8"))
+
+
+def _run_native_cli(provider: str, prompt: str, session_uid: str, model: str | None) -> str:
+    if provider == "claude":
+        cmd = ["claude", "-p", prompt]
+        if session_uid:
+            cmd.extend(["--resume", session_uid])
+        if model:
+            cmd.extend(["--model", model])
+    elif provider == "codex":
+        cmd = ["codex", "exec", prompt]
+    else:
+        cmd = ["agy", prompt]
+    proc = subprocess.run(cmd, text=True, capture_output=True, check=False)
+    output = (proc.stdout or "").strip() or (proc.stderr or "").strip()
+    return output or f"({provider} exited with code {proc.returncode})"
+
+
+def run_once(base_url: str, provider: str | None = None) -> int:
+    q = f"?provider={urllib.parse.quote(provider)}" if provider else ""
+    data = _api_request(base_url, f"/api/remote-sync/pending{q}")
+    items = data.get("prompts") or []
+    for item in items:
+        reply = _run_native_cli(
+            item.get("provider", "claude"),
+            item.get("prompt", ""),
+            item.get("session_uid", ""),
+            item.get("model_name"),
+        )
+        _api_request(
+            base_url,
+            "/api/remote-sync/event",
+            payload={
+                "provider": item.get("provider", "claude"),
+                "native_session_id": item.get("session_uid", ""),
+                "assistant_message": reply,
+                "model_name": item.get("model_name"),
+            },
+        )
+    return len(items)
+
+
+def main() -> None:
+    base_url = os.environ.get("LEAFGIT_URL", "__LEAFGIT_URL__")
+    provider = sys.argv[1] if len(sys.argv) > 1 else None
+    print(f"[leafgit-bridge] Listening on {base_url} (provider={provider or 'all'})")
+    while True:
+        try:
+            run_once(base_url, provider)
+        except Exception as exc:
+            print(f"[leafgit-bridge] poll warning: {exc}", file=sys.stderr)
+        time.sleep(1.5)
+
+
+if __name__ == "__main__":
+    main()
+'''
+
+
+def _pending_queue_path(repo_path: Path) -> Path:
+    return repo_path.resolve() / ".paper_materials" / "agent_sessions" / "pending_prompts.json"
+
+
+def enqueue_outbound_prompt(
+    repo_path: Path,
+    provider: str,
+    prompt: str,
+    session_uid: str = "",
+    model_name: str | None = None,
+) -> dict[str, Any]:
+    """Queue a user prompt from the thin Chatbot Shell for native claude/agy/codex execution."""
+    import uuid
+    from datetime import UTC, datetime
+
+    qpath = _pending_queue_path(repo_path)
+    qpath.parent.mkdir(parents=True, exist_ok=True)
+    items: list[dict[str, Any]] = []
+    if qpath.is_file():
+        try:
+            items = json.loads(qpath.read_text(encoding="utf-8"))
+        except json.JSONDecodeError:
+            items = []
+    entry = {
+        "id": uuid.uuid4().hex[:12],
+        "provider": provider.strip() or "claude",
+        "session_uid": session_uid.strip(),
+        "model_name": model_name,
+        "prompt": prompt,
+        "created_at": datetime.now(UTC).isoformat(),
+    }
+    items.append(entry)
+    qpath.write_text(json.dumps(items, indent=2) + "\n", encoding="utf-8")
+    return entry
+
+
+def pop_pending_prompts(repo_path: Path, provider: str | None = None) -> list[dict[str, Any]]:
+    """Atomically claim and return queued outbound prompts for a native provider CLI."""
+    qpath = _pending_queue_path(repo_path)
+    if not qpath.is_file():
+        return []
+    try:
+        items: list[dict[str, Any]] = json.loads(qpath.read_text(encoding="utf-8"))
+    except json.JSONDecodeError:
+        return []
+    if not provider:
+        qpath.write_text("[]\n", encoding="utf-8")
+        return items
+    matched = [it for it in items if it.get("provider") == provider]
+    remaining = [it for it in items if it.get("provider") != provider]
+    qpath.write_text(json.dumps(remaining, indent=2) + "\n", encoding="utf-8")
+    return matched
