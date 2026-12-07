@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>LeafGit — Local-First LaTeX IDE &amp; Sync Dashboard</title>
   <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@xterm/xterm@5.5.0/css/xterm.css" />
   <style>
     html, body { height: 100%; margin: 0; overflow: hidden; }
     .split-resizer { width: 6px; cursor: col-resize; background: #1e293b; transition: background 0.15s; }
@@ -22,31 +23,37 @@
 </head>
 <body class="bg-slate-950 text-slate-100 flex flex-col h-screen">
   <!-- Top Navigation Bar -->
-  <header class="h-14 bg-slate-900 border-b border-slate-800 px-4 flex items-center justify-between gap-3 shrink-0">
-    <div class="flex items-center gap-3">
-      <div class="flex items-center gap-2 font-bold text-emerald-400 tracking-tight text-lg">
+  <header class="h-14 bg-slate-900 border-b border-slate-800 px-3 flex items-center justify-between gap-2 shrink-0">
+    <div class="flex items-center gap-2">
+      <div class="flex items-center gap-1.5 font-bold text-emerald-400 tracking-tight text-base">
         <span>🍃</span><span>LeafGit</span>
       </div>
-      <select id="projectSelect" class="bg-slate-800 border border-slate-700 rounded px-2.5 py-1 text-sm text-slate-100 focus:outline-none focus:border-emerald-500">
+      <select id="projectSelect" class="bg-slate-800 border border-slate-700 rounded px-2 py-1 text-xs text-slate-100 focus:outline-none focus:border-emerald-500">
         <option value="">No project</option>
       </select>
-      <span id="branchBadge" class="text-xs px-2 py-0.5 rounded bg-slate-800 border border-slate-700 text-slate-300">branch: -</span>
-      <span id="wsBadge" class="text-xs px-2 py-0.5 rounded bg-amber-900/50 text-amber-300 border border-amber-700/50">WS: connecting</span>
+      <span id="branchBadge" class="text-[11px] px-1.5 py-0.5 rounded bg-slate-800 border border-slate-700 text-slate-300">branch: -</span>
+      <span id="wsBadge" class="text-[11px] px-1.5 py-0.5 rounded bg-amber-900/50 text-amber-300 border border-amber-700/50">WS: connecting</span>
     </div>
 
     <!-- Tab Switcher -->
     <nav class="flex bg-slate-800 rounded-lg p-0.5 border border-slate-700">
-      <button id="tabBtnIde" onclick="switchTab('ide')" class="px-3 py-1 text-xs font-medium rounded-md bg-emerald-600 text-white">
-        1. LaTeX IDE &amp; PDF
+      <button id="tabBtnIde" onclick="switchTab('ide')" class="px-2.5 py-1 text-[11px] font-medium rounded-md bg-emerald-600 text-white">
+        1. LaTeX IDE
       </button>
-      <button id="tabBtnSync" onclick="switchTab('sync')" class="px-3 py-1 text-xs font-medium rounded-md text-slate-300 hover:text-white">
-        2. Git &amp; Sync Monitor
+      <button id="tabBtnSync" onclick="switchTab('sync')" class="px-2.5 py-1 text-[11px] font-medium rounded-md text-slate-300 hover:text-white">
+        2. Git &amp; Sync
       </button>
-      <button id="tabBtnMcp" onclick="switchTab('mcp')" class="px-3 py-1 text-xs font-medium rounded-md text-slate-300 hover:text-white">
-        3. MCP Server
+      <button id="tabBtnMcp" onclick="switchTab('mcp')" class="px-2.5 py-1 text-[11px] font-medium rounded-md text-slate-300 hover:text-white">
+        3. MCP
       </button>
-      <button id="tabBtnBib" onclick="switchTab('bib')" class="px-3 py-1 text-xs font-medium rounded-md text-slate-300 hover:text-white">
-        4. References (Bib)
+      <button id="tabBtnBib" onclick="switchTab('bib')" class="px-2.5 py-1 text-[11px] font-medium rounded-md text-slate-300 hover:text-white">
+        4. Refs
+      </button>
+      <button id="tabBtnAgents" onclick="switchTab('agents')" class="px-2.5 py-1 text-[11px] font-medium rounded-md text-slate-300 hover:text-white">
+        5. AI Sessions
+      </button>
+      <button id="tabBtnOrchestra" onclick="switchTab('orchestra')" class="px-2.5 py-1 text-[11px] font-medium rounded-md text-slate-300 hover:text-white">
+        6. Orchestra
       </button>
     </nav>
 
@@ -341,11 +348,17 @@
           <span id="bibCountBadge" class="text-xs px-2 py-0.5 rounded bg-slate-800 border border-slate-700 text-slate-300">0 entries</span>
         </div>
         <div class="flex items-center gap-2 flex-wrap">
+          <button id="btnBibEnrich" onclick="enrichBibScholar()" class="px-3 py-1.5 rounded bg-indigo-700 hover:bg-indigo-600 text-xs font-semibold text-white">
+            🔬 Enrich (Semantic Scholar)
+          </button>
+          <button id="btnBibVerify" onclick="verifyCitationsUi()" class="px-3 py-1.5 rounded bg-teal-700 hover:bg-teal-600 text-xs font-semibold text-white">
+            ✓ Verify Citations
+          </button>
           <button id="btnBibFormatLocal" onclick="normalizeBib(false)" class="px-3 py-1.5 rounded bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-semibold text-slate-200">
             🧹 Format Local
           </button>
           <button id="btnBibNormalizeScholar" onclick="normalizeBib(true)" class="px-3 py-1.5 rounded bg-emerald-600 hover:bg-emerald-500 text-xs font-semibold text-white">
-            ✨ Sync &amp; Normalize All (Google Scholar)
+            ✨ Sync All (Scholar)
           </button>
         </div>
       </div>
@@ -358,6 +371,7 @@
           🎓 Fetch Scholar BibTeX
         </button>
       </div>
+      <div id="bibVerifyBox" class="hidden bg-slate-950 border border-slate-800 rounded p-2.5 text-xs font-mono"></div>
     </div>
 
     <!-- Split Layout: Reference Cards (Left) + Inspector & BibTeX Editor (Right) -->
@@ -376,26 +390,203 @@
         <div class="flex items-start justify-between gap-2">
           <div>
             <h3 id="bibDetailTitle" class="text-sm font-semibold text-emerald-400">Select a reference card</h3>
-            <p id="bibDetailMeta" class="text-xs text-slate-400 mt-0.5">Click any paper on the left to view full details, open Google Scholar, or edit BibTeX.</p>
+            <p id="bibDetailMeta" class="text-xs text-slate-400 mt-0.5">Click any paper on the left to view full details, open Google Scholar, or read Abstract/PDF.</p>
           </div>
         </div>
         <div id="bibDetailLinks" class="flex flex-wrap gap-2"></div>
+        <div id="bibReaderBox" class="hidden bg-slate-950 border border-indigo-800/60 rounded p-3 text-xs space-y-1.5 max-h-48 overflow-y-auto"></div>
         <div class="flex-1 flex flex-col">
           <label class="block text-xs font-semibold text-slate-400 mb-1">BibTeX Source (editable — paste or fetch from Scholar)</label>
-          <textarea id="bibRawEditor" rows="11" class="w-full flex-1 bg-slate-950 border border-slate-700 rounded p-3 text-xs font-mono text-emerald-200 focus:outline-none focus:border-emerald-500" placeholder="@article{key2026, ...}"></textarea>
+          <textarea id="bibRawEditor" rows="9" class="w-full flex-1 bg-slate-950 border border-slate-700 rounded p-3 text-xs font-mono text-emerald-200 focus:outline-none focus:border-emerald-500" placeholder="@article{key2026, ...}"></textarea>
         </div>
         <div class="flex items-center justify-between gap-2 flex-wrap">
-          <div class="flex items-center gap-2">
+          <div class="flex items-center gap-2 flex-wrap">
             <button id="btnBibSaveEntry" onclick="saveBibEntry()" class="px-3 py-1.5 rounded bg-emerald-600 hover:bg-emerald-500 text-xs font-semibold text-white">
-              💾 Save / Add Entry
+              💾 Save
+            </button>
+            <button id="btnBibReadPaper" onclick="readSelectedPaper()" class="px-3 py-1.5 rounded bg-indigo-700 hover:bg-indigo-600 text-xs font-semibold text-white">
+              📖 Read Paper
             </button>
             <button id="btnBibSyncOne" onclick="normalizeSelectedBib()" class="px-3 py-1.5 rounded bg-sky-700 hover:bg-sky-600 text-xs font-semibold text-white">
-              ✨ Sync This Entry
+              ✨ Sync Scholar
             </button>
           </div>
           <button id="btnBibDelete" onclick="deleteSelectedBib()" class="px-3 py-1.5 rounded bg-rose-900/70 hover:bg-rose-800 border border-rose-700/60 text-xs font-semibold text-rose-200">
             🗑 Delete
           </button>
+        </div>
+      </div>
+    </div>
+  </main>
+
+  <!-- TAB 5: AI Agent Chat Sessions & Live xterm.js PTY Terminal -->
+  <main id="tabAgents" class="hidden flex-1 overflow-y-auto p-5 space-y-4 bg-slate-950">
+    <!-- Top Dual-Mode MCP SSE Banner -->
+    <div class="bg-slate-900 border border-slate-800 rounded-xl p-3 flex items-center justify-between flex-wrap gap-2 text-xs">
+      <div class="flex items-center gap-2 flex-wrap">
+        <span class="font-semibold text-emerald-400">🤖 Dual-Mode MCP SSE Live:</span>
+        <code class="px-2 py-0.5 rounded bg-slate-950 border border-slate-800 text-purple-300">http://localhost:8765/mcp/sse?agent=claude</code>
+        <code class="px-2 py-0.5 rounded bg-slate-950 border border-slate-800 text-emerald-300">http://localhost:8765/mcp/sse?agent=agy</code>
+      </div>
+      <div class="flex items-center gap-2">
+        <select id="agentFilterSelect" onchange="loadAgentSessions()" class="bg-slate-950 border border-slate-700 rounded px-2 py-1 text-xs text-slate-200">
+          <option value="">All Agents</option>
+          <option value="claude">claude CLI</option>
+          <option value="agy">agy CLI</option>
+        </select>
+        <label class="flex items-center gap-1 text-xs text-slate-300">
+          <input id="agentHasCommitCheck" type="checkbox" onchange="loadAgentSessions()" class="accent-emerald-500" /> Has Commit
+        </label>
+        <button onclick="loadAgentSessions()" class="px-2.5 py-1 rounded bg-slate-800 hover:bg-slate-700 text-xs text-slate-200">↻ Refresh</button>
+      </div>
+    </div>
+
+    <!-- 3-Region Workspace: Left (Sessions) | Center (Chat & Action Timeline) | Right (Interactive PTY Terminal) -->
+    <div class="grid grid-cols-1 lg:grid-cols-12 gap-4">
+      <!-- Left Column: Session List -->
+      <div class="lg:col-span-3 bg-slate-900 border border-slate-800 rounded-xl p-3 flex flex-col max-h-[620px]">
+        <div class="flex items-center justify-between mb-2">
+          <h3 class="text-xs font-semibold uppercase tracking-wider text-slate-400">Agent Sessions</h3>
+          <span id="agentSessionCount" class="text-[11px] text-slate-400">0</span>
+        </div>
+        <div id="agentSessionList" class="flex-1 overflow-y-auto space-y-2"></div>
+      </div>
+
+      <!-- Center Column: Chat & Action Timeline + Commit Diff -->
+      <div class="lg:col-span-5 bg-slate-900 border border-slate-800 rounded-xl p-4 flex flex-col max-h-[620px] space-y-3">
+        <div class="flex items-center justify-between">
+          <h3 id="agentDetailTitle" class="text-sm font-semibold text-emerald-400">Chat &amp; Action Timeline</h3>
+          <div id="agentDetailLinks" class="flex items-center gap-2"></div>
+        </div>
+        <div id="agentChatTimeline" class="flex-1 overflow-y-auto space-y-3 pr-1 text-xs">
+          <div class="text-slate-500">Select an AI session on the left to inspect conversation bubbles, MCP tool actions, and Git Diff.</div>
+        </div>
+        <pre id="agentCommitDiffBox" class="hidden max-h-40 overflow-auto bg-slate-950 border border-slate-800 rounded p-2.5 text-[11px] font-mono text-slate-200"></pre>
+      </div>
+
+      <!-- Right Column: Interactive xterm.js PTY Terminal -->
+      <div class="lg:col-span-4 bg-slate-900 border border-slate-800 rounded-xl p-3 flex flex-col max-h-[620px] space-y-2">
+        <div class="flex items-center justify-between flex-wrap gap-1.5">
+          <div class="flex items-center gap-2">
+            <h3 class="text-xs font-semibold text-sky-400">🖥 Interactive CLI Terminal</h3>
+            <span id="ptyStatusBadge" class="text-[10px] px-1.5 py-0.5 rounded bg-slate-800 text-slate-300">disconnected</span>
+          </div>
+          <div class="flex items-center gap-1 flex-wrap">
+            <button id="btnPtyClaude" onclick="connectPty('claude')" class="px-2 py-0.5 rounded bg-purple-800 hover:bg-purple-700 text-[11px] font-semibold text-white">claude</button>
+            <button id="btnPtyAgy" onclick="connectPty('agy')" class="px-2 py-0.5 rounded bg-emerald-800 hover:bg-emerald-700 text-[11px] font-semibold text-white">agy</button>
+            <button id="btnPtyBash" onclick="connectPty('sh')" class="px-2 py-0.5 rounded bg-sky-800 hover:bg-sky-700 text-[11px] font-semibold text-white">shell</button>
+            <button onclick="detachPty()" class="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-[11px] text-slate-200" title="Detach while keeping /remote-control alive">Detach</button>
+            <button onclick="killPty()" class="px-2 py-0.5 rounded bg-rose-900 hover:bg-rose-800 text-[11px] text-rose-100">Kill</button>
+          </div>
+        </div>
+        <div id="ptyTerminalHost" class="flex-1 min-h-[420px] bg-black rounded border border-slate-800 overflow-hidden p-1"></div>
+        <div id="ptyFallbackControls" class="hidden flex gap-1.5">
+          <input id="ptyFallbackInput" type="text" placeholder="Type command and press Enter..." class="flex-1 bg-slate-950 border border-slate-700 rounded px-2 py-1 text-xs font-mono" />
+          <button onclick="sendPtyFallback()" class="px-2.5 py-1 rounded bg-sky-700 text-xs text-white">Send</button>
+        </div>
+      </div>
+    </div>
+  </main>
+
+  <!-- TAB 6: PaperOrchestra 5-Stage Workflow & .paper_materials/ Importer -->
+  <main id="tabOrchestra" class="hidden flex-1 overflow-y-auto p-6 space-y-5 bg-slate-950">
+    <!-- 5-Stage PaperOrchestra Progress Bar -->
+    <div class="bg-slate-900 border border-slate-800 rounded-xl p-4 space-y-3">
+      <div class="flex items-center justify-between flex-wrap gap-2">
+        <div class="flex items-center gap-3">
+          <h2 class="text-sm font-semibold text-emerald-400">🎻 PaperOrchestra — 5-Stage Scientific Writing Pipeline</h2>
+          <span id="orchestraStageBadge" class="text-xs px-2 py-0.5 rounded bg-emerald-950 border border-emerald-700 text-emerald-300">stage: materials</span>
+        </div>
+        <div class="flex items-center gap-2">
+          <button onclick="loadOrchestraAndMaterials()" class="px-2.5 py-1 rounded bg-slate-800 hover:bg-slate-700 text-xs text-slate-200">↻ Refresh</button>
+          <button onclick="resetOrchestra()" class="px-2.5 py-1 rounded bg-rose-900/70 hover:bg-rose-800 text-xs text-rose-200">Reset Pipeline</button>
+        </div>
+      </div>
+      <div id="orchestraStepper" class="grid grid-cols-2 md:grid-cols-5 gap-2 text-xs"></div>
+    </div>
+
+    <!-- Split: Left (.paper_materials/ Upload & Editor) | Right (JSON Outline & AgentReview History) -->
+    <div class="grid grid-cols-1 lg:grid-cols-12 gap-4">
+      <div class="lg:col-span-6 bg-slate-900 border border-slate-800 rounded-xl p-4 space-y-3">
+        <div class="flex items-center justify-between">
+          <h3 class="text-sm font-semibold text-sky-400">📦 .paper_materials/ (Excluded from Overleaf)</h3>
+          <span id="materialsCountBadge" class="text-xs text-slate-400">0 files</span>
+        </div>
+
+        <!-- Upload Experiment / Template File -->
+        <div class="bg-slate-950 border border-slate-800 rounded-lg p-3 flex items-center gap-2 flex-wrap text-xs">
+          <select id="materialKindSelect" class="bg-slate-900 border border-slate-700 rounded px-2 py-1 text-xs text-slate-200">
+            <option value="experiment">02_experimental_logs/</option>
+            <option value="idea">01_idea_summary.md</option>
+            <option value="template">03_latex_template/</option>
+            <option value="guideline">04_conference_guideline.md</option>
+          </select>
+          <input id="materialFileInput" type="file" class="flex-1 text-xs text-slate-300" />
+          <button id="btnUploadMaterial" onclick="uploadMaterialFile()" class="px-3 py-1 rounded bg-sky-700 hover:bg-sky-600 text-xs font-semibold text-white">⬆ Upload</button>
+        </div>
+
+        <!-- Materials File List -->
+        <ul id="materialsList" class="space-y-1.5 text-xs font-mono max-h-48 overflow-y-auto"></ul>
+
+        <!-- Inline Editor for Selected Material -->
+        <div class="space-y-1.5">
+          <div class="flex items-center justify-between text-xs">
+            <span id="materialEditorLabel" class="text-slate-400 font-mono">Select a material to view/edit</span>
+            <button id="btnSaveMaterial" onclick="saveMaterialText()" class="px-2.5 py-1 rounded bg-emerald-600 hover:bg-emerald-500 text-xs font-semibold text-white">💾 Save Material</button>
+          </div>
+          <textarea id="materialEditorText" rows="7" class="w-full bg-slate-950 border border-slate-700 rounded p-2.5 text-xs font-mono text-slate-100 focus:outline-none focus:border-emerald-500"></textarea>
+        </div>
+      </div>
+
+      <div class="lg:col-span-6 bg-slate-900 border border-slate-800 rounded-xl p-4 space-y-4">
+        <div class="space-y-2">
+          <div class="flex items-center justify-between">
+            <h3 class="text-sm font-semibold text-emerald-400">Step 1 — JSON Outline &amp; Research Graph</h3>
+            <button onclick="saveOrchestraOutline()" class="px-2.5 py-1 rounded bg-emerald-700 hover:bg-emerald-600 text-xs font-semibold text-white">💾 Save Outline</button>
+          </div>
+          <textarea id="orchestraOutlineEditor" rows="7" class="w-full bg-slate-950 border border-slate-700 rounded p-2.5 text-xs font-mono text-emerald-200">{}</textarea>
+        </div>
+
+        <div class="space-y-2">
+          <h3 class="text-sm font-semibold text-amber-400">Step 5 — AgentReview Verdicts &amp; Auto-Rollback</h3>
+          <div id="orchestraReviewList" class="bg-slate-950 border border-slate-800 rounded p-3 space-y-2 text-xs max-h-56 overflow-y-auto">
+            <div class="text-slate-500">No review rounds recorded yet.</div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Per-Repo Paper Skills (skills/) & Reviewer Point-by-Point Revision Matrix (.paper_materials/reviews/) -->
+    <div class="grid grid-cols-1 lg:grid-cols-12 gap-4">
+      <div class="lg:col-span-5 bg-slate-900 border border-slate-800 rounded-xl p-4 space-y-3">
+        <div class="flex items-center justify-between">
+          <h3 class="text-sm font-semibold text-purple-400">🧩 Mandatory Paper &amp; TikZ Skills (skills/)</h3>
+          <span id="skillsCountBadge" class="text-xs text-slate-400">0 skills</span>
+        </div>
+        <div id="skillsPillList" class="flex flex-wrap gap-1.5 text-xs"></div>
+        <textarea id="skillEditorText" rows="6" class="w-full bg-slate-950 border border-slate-700 rounded p-2.5 text-xs font-mono text-slate-200" placeholder="Click a skill above (e.g. tikz_diagram, ieee_conference)..."></textarea>
+        <button onclick="saveSelectedSkill()" class="px-3 py-1 rounded bg-purple-700 hover:bg-purple-600 text-xs font-semibold text-white">💾 Save Skill</button>
+      </div>
+
+      <div class="lg:col-span-7 bg-slate-900 border border-slate-800 rounded-xl p-4 space-y-3">
+        <div class="flex items-center justify-between flex-wrap gap-2">
+          <h3 class="text-sm font-semibold text-amber-400">📋 Reviewer Feedback &amp; 4-Column Revision Matrix</h3>
+          <div id="reviewRoundList" class="flex flex-wrap gap-1.5 text-xs"></div>
+        </div>
+        <div class="overflow-x-auto bg-slate-950 border border-slate-800 rounded-lg">
+          <table class="w-full text-left text-xs">
+            <thead class="bg-slate-900 text-slate-300 border-b border-slate-800">
+              <tr>
+                <th class="p-2">Ý kiến Reviewer</th>
+                <th class="p-2">Mức độ</th>
+                <th class="p-2">File/Dòng sửa</th>
+                <th class="p-2">Nội dung giải trình</th>
+              </tr>
+            </thead>
+            <tbody id="revisionMatrixBody" class="divide-y divide-slate-800 text-slate-200">
+              <tr><td colspan="4" class="p-3 text-slate-500">Select a review round (e.g. round_1_stanford.md) to view its Point-by-Point Revision Matrix.</td></tr>
+            </tbody>
+          </table>
         </div>
       </div>
     </div>
@@ -430,18 +621,37 @@
     };
 
     function switchTab(tab) {
-      const tabs = { ide: 'tabIde', sync: 'tabSync', mcp: 'tabMcp', bib: 'tabBib' };
-      const btns = { ide: 'tabBtnIde', sync: 'tabBtnSync', mcp: 'tabBtnMcp', bib: 'tabBtnBib' };
+      const tabs = {
+        ide: 'tabIde',
+        sync: 'tabSync',
+        mcp: 'tabMcp',
+        bib: 'tabBib',
+        agents: 'tabAgents',
+        orchestra: 'tabOrchestra',
+      };
+      const btns = {
+        ide: 'tabBtnIde',
+        sync: 'tabBtnSync',
+        mcp: 'tabBtnMcp',
+        bib: 'tabBtnBib',
+        agents: 'tabBtnAgents',
+        orchestra: 'tabBtnOrchestra',
+      };
       for (const key of Object.keys(tabs)) {
         const active = key === tab;
         document.getElementById(tabs[key]).classList.toggle('hidden', !active);
         document.getElementById(btns[key]).className = active
-          ? 'px-3 py-1 text-xs font-medium rounded-md bg-emerald-600 text-white'
-          : 'px-3 py-1 text-xs font-medium rounded-md text-slate-300 hover:text-white';
+          ? 'px-2.5 py-1 text-[11px] font-medium rounded-md bg-emerald-600 text-white'
+          : 'px-2.5 py-1 text-[11px] font-medium rounded-md text-slate-300 hover:text-white';
       }
       if (tab === 'sync') loadGitStatus();
       if (tab === 'mcp') loadMcpTools();
       if (tab === 'bib') loadBibEntries();
+      if (tab === 'agents') loadAgentSessions();
+      if (tab === 'orchestra') {
+        loadOrchestraAndMaterials();
+        loadSkillsAndReviews();
+      }
     }
 
     function fileIcon(path) {
@@ -1091,6 +1301,374 @@
       await loadBibEntries();
     }
 
+    async function enrichBibScholar() {
+      const bib_file = document.getElementById('bibFileSelect').value || 'refs.bib';
+      showToast('Enriching references via Semantic Scholar Graph API...');
+      const res = await fetch(`/api/bib/enrich?bib_file=${encodeURIComponent(bib_file)}`, { method: 'POST' });
+      const data = await res.json();
+      if (!res.ok) return showToast(data.detail || 'Enrich failed', true);
+      showToast(`Enriched ${(data.enriched || []).length}/${data.total} reference(s)`);
+      await loadBibEntries();
+    }
+
+    async function verifyCitationsUi() {
+      const bib_file = document.getElementById('bibFileSelect').value || 'refs.bib';
+      const res = await fetch(`/api/bib/verify?bib_file=${encodeURIComponent(bib_file)}`);
+      if (!res.ok) return;
+      const d = await res.json();
+      const box = document.getElementById('bibVerifyBox');
+      box.classList.remove('hidden');
+      box.innerHTML = d.all_valid
+        ? `<span class="text-emerald-400">✓ All ${d.valid_keys.length} cited keys verified in ${bib_file}</span> (metadata verified: ${d.verified_metadata.length})`
+        : `<span class="text-rose-400">✗ Missing in ${bib_file}: ${d.missing_in_bib.join(', ')}</span> | Valid: ${d.valid_keys.length}`;
+    }
+
+    async function readSelectedPaper() {
+      if (!selectedBibEntry) return showToast('Select a reference first', true);
+      const bib_file = document.getElementById('bibFileSelect').value || 'refs.bib';
+      const box = document.getElementById('bibReaderBox');
+      box.classList.remove('hidden');
+      box.innerHTML = '<div class="text-slate-400">Reading verified abstract &amp; open-access PDF...</div>';
+      const res = await fetch(`/api/bib/${encodeURIComponent(selectedBibEntry.cite_key)}/read?bib_file=${encodeURIComponent(bib_file)}`);
+      const d = await res.json();
+      box.innerHTML = `
+        <div class="flex items-center justify-between text-indigo-300 font-semibold">
+          <span>📖 ${d.title || d.cite_key}</span>
+          <span>Citations: ${d.citation_count || 0} ${d.pdf_cached ? '• PDF Cached ✓' : ''}</span>
+        </div>
+        ${d.tldr ? `<div class="text-emerald-300"><strong>TLDR:</strong> ${d.tldr}</div>` : ''}
+        ${d.abstract ? `<div class="text-slate-300"><strong>Abstract:</strong> ${d.abstract}</div>` : '<div class="text-slate-500">No abstract cached yet — click Enrich (Semantic Scholar).</div>'}
+        ${d.pdf_text_excerpt ? `<pre class="text-[10px] text-slate-400 whitespace-pre-wrap mt-1">${d.pdf_text_excerpt.slice(0, 800)}</pre>` : ''}
+      `;
+    }
+
+    // --- TAB 5: AI Agent Sessions & Persistent xterm.js PTY ---
+    let selectedAgentSessionId = null;
+    let ptySocket = null;
+    let ptyTerm = null;
+    let activePtyId = 'default';
+
+    async function loadAgentSessions() {
+      const agent = document.getElementById('agentFilterSelect').value;
+      const hasCommit = document.getElementById('agentHasCommitCheck').checked;
+      const params = new URLSearchParams();
+      if (agent) params.set('agent_name', agent);
+      if (hasCommit) params.set('has_commit', 'true');
+      const res = await fetch(`/api/agent/sessions?${params.toString()}`);
+      if (!res.ok) return;
+      const data = await res.json();
+      const sessions = data.sessions || [];
+      document.getElementById('agentSessionCount').textContent = String(sessions.length);
+      const list = document.getElementById('agentSessionList');
+      if (!sessions.length) {
+        list.innerHTML = '<div class="text-xs text-slate-500 p-2">No AI sessions logged yet. Run `claude` or `agy` via MCP SSE.</div>';
+        return;
+      }
+      list.innerHTML = sessions.map(s => {
+        const badgeCls = s.agent_name === 'claude'
+          ? 'bg-purple-900/70 text-purple-200 border-purple-700'
+          : 'bg-emerald-900/70 text-emerald-200 border-emerald-700';
+        const active = s.id === selectedAgentSessionId;
+        return `<div data-session-id="${s.id}" onclick="selectAgentSession(${s.id})" class="p-2.5 rounded-lg border cursor-pointer transition ${
+          active ? 'bg-slate-800 border-emerald-500/70' : 'bg-slate-950 border-slate-800 hover:border-slate-700'
+        }">
+          <div class="flex items-center justify-between gap-1">
+            <span class="px-1.5 py-0.5 rounded border text-[10px] font-semibold ${badgeCls}">${s.agent_name}</span>
+            <span class="text-[10px] text-slate-500">${(s.created_at || '').slice(0, 10)}</span>
+          </div>
+          <div class="text-xs font-semibold text-slate-100 mt-1 truncate">${s.session_title}</div>
+          ${s.commit_sha ? `<div class="text-[10px] font-mono text-amber-300 mt-0.5">commit: ${s.commit_sha}</div>` : ''}
+        </div>`;
+      }).join('');
+      if (!selectedAgentSessionId && sessions.length) selectAgentSession(sessions[0].id);
+    }
+
+    async function selectAgentSession(id) {
+      selectedAgentSessionId = id;
+      const res = await fetch(`/api/agent/sessions/${id}`);
+      if (!res.ok) return;
+      const data = await res.json();
+      const s = data.session;
+      const actions = data.actions || [];
+      document.getElementById('agentDetailTitle').textContent = `[${s.agent_name}] ${s.session_title}`;
+      const links = [];
+      if (s.commit_sha) {
+        links.push(`<button onclick="viewCommitDiff('${s.commit_sha}')" class="px-2 py-0.5 rounded bg-amber-900/60 hover:bg-amber-800 border border-amber-700 text-[11px] font-mono text-amber-200">🔍 Diff ${s.commit_sha}</button>`);
+      }
+      if (s.remote_url) {
+        links.push(`<a href="${s.remote_url}" target="_blank" rel="noopener" class="px-2 py-0.5 rounded bg-purple-900/60 hover:bg-purple-800 border border-purple-700 text-[11px] text-purple-200">🔗 Remote Control ↗</a>`);
+      }
+      document.getElementById('agentDetailLinks').innerHTML = links.join('');
+      document.getElementById('agentCommitDiffBox').classList.add('hidden');
+
+      const toolBadges = actions.map(a =>
+        `<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded border font-mono text-[10px] ${
+          a.success ? 'bg-emerald-950 border-emerald-700/60 text-emerald-300' : 'bg-rose-950 border-rose-700/60 text-rose-300'
+        }">${a.success ? '✓' : '✗'} ${a.tool_name} (${a.duration_ms}ms)</span>`
+      ).join(' ');
+
+      document.getElementById('agentChatTimeline').innerHTML = `
+        <div class="flex justify-end">
+          <div class="max-w-[85%] bg-emerald-950/70 border border-emerald-700/50 rounded-xl p-3">
+            <div class="text-[10px] font-semibold text-emerald-400 mb-1">User Intent</div>
+            <div class="text-slate-100 whitespace-pre-wrap">${s.user_intent}</div>
+          </div>
+        </div>
+        ${toolBadges ? `<div class="bg-slate-950 border border-slate-800 rounded-lg p-2.5 space-y-1.5"><div class="text-[10px] uppercase tracking-wider text-slate-400">MCP Tool Actions</div><div class="flex flex-wrap gap-1.5">${toolBadges}</div></div>` : ''}
+        <div class="flex justify-start">
+          <div class="max-w-[85%] bg-slate-800/80 border border-slate-700 rounded-xl p-3">
+            <div class="text-[10px] font-semibold text-purple-300 mb-1">${s.agent_name} Summary</div>
+            <div class="text-slate-100 whitespace-pre-wrap">${s.agent_response_summary}</div>
+          </div>
+        </div>
+      `;
+    }
+
+    async function viewCommitDiff(sha) {
+      const box = document.getElementById('agentCommitDiffBox');
+      box.classList.remove('hidden');
+      box.textContent = `Loading git diff for ${sha}...`;
+      const res = await fetch(`/api/git/commit/${encodeURIComponent(sha)}/diff`);
+      const data = await res.json();
+      box.textContent = res.ok ? data.diff : (data.detail || 'Could not load diff');
+    }
+
+    async function connectPty(cmd) {
+      if (ptySocket) ptySocket.close();
+      activePtyId = `web_${cmd}`;
+      const host = document.getElementById('ptyTerminalHost');
+      const badge = document.getElementById('ptyStatusBadge');
+      badge.textContent = `connecting (${cmd})...`;
+
+      let useXterm = false;
+      if (!ptyTerm && window.XtermTerminal) {
+        host.innerHTML = '';
+        ptyTerm = new window.XtermTerminal({
+          theme: { background: '#020617', foreground: '#e2e8f0' },
+          fontSize: 12,
+          cursorBlink: true,
+        });
+        ptyTerm.open(host);
+        useXterm = true;
+      } else if (ptyTerm) {
+        ptyTerm.reset();
+        useXterm = true;
+      } else {
+        host.innerHTML = '<pre id="ptyFallbackOut" class="text-xs font-mono text-emerald-300 p-2 h-full overflow-y-auto whitespace-pre-wrap"></pre>';
+        document.getElementById('ptyFallbackControls').classList.remove('hidden');
+      }
+
+      const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
+      ptySocket = new WebSocket(`${proto}//${location.host}/ws/pty?cmd=${encodeURIComponent(cmd)}&session_id=${encodeURIComponent(activePtyId)}&persist=true`);
+      ptySocket.onopen = () => {
+        badge.textContent = `live: ${cmd}`;
+        badge.className = 'text-[10px] px-1.5 py-0.5 rounded bg-emerald-900/60 text-emerald-300 border border-emerald-700';
+        ptySocket.send(JSON.stringify({ type: 'resize', cols: 80, rows: 24 }));
+        if (useXterm && ptyTerm) {
+          ptyTerm.onData(d => { if (ptySocket && ptySocket.readyState === 1) ptySocket.send(d); });
+        }
+      };
+      ptySocket.onmessage = (e) => {
+        if (ptyTerm) ptyTerm.write(e.data);
+        else {
+          const pre = document.getElementById('ptyFallbackOut');
+          if (pre) { pre.textContent += e.data; pre.scrollTop = pre.scrollHeight; }
+        }
+      };
+      ptySocket.onclose = () => {
+        badge.textContent = 'detached';
+        badge.className = 'text-[10px] px-1.5 py-0.5 rounded bg-slate-800 text-slate-300';
+      };
+    }
+
+    function sendPtyFallback() {
+      const inp = document.getElementById('ptyFallbackInput');
+      if (ptySocket && ptySocket.readyState === 1 && inp.value) {
+        ptySocket.send(inp.value + '\n');
+        inp.value = '';
+      }
+    }
+
+    function detachPty() {
+      if (ptySocket) ptySocket.close();
+      showToast('Detached from terminal (process stays alive for /remote-control)');
+    }
+
+    async function killPty() {
+      if (ptySocket) ptySocket.close();
+      await fetch(`/api/pty/sessions/${encodeURIComponent(activePtyId)}`, { method: 'DELETE' });
+      showToast(`Killed terminal session ${activePtyId}`);
+    }
+
+    // --- TAB 6: PaperOrchestra & .paper_materials/ ---
+    let activeMaterial = null;
+
+    async function loadOrchestraAndMaterials() {
+      const [mRes, oRes] = await Promise.all([fetch('/api/materials'), fetch('/api/orchestra/status')]);
+      if (mRes.ok) {
+        const md = await mRes.json();
+        const mats = md.materials || [];
+        document.getElementById('materialsCountBadge').textContent = `${mats.length} files`;
+        document.getElementById('materialsList').innerHTML = mats.map(m =>
+          `<li class="flex items-center justify-between gap-2 p-2 rounded bg-slate-950 border border-slate-800 hover:border-slate-700">
+            <button onclick="openMaterial('${m.kind}', '${m.name.replace(/'/g, "\\'")}')" class="text-left flex-1 truncate">
+              <span class="px-1.5 py-0.5 rounded bg-slate-800 text-sky-300 text-[10px] mr-1.5">${m.kind}</span>
+              <span class="text-slate-100">${m.name}</span>
+            </button>
+            <button onclick="deleteMaterial('${m.kind}', '${m.name.replace(/'/g, "\\'")}')" class="text-rose-400 hover:text-rose-300 text-[11px]">✕</button>
+          </li>`
+        ).join('');
+      }
+      if (oRes.ok) {
+        const od = await oRes.json();
+        const st = od.state;
+        document.getElementById('orchestraStageBadge').textContent = `stage: ${st.current_stage}`;
+        const stages = [
+          { id: 'materials', label: '0. Materials' },
+          { id: 'outline', label: '1. Outline Agent' },
+          { id: 'plotting_and_lit', label: '2–3. Plot & Lit' },
+          { id: 'writing', label: '4. Writing Agent' },
+          { id: 'refinement', label: '5. AgentReview' },
+        ];
+        document.getElementById('orchestraStepper').innerHTML = stages.map(s => {
+          const active = s.id === st.current_stage;
+          return `<div class="p-2.5 rounded-lg border text-center font-semibold ${
+            active ? 'bg-emerald-950 border-emerald-500 text-emerald-300' : 'bg-slate-950 border-slate-800 text-slate-400'
+          }">${s.label}</div>`;
+        }).join('');
+        document.getElementById('orchestraOutlineEditor').value = JSON.stringify(st.outline_json || {}, null, 2);
+        const revBox = document.getElementById('orchestraReviewList');
+        const reviews = st.review_history || [];
+        revBox.innerHTML = reviews.length ? reviews.map(r => {
+          const cls = r.verdict === 'improvement' ? 'text-emerald-400' : (r.verdict === 'degradation' ? 'text-rose-400' : 'text-amber-300');
+          return `<div class="p-2 rounded bg-slate-900 border border-slate-800">
+            <div class="flex justify-between"><span class="font-semibold ${cls}">Round ${r.round}: ${r.verdict}${r.rolled_back ? ' (Auto-Rolled Back)' : ''}</span><span class="text-slate-500">score: ${r.score ?? '-'}</span></div>
+            <div class="text-slate-300 mt-0.5">${r.feedback}</div>
+          </div>`;
+        }).join('') : '<div class="text-slate-500">No review rounds recorded yet.</div>';
+      }
+    }
+
+    async function openMaterial(kind, name) {
+      const res = await fetch(`/api/materials/content?kind=${encodeURIComponent(kind)}&name=${encodeURIComponent(name)}`);
+      if (!res.ok) return;
+      const d = await res.json();
+      activeMaterial = { kind, name };
+      document.getElementById('materialEditorLabel').textContent = `${kind}/${name}`;
+      document.getElementById('materialEditorText').value = d.content;
+    }
+
+    async function saveMaterialText() {
+      if (!activeMaterial) return showToast('Select a material first', true);
+      const res = await fetch('/api/materials/text', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ...activeMaterial, content: document.getElementById('materialEditorText').value }),
+      });
+      if (!res.ok) return showToast('Save failed', true);
+      showToast(`Saved ${activeMaterial.kind}/${activeMaterial.name}`);
+      loadOrchestraAndMaterials();
+    }
+
+    async function uploadMaterialFile() {
+      const inp = document.getElementById('materialFileInput');
+      if (!inp.files || !inp.files.length) return showToast('Choose a file first', true);
+      const kind = document.getElementById('materialKindSelect').value;
+      const fd = new FormData();
+      fd.append('file', inp.files[0]);
+      const res = await fetch(`/api/materials/upload?kind=${encodeURIComponent(kind)}`, { method: 'POST', body: fd });
+      if (!res.ok) return showToast('Upload failed', true);
+      inp.value = '';
+      showToast('Uploaded material into .paper_materials/');
+      loadOrchestraAndMaterials();
+    }
+
+    async function deleteMaterial(kind, name) {
+      await fetch(`/api/materials/${encodeURIComponent(kind)}/${encodeURIComponent(name)}`, { method: 'DELETE' });
+      showToast(`Deleted ${kind}/${name}`);
+      loadOrchestraAndMaterials();
+    }
+
+    async function saveOrchestraOutline() {
+      let parsed = {};
+      try { parsed = JSON.parse(document.getElementById('orchestraOutlineEditor').value || '{}'); }
+      catch (_) { return showToast('Invalid JSON outline', true); }
+      const res = await fetch('/api/orchestra/outline', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(parsed),
+      });
+      if (!res.ok) return showToast('Failed to save outline', true);
+      showToast('Saved PaperOrchestra JSON outline');
+      loadOrchestraAndMaterials();
+    }
+
+    async function resetOrchestra() {
+      await fetch('/api/orchestra/reset', { method: 'POST' });
+      showToast('PaperOrchestra pipeline reset');
+      loadOrchestraAndMaterials();
+    }
+
+    let selectedSkillName = null;
+
+    async function loadSkillsAndReviews() {
+      const [sRes, rRes] = await Promise.all([fetch('/api/skills'), fetch('/api/reviews')]);
+      if (sRes.ok) {
+        const sd = await sRes.json();
+        const skills = sd.skills || [];
+        document.getElementById('skillsCountBadge').textContent = `${skills.length} skills`;
+        document.getElementById('skillsPillList').innerHTML = skills.map(s =>
+          `<button onclick="openSkill('${s.name}')" class="px-2 py-1 rounded bg-slate-950 hover:bg-slate-800 border border-purple-700/60 text-purple-200 font-mono">${s.name}</button>`
+        ).join('');
+        if (!selectedSkillName && skills.length) openSkill(skills[0].name);
+      }
+      if (rRes.ok) {
+        const rd = await rRes.json();
+        const reviews = rd.reviews || [];
+        document.getElementById('reviewRoundList').innerHTML = reviews.map(r =>
+          `<button onclick="openReviewMatrix('${r.name}')" class="px-2 py-0.5 rounded bg-slate-950 hover:bg-slate-800 border border-amber-700/60 text-amber-200 font-mono">${r.name}${r.has_matrix ? ' ✓' : ''}</button>`
+        ).join('') || '<span class="text-slate-500">No reviews imported</span>';
+        if (reviews.length) openReviewMatrix(reviews[0].name);
+      }
+    }
+
+    async function openSkill(name) {
+      const res = await fetch(`/api/skills/${encodeURIComponent(name)}`);
+      if (!res.ok) return;
+      const d = await res.json();
+      selectedSkillName = name;
+      document.getElementById('skillEditorText').value = d.content;
+    }
+
+    async function saveSelectedSkill() {
+      if (!selectedSkillName) return showToast('Select a skill first', true);
+      const res = await fetch(`/api/skills/${encodeURIComponent(selectedSkillName)}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ content: document.getElementById('skillEditorText').value }),
+      });
+      if (!res.ok) return showToast('Save skill failed', true);
+      showToast(`Saved skill: ${selectedSkillName}`);
+    }
+
+    async function openReviewMatrix(reviewFile) {
+      const res = await fetch(`/api/reviews/${encodeURIComponent(reviewFile)}/matrix`);
+      if (!res.ok) return;
+      const d = await res.json();
+      const rows = d.rows || [];
+      const tbody = document.getElementById('revisionMatrixBody');
+      tbody.innerHTML = rows.length ? rows.map(r =>
+        `<tr>
+          <td class="p-2">${r.reviewer_comment}</td>
+          <td class="p-2"><span class="px-1.5 py-0.5 rounded text-[10px] font-semibold ${
+            r.severity === 'Major' ? 'bg-rose-950 text-rose-300 border border-rose-700' : 'bg-amber-950 text-amber-300 border border-amber-700'
+          }">${r.severity}</span></td>
+          <td class="p-2 font-mono text-sky-300">${r.target_location}</td>
+          <td class="p-2">${r.response_plan}</td>
+        </tr>`
+      ).join('') : '<tr><td colspan="4" class="p-3 text-slate-500">No Revision Matrix generated yet — call apply_reviewer_revision via MCP.</td></tr>';
+    }
+
     function connectWs() {
       const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
       const ws = new WebSocket(`${proto}//${location.host}/ws/events`);
@@ -1273,6 +1851,13 @@
       if (typeof refreshPdf === 'function') refreshPdf();
     } catch (_) {
       // Offline mode: native iframe fallback handles PDF preview
+    }
+
+    try {
+      const { Terminal } = await import('https://esm.sh/@xterm/xterm@5.5.0');
+      window.XtermTerminal = Terminal;
+    } catch (_) {
+      // Offline mode: fallback pre+input terminal remains active
     }
   </script>
 </body>

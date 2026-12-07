@@ -203,3 +203,117 @@ def test_bib_manager_crud_and_scholar_normalize(tmp_path: Path) -> None:
     # Invalid BibTeX raises ValueError
     with pytest.raises(ValueError, match="No valid BibTeX"):
         mgr.add_entry(bib_file, "not valid bibtex")
+
+
+def test_semantic_scholar_crossref_paper_reader_and_verify_citations(
+    sample_git_repo: Path, config_dir: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from pypdf import PdfWriter
+
+    from leafgit.bib_manager import (
+        CrossrefClient,
+        PaperReader,
+        SemanticScholarClient,
+        verify_citations,
+    )
+
+    # Create a tiny valid PDF in memory for pypdf extraction test
+    pdf_path = config_dir / "sample_paper.pdf"
+    writer = PdfWriter()
+    writer.add_blank_page(width=200, height=200)
+    with pdf_path.open("wb") as fp:
+        writer.write(fp)
+    pdf_bytes = pdf_path.read_bytes()
+
+    # Mock Semantic Scholar Graph API response
+    s2_payload = {
+        "data": [
+            {
+                "paperId": "s2_12345",
+                "title": "Local First LaTeX",
+                "year": 2025,
+                "venue": "ICML",
+                "citationCount": 42,
+                "abstract": "We present a local-first LaTeX synchronization framework.",
+                "tldr": {"text": "A local-first LaTeX sync tool."},
+                "openAccessPdf": {"url": "https://arxiv.org/pdf/2501.00001.pdf"},
+                "externalIds": {"DOI": "10.1145/99999", "ArXiv": "2501.00001"},
+                "authors": [{"name": "Jane Smith"}],
+                "citationStyles": {"bibtex": "@article{smith2025, title={Local First LaTeX}}"},
+            }
+        ]
+    }
+
+    def fake_get(self: httpx.Client, url: str, **kwargs: object) -> httpx.Response:
+        if "semanticscholar.org" in url:
+            return httpx.Response(200, json=s2_payload)
+        if "crossref.org" in url:
+            return httpx.Response(200, text="@article{doi2025, title={DOI Paper}, year={2025}}")
+        if "arxiv.org/pdf" in url:
+            return httpx.Response(200, content=pdf_bytes)
+        return httpx.Response(404, text="not found")
+
+    monkeypatch.setattr(httpx.Client, "get", fake_get)
+
+    s2 = SemanticScholarClient(api_key="test-key")
+    paper_meta = s2.search_paper("Local First LaTeX")
+    assert paper_meta is not None
+    assert paper_meta.citation_count == 42
+    assert paper_meta.tldr == "A local-first LaTeX sync tool."
+    assert paper_meta.arxiv_id == "2501.00001"
+
+    cr = CrossrefClient()
+    doi_bib = cr.fetch_bibtex_by_doi("10.1145/99999")
+    assert doi_bib is not None and "doi2025" in doi_bib
+
+    # Enrich & read cited paper via PaperReader
+    reader = PaperReader(repo_path=sample_git_repo, cache_dir=config_dir / "paper_cache")
+    enriched = reader.enrich_bib(sample_git_repo / "refs.bib")
+    assert enriched["enriched"] == ["smith2025"]
+    assert (sample_git_repo / ".paper_materials" / "bib_knowledge.json").exists()
+
+    read_out = reader.read_paper("smith2025", sample_git_repo / "refs.bib")
+    assert read_out["cite_key"] == "smith2025"
+    assert "local-first LaTeX" in read_out["abstract"]
+    assert read_out["citation_count"] == 42
+    assert read_out["pdf_cached"] is True
+
+    # Verify citations across .tex files (including ignored .paper_materials/*.tex)
+    ignored_dir = sample_git_repo / ".paper_materials" / "03_latex_template"
+    ignored_dir.mkdir(parents=True, exist_ok=True)
+    (ignored_dir / "template.tex").write_text("\\cite{ignored_tpl}\n", encoding="utf-8")
+    (sample_git_repo / "main.tex").write_text(
+        "\\documentclass{article}\n\\begin{document}\n"
+        "See \\cite{smith2025} and \\citep{hallucinated2099}.\n"
+        "\\end{document}\n",
+        encoding="utf-8",
+    )
+    ver = verify_citations(sample_git_repo, sample_git_repo / "refs.bib")
+    assert ver["valid_keys"] == ["smith2025"]
+    assert ver["missing_in_bib"] == ["hallucinated2099"]
+    assert ver["all_valid"] is False
+
+    # Edge cases: non-200, empty data, corrupt knowledge, arxiv_id fallback
+    monkeypatch.setattr(
+        httpx.Client, "get", MagicMock(return_value=httpx.Response(500, text="err"))
+    )
+    assert s2.search_paper("fail") is None
+    assert cr.fetch_bibtex_by_doi("10.0000/bad") is None
+
+    monkeypatch.setattr(
+        httpx.Client, "get", MagicMock(return_value=httpx.Response(200, json={"data": []}))
+    )
+    assert s2.search_paper("empty") is None
+
+    reader.knowledge_path.write_text("bad-json", encoding="utf-8")
+    assert reader.load_knowledge() == {}
+    assert reader.enrich_bib(sample_git_repo / "refs.bib", cite_key="other_key")["enriched"] == []
+
+    # read_paper auto-enriches & falls back to arxiv_id PDF URL when open_access_pdf is empty
+    reader.save_knowledge({"arxivonly": {"title": "ArXiv Paper", "arxiv_id": "2501.99999"}})
+    monkeypatch.setattr(httpx.Client, "get", MagicMock(return_value=httpx.Response(404, text="no")))
+    out_ax = reader.read_paper("arxivonly", sample_git_repo / "refs.bib")
+    assert out_ax["pdf_url"] == "https://arxiv.org/pdf/2501.99999.pdf"
+    assert (
+        reader.read_paper("unknown_key", sample_git_repo / "refs.bib")["cite_key"] == "unknown_key"
+    )

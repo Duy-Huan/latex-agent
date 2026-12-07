@@ -1,0 +1,184 @@
+"""Per-repo paper writing skills (`skills/`) and standalone TikZ figure pipeline (`images/`)."""
+
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Any
+
+from leafgit.compiler import LatexCompiler
+from leafgit.orchestra import PaperOrchestra
+
+SKILLS_DIR_NAME = "skills"
+IMAGES_DIR_NAME = "images"
+
+DEFAULT_SKILLS: dict[str, str] = {
+    "ieee_conference": (
+        "# IEEE Conference / Journal Writing Skill\n\n"
+        "## Mandatory Rules\n"
+        "- Use `IEEEtran` two-column format (`\\documentclass[conference]{IEEEtran}`).\n"
+        "- Keep Abstract under 200 words, self-contained with quantitative highlights.\n"
+        "- Every figure MUST be standalone TikZ in `images/<name>.tex`, compiled to "
+        "`images/<name>.pdf`, and included via "
+        "`\\includegraphics[width=\\columnwidth]{images/<name>.pdf}`.\n"
+        "- Verify every `\\cite{...}` via `verify_citations()` and `read_cited_paper()`.\n"
+    ),
+    "acm_sigconf": (
+        "# ACM SIGCONF Writing Skill\n\n"
+        "## Mandatory Rules\n"
+        "- Use `acmart` (`\\documentclass[sigconf]{acmart}`) with CCS concepts and keywords.\n"
+        "- Include explicit Threat Model / Ethics / Limitations section when applicable.\n"
+        "- Store all TikZ figures in `images/` compiled to PDF and imported in `main.tex`.\n"
+    ),
+    "thesis_monograph": (
+        "# Thesis / Dissertation Monograph Skill\n\n"
+        "## Mandatory Rules\n"
+        "- Organize chapters under `sections/` with consistent mathematical notation.\n"
+        "- ALL figures (TikZ diagrams, plots, photos) MUST live in `images/`, compiled "
+        "standalone to PDF, and imported with `width=0.85\\linewidth`.\n"
+        "- Maintain Nomenclature / Acronyms and verify all `\\ref` & `\\eqref` links.\n"
+    ),
+    "tikz_diagram": (
+        "# Official TikZ Standalone Diagram Skill\n\n"
+        "## Mandatory Rules\n"
+        "1. NEVER inline huge TikZ code blocks inside `main.tex`.\n"
+        "2. Create standalone `images/<figure_name>.tex` using "
+        "`\\documentclass[tikz,border=2pt]{standalone}` with libraries "
+        "`arrows.meta,positioning,shapes.geometric,calc,fit,backgrounds`.\n"
+        "3. Compile `images/<figure_name>.tex` -> `images/<figure_name>.pdf` via "
+        "`create_and_compile_tikz_figure(...)`.\n"
+        "4. Import compiled PDF into `main.tex` (or thesis chapters) with "
+        "`\\columnwidth` (two-column) or `0.85\\linewidth` (single-column / thesis).\n"
+    ),
+}
+
+_STANDALONE_TEMPLATE = r"""\documentclass[tikz,border=2pt]{standalone}
+\usepackage{amsmath,amssymb}
+\usetikzlibrary{arrows.meta,positioning,shapes.geometric,calc,fit,backgrounds}
+
+\begin{document}
+\begin{tikzpicture}[>=Stealth, node distance=1.2cm, font=\small]
+__TIKZ_BODY__
+\end{tikzpicture}
+\end{document}
+"""
+
+
+class SkillsManager:
+    """Manages per-repository paper writing skills inside <repo>/skills/."""
+
+    def __init__(self, repo_path: Path) -> None:
+        self.repo_path = repo_path.resolve()
+        self.skills_dir = self.repo_path / SKILLS_DIR_NAME
+
+    def _safe_skill_path(self, skill_name: str) -> Path:
+        clean = skill_name.removesuffix(".md").strip()
+        if not clean or "/" in clean or "\\" in clean or ".." in clean:
+            raise ValueError(f"Unsafe skill name: {skill_name}")
+        return self.skills_dir / f"{clean}.md"
+
+    def init_default_skills(self) -> list[str]:
+        """Populate default paper & TikZ skills into <repo>/skills/ if missing."""
+        self.skills_dir.mkdir(parents=True, exist_ok=True)
+        created: list[str] = []
+        for name, content in DEFAULT_SKILLS.items():
+            target = self.skills_dir / f"{name}.md"
+            if not target.exists():
+                target.write_text(content, encoding="utf-8")
+                created.append(name)
+        return sorted(created)
+
+    def list_skills(self) -> list[dict[str, Any]]:
+        """List all skills available in <repo>/skills/."""
+        if not self.skills_dir.exists():
+            self.init_default_skills()
+        items: list[dict[str, Any]] = []
+        for path in sorted(self.skills_dir.glob("*.md")):
+            first_line = path.read_text(encoding="utf-8", errors="replace").splitlines()
+            title = first_line[0].lstrip("# ").strip() if first_line else path.stem
+            items.append(
+                {
+                    "name": path.stem,
+                    "title": title,
+                    "rel_path": path.relative_to(self.repo_path).as_posix(),
+                    "size": path.stat().st_size,
+                }
+            )
+        return items
+
+    def get_skill(self, skill_name: str) -> str:
+        """Read full markdown instructions of a named skill."""
+        target = self._safe_skill_path(skill_name)
+        if not target.is_file():
+            raise FileNotFoundError(f"Skill not found: {skill_name}")
+        return target.read_text(encoding="utf-8")
+
+    def save_skill(self, skill_name: str, content: str) -> dict[str, Any]:
+        """Create or update a paper skill markdown file."""
+        target = self._safe_skill_path(skill_name)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(content, encoding="utf-8")
+        return {
+            "name": target.stem,
+            "rel_path": target.relative_to(self.repo_path).as_posix(),
+            "bytes": len(content.encode("utf-8")),
+        }
+
+    def delete_skill(self, skill_name: str) -> bool:
+        """Delete a skill file by name."""
+        target = self._safe_skill_path(skill_name)
+        if not target.is_file():
+            return False
+        target.unlink()
+        return True
+
+
+def create_and_compile_tikz_figure(
+    repo_path: Path,
+    figure_name: str,
+    tikz_code: str,
+    layout: str = "two_column",
+    caption: str = "",
+    engine: str = "pdflatex",
+) -> dict[str, Any]:
+    """Create standalone images/<figure_name>.tex, compile to PDF, return import snippet."""
+    clean = figure_name.removesuffix(".tex").strip()
+    if not clean or "/" in clean or "\\" in clean or ".." in clean:
+        raise ValueError(f"Unsafe figure name: {figure_name}")
+
+    root = repo_path.resolve()
+    images_dir = root / IMAGES_DIR_NAME
+    images_dir.mkdir(parents=True, exist_ok=True)
+
+    tex_path = images_dir / f"{clean}.tex"
+    tex_source = _STANDALONE_TEMPLATE.replace("__TIKZ_BODY__", tikz_code.strip())
+    tex_path.write_text(tex_source, encoding="utf-8")
+
+    result = LatexCompiler().compile(project_dir=images_dir, main_tex=tex_path.name, engine=engine)
+    pdf_rel = f"{IMAGES_DIR_NAME}/{clean}.pdf"
+    width = r"\columnwidth" if layout == "two_column" else r"0.85\linewidth"
+    label = f"fig:{clean}"
+    cap = caption or clean.replace("_", " ").title()
+    snippet = (
+        "\\begin{figure}[t]\n"
+        "  \\centering\n"
+        f"  \\includegraphics[width={width}]{{{pdf_rel}}}\n"
+        f"  \\caption{{{cap}}}\n"
+        f"  \\label{{{label}}}\n"
+        "\\end{figure}\n"
+    )
+
+    if result.success:
+        PaperOrchestra(root).register_figure(
+            path=pdf_rel,
+            caption=cap,
+            source_script=f"{IMAGES_DIR_NAME}/{clean}.tex",
+        )
+
+    return {
+        "success": result.success,
+        "tex_path": f"{IMAGES_DIR_NAME}/{clean}.tex",
+        "pdf_path": pdf_rel if result.success else None,
+        "latex_snippet": snippet,
+        "errors": [e.model_dump() for e in result.errors],
+        "duration_ms": result.duration_ms,
+    }

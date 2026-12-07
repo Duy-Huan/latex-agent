@@ -16,6 +16,9 @@ services:
       - LEAFGIT_PORT=8765
       # Set a token when exposing Web IDE over Tailscale / remote network:
       - LEAFGIT_AUTH_TOKEN=${LEAFGIT_AUTH_TOKEN:-}
+      # Optional official Semantic Scholar API key & Google Scholar proxy:
+      - SEMANTIC_SCHOLAR_API_KEY=${SEMANTIC_SCHOLAR_API_KEY:-}
+      - LEAFGIT_SCHOLAR_PROXY=${LEAFGIT_SCHOLAR_PROXY:-}
     volumes:
       # Persist LeafGit project registry (projects.yaml) and event log
       - ${HOME}/.config/leafgit:/home/leafgit/.config/leafgit:Z

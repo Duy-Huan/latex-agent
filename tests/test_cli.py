@@ -321,3 +321,61 @@ def test_bib_cli_commands(
     res_norm = runner.invoke(cli.app, ["bib", "normalize", "--no-scholar"])
     assert res_norm.exit_code == 0
     assert "Normalized" in res_norm.output
+
+
+def test_materials_orchestra_and_bib_reader_cli(
+    config_dir: Path, sample_git_repo: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from leafgit import bib_manager
+
+    runner.invoke(
+        cli.app,
+        ["project", "add", "paper1", str(sample_git_repo), "--overleaf-id", "ol_123"],
+    )
+
+    # Materials import, list, remove, errors
+    csv_file = tmp_path / "results.csv"
+    csv_file.write_text("acc\n0.99\n", encoding="utf-8")
+    assert (
+        runner.invoke(cli.app, ["materials", "import", str(csv_file), "-k", "experiment"]).exit_code
+        == 0
+    )
+    assert (
+        runner.invoke(cli.app, ["materials", "import", str(csv_file), "-k", "bad"]).exit_code == 1
+    )
+    res_mlist = runner.invoke(cli.app, ["materials", "list"])
+    assert res_mlist.exit_code == 0 and "results.csv" in res_mlist.output
+    assert (
+        runner.invoke(cli.app, ["materials", "remove", "experiment", "results.csv"]).exit_code == 0
+    )
+    assert (
+        runner.invoke(cli.app, ["materials", "remove", "experiment", "results.csv"]).exit_code == 1
+    )
+
+    # Orchestra status, prompt, reset
+    assert runner.invoke(cli.app, ["orchestra", "status"]).exit_code == 0
+    assert runner.invoke(cli.app, ["orchestra", "prompt", "outline"]).exit_code == 0
+    assert runner.invoke(cli.app, ["orchestra", "prompt", "bad"]).exit_code == 1
+    assert runner.invoke(cli.app, ["orchestra", "reset"]).exit_code == 0
+
+    # Bib enrich, read, verify
+    fake_reader = MagicMock()
+    fake_reader.enrich_bib.return_value = {"total": 1, "enriched": ["smith2025"]}
+    fake_reader.read_paper.return_value = {
+        "cite_key": "smith2025",
+        "title": "Local First LaTeX",
+        "year": "2025",
+        "citation_count": 42,
+        "pdf_cached": True,
+        "tldr": "Short summary",
+        "abstract": "Full abstract text",
+    }
+    monkeypatch.setattr(bib_manager, "PaperReader", lambda _p: fake_reader)
+    assert runner.invoke(cli.app, ["bib", "enrich"]).exit_code == 0
+    res_read = runner.invoke(cli.app, ["bib", "read", "smith2025"])
+    assert res_read.exit_code == 0 and "Short summary" in res_read.output
+
+    # Verify valid & missing citations
+    assert runner.invoke(cli.app, ["bib", "verify"]).exit_code == 0
+    (sample_git_repo / "main.tex").write_text("\\cite{missing2099}\n", encoding="utf-8")
+    assert runner.invoke(cli.app, ["bib", "verify"]).exit_code == 1

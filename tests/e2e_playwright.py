@@ -274,6 +274,117 @@ def run_e2e(screenshots_dir: Path) -> None:
                 page.screenshot(path=str(shot_bib), full_page=False)
                 print(f"[PASS] Tab 4 Reference Manager verified -> {shot_bib}")
 
+                # 9. Switch to Tab 5 (AI Agent Sessions + Interactive PTY Terminal)
+                page.evaluate(
+                    """async () => {
+                        await fetch('/api/agent/sessions', {
+                            method: 'POST',
+                            headers: {'Content-Type': 'application/json'},
+                            body: JSON.stringify({
+                                agent_name: 'claude',
+                                session_title: 'Draft Methodology & Verify Citations',
+                                user_intent: 'Write Section 2 equations and compile cleanly',
+                                agent_response_summary: 'Added Eq. (1) and verified pdflatex.',
+                                remote_url: 'https://claude.ai/code/leafgit_demo'
+                            })
+                        });
+                    }"""
+                )
+                page.click("#tabBtnAgents")
+                page.wait_for_function(
+                    "document.querySelectorAll('#agentSessionList [data-session-id]').length >= 1",
+                    timeout=10000,
+                )
+                page.click("#btnPtyBash")
+                page.wait_for_function(
+                    "document.getElementById('ptyStatusBadge').textContent.includes('live')",
+                    timeout=10000,
+                )
+                page.wait_for_timeout(400)
+                shot_agents = screenshots_dir / "leafgit_ai_sessions_pty.png"
+                page.screenshot(path=str(shot_agents), full_page=False)
+                print(f"[PASS] Tab 5 AI Agent Sessions + PTY verified -> {shot_agents}")
+
+                # 10. Switch to Tab 6 (PaperOrchestra & .paper_materials/)
+                page.click("#tabBtnOrchestra")
+                page.wait_for_function(
+                    "document.querySelectorAll('#materialsList li').length >= 2",
+                    timeout=10000,
+                )
+                page.evaluate(
+                    """async () => {
+                        await fetch('/api/orchestra/outline', {
+                            method: 'POST',
+                            headers: {'Content-Type': 'application/json'},
+                            body: JSON.stringify({
+                                title: 'LeafGit: Local-First LaTeX Authoring',
+                                writing_plan: ['Intro', 'Related Work', 'Method', 'Experiments']
+                            })
+                        });
+                        await fetch('/api/orchestra/review', {
+                            method: 'POST',
+                            headers: {'Content-Type': 'application/json'},
+                            body: JSON.stringify({
+                                verdict: 'improvement',
+                                score: 8.8,
+                                feedback: 'Clear contributions and verified citations.'
+                            })
+                        });
+                        await fetch('/api/reviews', {
+                            method: 'POST',
+                            headers: {'Content-Type': 'application/json'},
+                            body: JSON.stringify({
+                                name: 'round_1_stanford.md',
+                                content: '# Stanford Reviewer\\n1. [Major] Clarify ablation.\\n'
+                            })
+                        });
+                        await fetch('/api/mcp/call', {
+                            method: 'POST',
+                            headers: {'Content-Type': 'application/json'},
+                            body: JSON.stringify({
+                                tool: 'apply_reviewer_revision',
+                                arguments: {
+                                    paper_name: 'icml2026',
+                                    review_file: 'round_1_stanford.md',
+                                    revision_matrix: [
+                                        {
+                                            reviewer_comment: 'Clarify ablation table in Sec. 4',
+                                            severity: 'Major',
+                                            target_location: 'main.tex:L20-L35',
+                                            response_plan: 'Added Table II with ablation breakdown'
+                                        },
+                                        {
+                                            reviewer_comment: 'Add TikZ architecture figure',
+                                            severity: 'Minor',
+                                            target_location: 'images/fig_arch.tex',
+                                            response_plan: 'Generated standalone TikZ PDF'
+                                        }
+                                    ]
+                                }
+                            })
+                        });
+                    }"""
+                )
+                page.click("#tabBtnOrchestra")
+                page.wait_for_function(
+                    "document.getElementById('orchestraReviewList')"
+                    ".textContent.includes('Round 1')",
+                    timeout=10000,
+                )
+                page.wait_for_function(
+                    "document.getElementById('skillsPillList')"
+                    ".textContent.includes('tikz_diagram')",
+                    timeout=10000,
+                )
+                page.wait_for_function(
+                    "document.getElementById('revisionMatrixBody')"
+                    ".textContent.includes('Clarify ablation table')",
+                    timeout=10000,
+                )
+                shot_orch = screenshots_dir / "leafgit_paper_orchestra.png"
+                page.screenshot(path=str(shot_orch), full_page=False)
+                print(f"[PASS] Tab 6 PaperOrchestra + Skills + Revision Matrix -> {shot_orch}")
+
                 browser.close()
         finally:
             server.should_exit = True

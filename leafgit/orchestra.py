@@ -1,0 +1,195 @@
+"""Google Research PaperOrchestra 5-stage MCP workflow state machine with Git rollback."""
+
+from __future__ import annotations
+
+import json
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any, Literal
+
+from pydantic import BaseModel, Field
+
+from leafgit.git_ops import GitManager
+from leafgit.materials import MATERIALS_DIR_NAME, MaterialsManager
+
+OrchestraStage = Literal[
+    "materials",
+    "outline",
+    "plotting_and_lit",
+    "writing",
+    "refinement",
+    "ready",
+]
+ORCHESTRA_STAGES = (
+    "materials",
+    "outline",
+    "plotting_and_lit",
+    "writing",
+    "refinement",
+    "ready",
+)
+PROMPT_STAGES = ("outline", "plotting", "literature", "writing", "refinement")
+
+
+class OrchestraState(BaseModel):
+    """Persisted PaperOrchestra workflow state inside .paper_materials/orchestra_state.json."""
+
+    current_stage: OrchestraStage = "materials"
+    outline_json: dict[str, Any] = Field(default_factory=dict)
+    figures: list[dict[str, Any]] = Field(default_factory=list)
+    review_history: list[dict[str, Any]] = Field(default_factory=list)
+    last_good_checkpoint: str | None = None
+    updated_at: str = Field(default_factory=lambda: datetime.now(UTC).isoformat())
+
+
+class PaperOrchestra:
+    """5-stage scientific paper writing orchestrator modeled on google-research/paper-orchestra."""
+
+    def __init__(self, repo_path: Path) -> None:
+        self.repo_path = repo_path.resolve()
+        self.materials = MaterialsManager(self.repo_path)
+        self.state_path = self.repo_path / MATERIALS_DIR_NAME / "orchestra_state.json"
+        self.git = GitManager(self.repo_path)
+
+    def _load(self) -> OrchestraState:
+        if not self.state_path.exists():
+            return OrchestraState()
+        try:
+            raw = json.loads(self.state_path.read_text(encoding="utf-8"))
+            return OrchestraState.model_validate(raw)
+        except (json.JSONDecodeError, ValueError):
+            return OrchestraState()
+
+    def _save(self, state: OrchestraState) -> OrchestraState:
+        self.materials.ensure_structure()
+        state.updated_at = datetime.now(UTC).isoformat()
+        self.state_path.write_text(state.model_dump_json(indent=2), encoding="utf-8")
+        return state
+
+    def status(self) -> OrchestraState:
+        """Return current PaperOrchestra workflow state."""
+        return self._load()
+
+    def reset(self) -> OrchestraState:
+        """Reset PaperOrchestra workflow state back to materials stage."""
+        return self._save(OrchestraState())
+
+    def save_outline(self, outline_json: dict[str, Any]) -> OrchestraState:
+        """Step 1 (Outline Agent): persist structured JSON outline and advance stage."""
+        state = self._load()
+        state.outline_json = outline_json
+        state.current_stage = "plotting_and_lit"
+        return self._save(state)
+
+    def register_figure(
+        self, path: str, caption: str, source_script: str | None = None
+    ) -> OrchestraState:
+        """Step 2 (Plotting Agent): register a generated figure/diagram."""
+        state = self._load()
+        state.figures.append(
+            {
+                "path": path,
+                "caption": caption,
+                "source_script": source_script,
+                "added_at": datetime.now(UTC).isoformat(),
+            }
+        )
+        if state.current_stage in {"materials", "outline"}:
+            state.current_stage = "plotting_and_lit"
+        return self._save(state)
+
+    def get_stage_prompt(self, stage: str) -> str:
+        """Return the official PaperOrchestra instruction prompt for a given stage."""
+        if stage not in PROMPT_STAGES:
+            raise ValueError(f"Unsupported PaperOrchestra stage: {stage}")
+        state = self._load()
+        materials = self.materials.list_materials()
+        mat_summary = ", ".join(f"{m.kind}:{m.name}" for m in materials) or "none"
+
+        prompts = {
+            "outline": (
+                f"[PaperOrchestra Step 1 — Outline Agent]\n"
+                f"Available materials: {mat_summary}.\n"
+                "Read all materials via `orchestra_get_materials()`, then generate a structured "
+                "JSON outline containing `title`, `visualization_plan`, `research_graph`, and "
+                "`writing_plan`. Persist it with `orchestra_save_outline(outline_json)`."
+            ),
+            "plotting": (
+                f"[PaperOrchestra Step 2 — Plotting Agent]\n"
+                f"Outline keys: {list(state.outline_json.keys())}.\n"
+                "Generate publication-quality figures/diagrams from `.paper_materials/"
+                "02_experimental_logs/` into `figures/` and register each via "
+                "`orchestra_register_figure(path, caption, source_script)`."
+            ),
+            "literature": (
+                "[PaperOrchestra Step 3 — Literature Review Agent]\n"
+                "Verify every citation using official Semantic Scholar/Crossref/arXiv APIs via "
+                "`enrich_bib_metadata()`, read actual abstracts/PDFs with `read_cited_paper()`, "
+                "draft grounded Intro & Related Work, and validate with `verify_citations()`."
+            ),
+            "writing": (
+                f"[PaperOrchestra Step 4 — Section Writing Agent]\n"
+                f"Registered figures: {len(state.figures)}.\n"
+                "Write full LaTeX manuscript sections adhering strictly to the JSON Outline, "
+                "`.paper_materials/03_latex_template/`, and "
+                "`.paper_materials/04_conference_guideline.md`. "
+                "Verify zero compile errors via `compile_project()`."
+            ),
+            "refinement": (
+                f"[PaperOrchestra Step 5 — Iterative Refinement (AgentReview)]\n"
+                f"Completed review rounds: {len(state.review_history)}.\n"
+                "Critically evaluate clarity, technical rigor, page limit, and citation accuracy. "
+                "Call `orchestra_record_review(verdict='improvement|neutral|degradation', "
+                "feedback=..., score=...)`. A `degradation` verdict automatically rolls back "
+                "to the last good Git checkpoint."
+            ),
+        }
+        return prompts[stage]
+
+    def record_review(
+        self,
+        verdict: str,
+        feedback: str,
+        score: float | None = None,
+        auto_rollback: bool = True,
+    ) -> dict[str, Any]:
+        """Step 5 (AgentReview): checkpoint improvements or rollback Git on degradation."""
+        if verdict not in {"improvement", "neutral", "degradation"}:
+            raise ValueError(f"Invalid verdict: {verdict}")
+
+        state = self._load()
+        rolled_back = False
+        checkpoint_sha: str | None = None
+
+        if verdict == "improvement":
+            if self.git.is_repo():
+                checkpoint_sha = self.git.commit(
+                    f"chore(orchestra): review round {len(state.review_history) + 1} improvement",
+                    add_all=True,
+                )
+                if checkpoint_sha is None:
+                    logs = self.git.log(limit=1)
+                    checkpoint_sha = logs[0]["sha"] if logs else None
+            state.last_good_checkpoint = checkpoint_sha
+            state.current_stage = "refinement"
+        elif (
+            verdict == "degradation"
+            and auto_rollback
+            and state.last_good_checkpoint
+            and self.git.is_repo()
+        ):
+            self.git._run(["reset", "--hard", state.last_good_checkpoint])
+            rolled_back = True
+
+        entry: dict[str, Any] = {
+            "round": len(state.review_history) + 1,
+            "verdict": verdict,
+            "score": score,
+            "feedback": feedback,
+            "checkpoint_sha": checkpoint_sha or state.last_good_checkpoint,
+            "rolled_back": rolled_back,
+            "timestamp": datetime.now(UTC).isoformat(),
+        }
+        state.review_history.append(entry)
+        self._save(state)
+        return entry

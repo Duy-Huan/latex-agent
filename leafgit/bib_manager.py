@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import html
+import json
 import os
 import random
 import re
@@ -331,3 +332,219 @@ class BibManager:
             "updated": updated,
             "sync_scholar": sync_scholar,
         }
+
+
+class PaperMetadata(BaseModel):
+    """Official academic metadata fetched from Semantic Scholar / Crossref / arXiv."""
+
+    paper_id: str = ""
+    title: str = ""
+    authors: list[str] = Field(default_factory=list)
+    year: str = ""
+    venue: str = ""
+    citation_count: int = 0
+    abstract: str = ""
+    tldr: str = ""
+    open_access_pdf: str = ""
+    doi: str = ""
+    arxiv_id: str = ""
+    bibtex: str = ""
+    source: str = "semantic_scholar"
+
+
+class SemanticScholarClient:
+    """Official Semantic Scholar Academic Graph API client (zero CAPTCHA)."""
+
+    BASE_URL = "https://api.semanticscholar.org/graph/v1/paper/search"
+    FIELDS = (
+        "paperId,title,authors,year,venue,abstract,tldr,citationCount,"
+        "openAccessPdf,externalIds,citationStyles"
+    )
+
+    def __init__(self, api_key: str | None = None, timeout: float = 20.0) -> None:
+        self.api_key = (
+            api_key if api_key is not None else os.environ.get("SEMANTIC_SCHOLAR_API_KEY")
+        )
+        self.timeout = timeout
+
+    def search_paper(self, query: str) -> PaperMetadata | None:
+        """Query Semantic Scholar Graph API and return rich verified paper metadata."""
+        headers = {"Accept": "application/json"}
+        if self.api_key:
+            headers["x-api-key"] = self.api_key
+        params = {"query": query, "limit": "1", "fields": self.FIELDS}
+        with httpx.Client(timeout=self.timeout) as client:
+            resp = client.get(self.BASE_URL, params=params, headers=headers)
+        if resp.status_code != 200:
+            return None
+        items = resp.json().get("data", [])
+        if not items:
+            return None
+        item = items[0]
+        ext = item.get("externalIds") or {}
+        tldr_obj = item.get("tldr") or {}
+        pdf_obj = item.get("openAccessPdf") or {}
+        styles = item.get("citationStyles") or {}
+        return PaperMetadata(
+            paper_id=str(item.get("paperId", "")),
+            title=str(item.get("title", "")),
+            authors=[str(a.get("name", "")) for a in (item.get("authors") or []) if a.get("name")],
+            year=str(item.get("year") or ""),
+            venue=str(item.get("venue") or ""),
+            citation_count=int(item.get("citationCount") or 0),
+            abstract=str(item.get("abstract") or ""),
+            tldr=str(tldr_obj.get("text") or ""),
+            open_access_pdf=str(pdf_obj.get("url") or ""),
+            doi=str(ext.get("DOI") or ""),
+            arxiv_id=str(ext.get("ArXiv") or ""),
+            bibtex=str(styles.get("bibtex") or ""),
+        )
+
+
+class CrossrefClient:
+    """Official Crossref REST API client for DOI-exact BibTeX retrieval."""
+
+    def __init__(self, timeout: float = 15.0) -> None:
+        self.timeout = timeout
+
+    def fetch_bibtex_by_doi(self, doi: str) -> str | None:
+        """Fetch official BibTeX directly from Crossref for a DOI."""
+        encoded = urllib.parse.quote(doi, safe="/")
+        url = f"https://api.crossref.org/works/{encoded}/transform/application/x-bibtex"
+        with httpx.Client(timeout=self.timeout) as client:
+            resp = client.get(url, follow_redirects=True)
+        if resp.status_code != 200:
+            return None
+        return resp.text.strip()
+
+
+class PaperReader:
+    """Enriches .bib entries with Official API metadata and extracts open-access PDF text."""
+
+    def __init__(
+        self,
+        repo_path: Path,
+        cache_dir: Path | None = None,
+        s2_client: SemanticScholarClient | None = None,
+    ) -> None:
+        from leafgit.materials import MATERIALS_DIR_NAME
+        from leafgit.registry import get_default_config_dir
+
+        self.repo_path = repo_path.resolve()
+        self.knowledge_path = self.repo_path / MATERIALS_DIR_NAME / "bib_knowledge.json"
+        self.cache_dir = (
+            cache_dir if cache_dir is not None else get_default_config_dir() / "paper_cache"
+        )
+        self.s2 = s2_client if s2_client is not None else SemanticScholarClient()
+
+    def load_knowledge(self) -> dict[str, dict[str, Any]]:
+        """Load cached paper metadata sidecar from .paper_materials/bib_knowledge.json."""
+        if not self.knowledge_path.exists():
+            return {}
+        try:
+            data = json.loads(self.knowledge_path.read_text(encoding="utf-8"))
+            return dict(data) if isinstance(data, dict) else {}
+        except (json.JSONDecodeError, ValueError):
+            return {}
+
+    def save_knowledge(self, knowledge: dict[str, dict[str, Any]]) -> None:
+        """Persist enriched paper knowledge sidecar."""
+        self.knowledge_path.parent.mkdir(parents=True, exist_ok=True)
+        self.knowledge_path.write_text(json.dumps(knowledge, indent=2), encoding="utf-8")
+
+    def enrich_bib(self, bib_path: Path, cite_key: str | None = None) -> dict[str, Any]:
+        """Enrich BibTeX entries using the official Semantic Scholar Graph API."""
+        entries = BibManager().list_entries(bib_path)
+        knowledge = self.load_knowledge()
+        enriched: list[str] = []
+
+        for entry in entries:
+            if cite_key is not None and entry.cite_key != cite_key:
+                continue
+            query = entry.title.replace("{", "").replace("}", "") or entry.cite_key
+            meta = self.s2.search_paper(query)
+            if meta is not None:
+                knowledge[entry.cite_key] = meta.model_dump()
+                enriched.append(entry.cite_key)
+
+        self.save_knowledge(knowledge)
+        return {"total": len(entries), "enriched": enriched}
+
+    def read_paper(self, cite_key: str, bib_path: Path, max_chars: int = 8000) -> dict[str, Any]:
+        """Return verified abstract, TLDR, and extracted open-access PDF text for a cited paper."""
+        knowledge = self.load_knowledge()
+        if cite_key not in knowledge:
+            self.enrich_bib(bib_path, cite_key=cite_key)
+            knowledge = self.load_knowledge()
+
+        meta = knowledge.get(cite_key, {})
+        pdf_url = str(meta.get("open_access_pdf") or "")
+        if not pdf_url and meta.get("arxiv_id"):
+            pdf_url = f"https://arxiv.org/pdf/{meta['arxiv_id']}.pdf"
+
+        pdf_text = ""
+        pdf_cached = False
+        if pdf_url:
+            self.cache_dir.mkdir(parents=True, exist_ok=True)
+            pdf_file = self.cache_dir / f"{cite_key}.pdf"
+            if not pdf_file.exists():
+                with httpx.Client(timeout=25.0) as client:
+                    resp = client.get(pdf_url, follow_redirects=True)
+                    if resp.status_code == 200 and resp.content.startswith(b"%PDF"):
+                        pdf_file.write_bytes(resp.content)
+            if pdf_file.exists():
+                from pypdf import PdfReader
+
+                pdf_cached = True
+                reader = PdfReader(str(pdf_file))
+                pdf_text = "\n".join(page.extract_text() or "" for page in reader.pages)[:max_chars]
+
+        return {
+            "cite_key": cite_key,
+            "title": meta.get("title", ""),
+            "year": meta.get("year", ""),
+            "venue": meta.get("venue", ""),
+            "citation_count": meta.get("citation_count", 0),
+            "tldr": meta.get("tldr", ""),
+            "abstract": meta.get("abstract", ""),
+            "pdf_url": pdf_url,
+            "pdf_cached": pdf_cached,
+            "pdf_text_excerpt": pdf_text,
+        }
+
+
+_CITE_CMD_RE = re.compile(r"\\cite[a-zA-Z*]*\{([^}]+)\}")
+
+
+def verify_citations(repo_path: Path, bib_path: Path) -> dict[str, Any]:
+    """Scan all .tex files and verify every \\cite{...} key against .bib and knowledge sidecar."""
+    from leafgit.overleaf_wrapper import IGNORED_DIRS
+
+    root = repo_path.resolve()
+    bib_entries = {e.cite_key for e in BibManager().list_entries(bib_path)}
+    knowledge = PaperReader(root).load_knowledge()
+
+    cited_keys: set[str] = set()
+    for tex_file in sorted(root.rglob("*.tex")):
+        rel = tex_file.relative_to(root)
+        if any(part in IGNORED_DIRS for part in rel.parts):
+            continue
+        text = tex_file.read_text(encoding="utf-8", errors="replace")
+        for match in _CITE_CMD_RE.finditer(text):
+            for raw_key in match.group(1).split(","):
+                key = raw_key.strip()
+                if key:
+                    cited_keys.add(key)
+
+    valid_keys = sorted(cited_keys & bib_entries)
+    missing_in_bib = sorted(cited_keys - bib_entries)
+    uncited_in_tex = sorted(bib_entries - cited_keys)
+    verified_metadata = sorted(k for k in valid_keys if k in knowledge)
+
+    return {
+        "all_valid": len(missing_in_bib) == 0,
+        "valid_keys": valid_keys,
+        "missing_in_bib": missing_in_bib,
+        "uncited_in_tex": uncited_in_tex,
+        "verified_metadata": verified_metadata,
+    }

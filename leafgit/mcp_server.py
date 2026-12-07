@@ -274,6 +274,263 @@ def normalize_references(
     return {"project": proj.name, "bib_file": bib_file, **report}
 
 
+@mcp.tool()
+def log_agent_session(
+    agent_name: str,
+    session_title: str,
+    user_intent: str,
+    agent_response_summary: str,
+    project: str | None = None,
+    commit_sha: str | None = None,
+    remote_url: str | None = None,
+) -> dict[str, Any]:
+    """Record a completed AI Agent chat session summary into SQLite and .paper_materials/."""
+    from leafgit.agent_sessions import AgentSessionStore
+
+    proj = _resolve_project(project)
+    resolved_sha = commit_sha
+    if resolved_sha is None:
+        gm = GitManager(proj.path)
+        if gm.is_repo():
+            logs = gm.log(limit=1)
+            if logs:
+                resolved_sha = logs[0]["sha"]
+
+    store = AgentSessionStore()
+    session = store.log_session(
+        project=proj.name,
+        agent_name=agent_name,
+        session_title=session_title,
+        user_intent=user_intent,
+        agent_response_summary=agent_response_summary,
+        commit_sha=resolved_sha,
+        remote_url=remote_url,
+        repo_path=proj.path,
+    )
+    EventBus().publish_sync(
+        SyncEvent(
+            event_type="agent_session_logged",
+            project=proj.name,
+            message=f"[{agent_name}] {session_title}",
+            payload=session.model_dump(),
+        )
+    )
+    return session.model_dump()
+
+
+@mcp.tool()
+def orchestra_status(project: str | None = None) -> dict[str, Any]:
+    """Return PaperOrchestra 5-stage workflow status and imported .paper_materials/ list."""
+    from leafgit.materials import MaterialsManager
+    from leafgit.orchestra import PaperOrchestra
+
+    proj = _resolve_project(project)
+    orch = PaperOrchestra(proj.path)
+    mats = MaterialsManager(proj.path).list_materials()
+    return {
+        "project": proj.name,
+        "state": orch.status().model_dump(),
+        "materials": [m.model_dump() for m in mats],
+    }
+
+
+@mcp.tool()
+def orchestra_get_materials(kind: str | None = None, project: str | None = None) -> dict[str, Any]:
+    """Read raw materials from .paper_materials/ (idea, experiment, template, guideline)."""
+    from leafgit.materials import MaterialsManager
+
+    proj = _resolve_project(project)
+    mgr = MaterialsManager(proj.path)
+    items = mgr.list_materials(kind=kind)
+    contents = [
+        {
+            **m.model_dump(),
+            "content": mgr.read_material(m.kind, m.name, max_chars=4000),
+        }
+        for m in items
+    ]
+    return {"project": proj.name, "materials": contents}
+
+
+@mcp.tool()
+def orchestra_save_outline(
+    outline_json: dict[str, Any], project: str | None = None
+) -> dict[str, Any]:
+    """Step 1 (Outline Agent): save JSON outline and advance PaperOrchestra stage."""
+    from leafgit.orchestra import PaperOrchestra
+
+    proj = _resolve_project(project)
+    st = PaperOrchestra(proj.path).save_outline(outline_json)
+    return {"project": proj.name, "state": st.model_dump()}
+
+
+@mcp.tool()
+def orchestra_register_figure(
+    path: str,
+    caption: str,
+    source_script: str | None = None,
+    project: str | None = None,
+) -> dict[str, Any]:
+    """Step 2 (Plotting Agent): register a generated plot/diagram into PaperOrchestra."""
+    from leafgit.orchestra import PaperOrchestra
+
+    proj = _resolve_project(project)
+    st = PaperOrchestra(proj.path).register_figure(path, caption, source_script)
+    return {"project": proj.name, "state": st.model_dump()}
+
+
+@mcp.tool()
+def orchestra_get_stage_prompt(stage: str, project: str | None = None) -> dict[str, str]:
+    """Return official PaperOrchestra prompt for outline|plotting|literature|writing|refinement."""
+    from leafgit.orchestra import PaperOrchestra
+
+    proj = _resolve_project(project)
+    return {
+        "project": proj.name,
+        "stage": stage,
+        "prompt": PaperOrchestra(proj.path).get_stage_prompt(stage),
+    }
+
+
+@mcp.tool()
+def orchestra_record_review(
+    verdict: str,
+    feedback: str,
+    score: float | None = None,
+    auto_rollback: bool = True,
+    project: str | None = None,
+) -> dict[str, Any]:
+    """Step 5 (AgentReview): checkpoint improvement or auto-rollback Git on degradation."""
+    from leafgit.orchestra import PaperOrchestra
+
+    proj = _resolve_project(project)
+    entry = PaperOrchestra(proj.path).record_review(
+        verdict=verdict, feedback=feedback, score=score, auto_rollback=auto_rollback
+    )
+    return {"project": proj.name, **entry}
+
+
+@mcp.tool()
+def enrich_bib_metadata(
+    bib_file: str = "refs.bib", cite_key: str | None = None, project: str | None = None
+) -> dict[str, Any]:
+    """Enrich .bib references via Official Semantic Scholar Graph API (abstract, TLDR, PDF URL)."""
+    from leafgit.bib_manager import PaperReader
+
+    proj = _resolve_project(project)
+    bib_path = _safe_project_path(proj.path, bib_file)
+    report = PaperReader(proj.path).enrich_bib(bib_path, cite_key=cite_key)
+    return {"project": proj.name, "bib_file": bib_file, **report}
+
+
+@mcp.tool()
+def read_cited_paper(
+    cite_key: str,
+    bib_file: str = "refs.bib",
+    max_chars: int = 8000,
+    project: str | None = None,
+) -> dict[str, Any]:
+    """Read verified abstract, TLDR, and open-access PDF text for a cited paper in .bib."""
+    from leafgit.bib_manager import PaperReader
+
+    proj = _resolve_project(project)
+    bib_path = _safe_project_path(proj.path, bib_file)
+    return PaperReader(proj.path).read_paper(cite_key, bib_path, max_chars=max_chars)
+
+
+@mcp.tool()
+def verify_citations(bib_file: str = "refs.bib", project: str | None = None) -> dict[str, Any]:
+    """Verify every \\cite{...} in all .tex files against .bib and official metadata."""
+    from leafgit.bib_manager import verify_citations as _verify_citations
+
+    proj = _resolve_project(project)
+    bib_path = _safe_project_path(proj.path, bib_file)
+    return {"project": proj.name, **_verify_citations(proj.path, bib_path)}
+
+
+@mcp.tool()
+def list_paper_skills(project: str | None = None) -> dict[str, Any]:
+    """List mandatory paper writing & TikZ skills defined in <repo>/skills/."""
+    from leafgit.skills_manager import SkillsManager
+
+    proj = _resolve_project(project)
+    return {"project": proj.name, "skills": SkillsManager(proj.path).list_skills()}
+
+
+@mcp.tool()
+def get_paper_skill(skill_name: str, project: str | None = None) -> dict[str, str]:
+    """Read full mandatory instructions for a paper writing or TikZ skill."""
+    from leafgit.skills_manager import SkillsManager
+
+    proj = _resolve_project(project)
+    return {
+        "project": proj.name,
+        "skill_name": skill_name,
+        "content": SkillsManager(proj.path).get_skill(skill_name),
+    }
+
+
+@mcp.tool()
+def save_paper_skill(skill_name: str, content: str, project: str | None = None) -> dict[str, Any]:
+    """Create or update a paper writing skill inside <repo>/skills/."""
+    from leafgit.skills_manager import SkillsManager
+
+    proj = _resolve_project(project)
+    return {"project": proj.name, **SkillsManager(proj.path).save_skill(skill_name, content)}
+
+
+@mcp.tool()
+def create_and_compile_tikz_figure(
+    figure_name: str,
+    tikz_code: str,
+    layout: str = "two_column",
+    caption: str = "",
+    project: str | None = None,
+) -> dict[str, Any]:
+    """Create images/<figure_name>.tex (standalone TikZ), compile to PDF, return import snippet."""
+    from leafgit.skills_manager import (
+        create_and_compile_tikz_figure as _create_tikz,
+    )
+
+    proj = _resolve_project(project)
+    return {
+        "project": proj.name,
+        **_create_tikz(
+            repo_path=proj.path,
+            figure_name=figure_name,
+            tikz_code=tikz_code,
+            layout=layout,
+            caption=caption,
+            engine=proj.engine if proj.engine != "latexmk" else "pdflatex",
+        ),
+    }
+
+
+@mcp.tool()
+def apply_reviewer_revision(
+    paper_name: str,
+    review_file: str,
+    revision_matrix: list[dict[str, str]] | None = None,
+) -> dict[str, Any]:
+    """Enforce a 4-column Point-by-Point Revision Matrix before editing .tex for reviews."""
+    from leafgit.reviews_manager import ReviewsManager
+
+    proj = _resolve_project(paper_name)
+    res = ReviewsManager(proj.path).apply_revision(
+        review_file=review_file, revision_matrix=revision_matrix
+    )
+    if res["status"] == "matrix_saved":
+        EventBus().publish_sync(
+            SyncEvent(
+                event_type="review_matrix_saved",
+                project=proj.name,
+                message=f"Saved {res['row_count']}-point Revision Matrix for {review_file}",
+                payload={"review_file": review_file, "row_count": res["row_count"]},
+            )
+        )
+    return {"project": proj.name, **res}
+
+
 MCP_TOOL_FUNCTIONS: dict[str, Any] = {
     "list_projects": list_projects,
     "switch_project": switch_project,
@@ -290,6 +547,21 @@ MCP_TOOL_FUNCTIONS: dict[str, Any] = {
     "grep_project": grep_project,
     "list_references": list_references,
     "normalize_references": normalize_references,
+    "log_agent_session": log_agent_session,
+    "orchestra_status": orchestra_status,
+    "orchestra_get_materials": orchestra_get_materials,
+    "orchestra_save_outline": orchestra_save_outline,
+    "orchestra_register_figure": orchestra_register_figure,
+    "orchestra_get_stage_prompt": orchestra_get_stage_prompt,
+    "orchestra_record_review": orchestra_record_review,
+    "enrich_bib_metadata": enrich_bib_metadata,
+    "read_cited_paper": read_cited_paper,
+    "verify_citations": verify_citations,
+    "list_paper_skills": list_paper_skills,
+    "get_paper_skill": get_paper_skill,
+    "save_paper_skill": save_paper_skill,
+    "create_and_compile_tikz_figure": create_and_compile_tikz_figure,
+    "apply_reviewer_revision": apply_reviewer_revision,
 }
 
 
@@ -320,11 +592,71 @@ def get_mcp_tools_manifest() -> list[dict[str, Any]]:
 
 
 def invoke_mcp_tool(tool_name: str, arguments: dict[str, Any]) -> Any:
-    """Invoke a registered LeafGit MCP tool by name with keyword arguments."""
+    """Invoke a registered LeafGit MCP tool by name with audit logging."""
+    import time
+
+    from leafgit.agent_sessions import AgentSessionStore, current_agent_source
+
     if tool_name not in MCP_TOOL_FUNCTIONS:
         raise KeyError(f"Unknown MCP tool: {tool_name}")
     fn = MCP_TOOL_FUNCTIONS[tool_name]
-    return fn(**arguments)
+    source = current_agent_source.get()
+    start = time.monotonic()
+    try:
+        result = fn(**arguments)
+    except Exception as exc:
+        duration_ms = int((time.monotonic() - start) * 1000)
+        AgentSessionStore().record_tool_action(
+            project=arguments.get("project"),
+            agent_source=source,
+            tool_name=tool_name,
+            arguments=arguments,
+            result_summary=str(exc),
+            success=False,
+            duration_ms=duration_ms,
+        )
+        raise
+
+    duration_ms = int((time.monotonic() - start) * 1000)
+    proj_name = result.get("project") if isinstance(result, dict) else arguments.get("project")
+    AgentSessionStore().record_tool_action(
+        project=proj_name,
+        agent_source=source,
+        tool_name=tool_name,
+        arguments=arguments,
+        result_summary=str(result)[:300],
+        success=True,
+        duration_ms=duration_ms,
+    )
+    return result
+
+
+def create_mcp_sse_app(mount_path: str = "/mcp") -> Any:
+    """Create a Dual-Mode Starlette SSE ASGI app capturing agent_source from headers/query."""
+    from urllib.parse import parse_qs
+
+    from leafgit.agent_sessions import current_agent_source
+
+    inner = mcp.sse_app(mount_path=mount_path)
+
+    async def asgi_wrapper(scope: dict[str, Any], receive: Any, send: Any) -> None:
+        source = "sse"
+        if scope.get("type") == "http":
+            qs = parse_qs(scope.get("query_string", b"").decode("utf-8", errors="ignore"))
+            if "agent" in qs and qs["agent"]:
+                source = qs["agent"][0]
+            else:
+                for k, v in scope.get("headers", []):
+                    if k.lower() == b"x-agent-source":
+                        source = v.decode("utf-8", errors="ignore")
+                        break
+        token = current_agent_source.set(source)
+        try:
+            await inner(scope, receive, send)
+        finally:
+            current_agent_source.reset(token)
+
+    return asgi_wrapper
 
 
 def run_mcp_server() -> None:
