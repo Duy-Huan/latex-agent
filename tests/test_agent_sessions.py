@@ -299,3 +299,104 @@ def test_websocket_pty_interactive_terminal_and_security(
     assert sess.read_chunk(timeout=0.0) is None
     sess.terminate()
     assert sess.read_chunk(timeout=0.01) == b""
+
+
+def test_multimodal_chat_attachments_messages_and_remote_connect(
+    config_dir: Path, sample_git_repo: Path
+) -> None:
+    app = web_app_module.create_app(config_dir=config_dir)
+    client = TestClient(app)
+    client.post(
+        "/api/projects",
+        json={
+            "name": "paper1",
+            "local_path": str(sample_git_repo),
+            "overleaf_id": "ol_123",
+        },
+    )
+
+    # Create a session
+    sess = client.post(
+        "/api/agent/sessions",
+        json={
+            "agent_name": "claude",
+            "session_title": "Multimodal TikZ Chat",
+            "user_intent": "Analyze architecture diagram",
+            "agent_response_summary": "Ready to inspect attached diagram.",
+        },
+    ).json()
+    sid = sess["id"]
+
+    # Upload an image attachment & a CSV attachment
+    img_res = client.post(
+        "/api/agent/attachments",
+        files={"file": ("diagram.png", b"\x89PNG\r\n\x1a\nfake", "image/png")},
+    )
+    assert img_res.status_code == 201
+    img_meta = img_res.json()
+    assert img_meta["is_image"] is True
+    assert img_meta["rel_path"].startswith(".paper_materials/chat_attachments/")
+
+    # Serve uploaded attachment & 404 for missing
+    get_att = client.get(img_meta["url"])
+    assert get_att.status_code == 200
+    assert get_att.content == b"\x89PNG\r\n\x1a\nfake"
+    assert client.get("/api/agent/attachments/does_not_exist.png").status_code == 404
+
+    # Post multimodal message without PTY & with live PTY forwarding
+    msg_res = client.post(
+        f"/api/agent/sessions/{sid}/messages",
+        json={
+            "role": "user",
+            "content": "Convert this diagram to TikZ",
+            "attachments": [img_meta],
+        },
+    )
+    assert msg_res.status_code == 201
+    assert msg_res.json()["forwarded_to_pty"] is False
+
+    # Forward message to a live persistent PTY session
+    with client.websocket_connect("/ws/pty?cmd=sh&session_id=chat_pty&persist=true") as ws:
+        fwd_res = client.post(
+            f"/api/agent/sessions/{sid}/messages",
+            json={
+                "role": "user",
+                "content": "echo FWD_OK",
+                "attachments": [img_meta],
+                "pty_session_id": "chat_pty",
+            },
+        )
+        assert fwd_res.status_code == 201
+        assert fwd_res.json()["forwarded_to_pty"] is True
+        ws.receive_text()
+    client.delete("/api/pty/sessions/chat_pty")
+
+    # 404 on unknown session
+    assert (
+        client.post(
+            "/api/agent/sessions/99999/messages",
+            json={"role": "user", "content": "hi"},
+        ).status_code
+        == 404
+    )
+
+    # Connect Remote Web Session URL (Claude Web & Antigravity Web)
+    rem_res = client.patch(
+        f"/api/agent/sessions/{sid}/remote",
+        json={"remote_url": "https://claude.ai/code/session_live_123"},
+    )
+    assert rem_res.status_code == 200
+    assert rem_res.json()["remote_url"] == "https://claude.ai/code/session_live_123"
+    assert (
+        client.patch(
+            "/api/agent/sessions/99999/remote",
+            json={"remote_url": "https://antigravity.google/live"},
+        ).status_code
+        == 404
+    )
+
+    # Session detail includes messages + updated remote_url
+    detail = client.get(f"/api/agent/sessions/{sid}").json()
+    assert len(detail["messages"]) == 2
+    assert detail["messages"][0]["attachments"][0]["is_image"] is True
+    assert detail["session"]["remote_url"] == "https://claude.ai/code/session_live_123"

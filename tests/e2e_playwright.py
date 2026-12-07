@@ -274,7 +274,7 @@ def run_e2e(screenshots_dir: Path) -> None:
                 page.screenshot(path=str(shot_bib), full_page=False)
                 print(f"[PASS] Tab 4 Reference Manager verified -> {shot_bib}")
 
-                # 9. Switch to Tab 5 (AI Agent Sessions + Interactive PTY Terminal)
+                # 9. Switch to Tab 5 (Claude/Gemini Web-Style AI Sessions + Multimodal + PTY)
                 page.evaluate(
                     """async () => {
                         await fetch('/api/agent/sessions', {
@@ -282,17 +282,59 @@ def run_e2e(screenshots_dir: Path) -> None:
                             headers: {'Content-Type': 'application/json'},
                             body: JSON.stringify({
                                 agent_name: 'claude',
-                                session_title: 'Draft Methodology & Verify Citations',
-                                user_intent: 'Write Section 2 equations and compile cleanly',
-                                agent_response_summary: 'Added Eq. (1) and verified pdflatex.',
+                                session_title: 'Draft Methodology & TikZ Architecture',
+                                user_intent: 'Write Sec. 2 equations and draw TikZ figure.',
+                                agent_response_summary: 'Added Eq. (1) and compiled fig_arch.pdf.',
                                 remote_url: 'https://claude.ai/code/leafgit_demo'
+                            })
+                        });
+                        await fetch('/api/agent/sessions', {
+                            method: 'POST',
+                            headers: {'Content-Type': 'application/json'},
+                            body: JSON.stringify({
+                                agent_name: 'agy',
+                                session_title: 'Antigravity Related Work Synthesis',
+                                user_intent: 'Read BibTeX papers and draft Section 2.',
+                                agent_response_summary: 'Synthesized 4 Semantic Scholar papers.',
+                                remote_url: 'https://antigravity.google/session/demo'
                             })
                         });
                     }"""
                 )
                 page.click("#tabBtnAgents")
                 page.wait_for_function(
-                    "document.querySelectorAll('#agentSessionList [data-session-id]').length >= 1",
+                    "document.querySelectorAll('#agentSessionList [data-session-id]').length >= 2",
+                    timeout=10000,
+                )
+                # Select the Claude session, attach a real PNG image, and send a multimodal turn
+                page.locator("#agentSessionList [data-session-id]").last.click()
+                page.wait_for_function(
+                    "document.getElementById('activeRemoteWebLink')"
+                    "?.textContent.includes('Claude Web')",
+                    timeout=10000,
+                )
+                # Attach a real tiny PNG screenshot into the composer
+                sample_png = (
+                    b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x02\x00\x00\x00\x02"
+                    b"\x08\x02\x00\x00\x00\xfd\xd4\x9as\x00\x00\x00\x14IDATx\x9cc\xf8\xcf"
+                    b"\xc0\x00\x00\x03\x01\x01\x00\x18\xdd\x8d\xb0\x00\x00\x00\x00IEND\xaeB`\x82"
+                )
+                page.set_input_files(
+                    "#chatImageInput",
+                    [{"name": "ablation_plot.png", "mimeType": "image/png", "buffer": sample_png}],
+                )
+                page.wait_for_function(
+                    "!document.getElementById('chatAttachmentStrip').classList.contains('hidden')",
+                    timeout=10000,
+                )
+                page.fill(
+                    "#chatComposerInput",
+                    "Please convert this ablation plot into a standalone TikZ figure in images/.",
+                )
+                page.click("#btnSendChatMessage")
+                page.wait_for_function(
+                    "document.getElementById('agentChatTimeline')"
+                    ".textContent.includes('ablation plot')",
                     timeout=10000,
                 )
                 page.click("#btnPtyBash")
@@ -303,7 +345,7 @@ def run_e2e(screenshots_dir: Path) -> None:
                 page.wait_for_timeout(400)
                 shot_agents = screenshots_dir / "leafgit_ai_sessions_pty.png"
                 page.screenshot(path=str(shot_agents), full_page=False)
-                print(f"[PASS] Tab 5 AI Agent Sessions + PTY verified -> {shot_agents}")
+                print(f"[PASS] Tab 5 Claude/Gemini Chat + Image Attachment + PTY -> {shot_agents}")
 
                 # 10. Switch to Tab 6 (PaperOrchestra & .paper_materials/)
                 page.click("#tabBtnOrchestra")
