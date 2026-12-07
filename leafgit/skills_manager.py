@@ -49,6 +49,18 @@ DEFAULT_SKILLS: dict[str, str] = {
         "4. Import compiled PDF into `main.tex` (or thesis chapters) with "
         "`\\columnwidth` (two-column) or `0.85\\linewidth` (single-column / thesis).\n"
     ),
+    "leafgit_remote": (
+        "# LeafGit Remote-Session Sync Skill (`/leafgit-remote`)\n\n"
+        "## Mandatory Protocol when `/leafgit-remote` is Invoked\n"
+        "1. Immediately call MCP tool `bind_remote_session(provider, session_title, "
+        "remote_url, native_session_id, model_name)` so this live session is mapped in "
+        "real time to LeafGit Web UI Tab 5 and "
+        "`.paper_materials/agent_sessions/active_remotes.json`.\n"
+        "2. If the user also ran `/remote-control` (Claude Web / Antigravity Web), pass that "
+        "official remote URL in `remote_url` so both Web UIs stay linked simultaneously.\n"
+        "3. After every substantive LaTeX edit or milestone, call `push_remote_turn(...)` "
+        "(or rely on the installed Claude Code Hook) to stream progress live to LeafGit.\n"
+    ),
 }
 
 _STANDALONE_TEMPLATE = r"""\documentclass[tikz,border=2pt]{standalone}

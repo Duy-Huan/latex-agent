@@ -380,6 +380,40 @@ def run_e2e(screenshots_dir: Path) -> None:
                 page.screenshot(path=str(shot_ctx), full_page=False)
                 print(f"[PASS] Claude Context Summary & Compaction verified -> {shot_ctx}")
 
+                # 9d. Test /leafgit-remote 1-click Hook Setup + Live Real-Time WebSocket Sync
+                page.click("#btnInstallRemoteHooks")
+                page.wait_for_timeout(400)
+                assert (repo_dir / ".claude" / "commands" / "leafgit-remote.md").is_file()
+                assert (
+                    repo_dir / ".paper_materials" / "agent_sessions" / "leafgit_hook_sync.py"
+                ).is_file()
+                page.evaluate(
+                    """async () => {
+                        await fetch('/api/remote-sync/event', {
+                            method: 'POST',
+                            headers: {'Content-Type': 'application/json'},
+                            body: JSON.stringify({
+                                provider: 'claude',
+                                native_session_id: 'e2e-live-remote-1',
+                                session_title: 'Live /leafgit-remote Stream',
+                                user_message: 'Sync /leafgit-remote https://claude.ai/code/e2e_live_1',
+                                assistant_message: 'Real-time turn streamed from ai-agents!'
+                            })
+                        });
+                    }"""
+                )
+                page.wait_for_function(
+                    "document.getElementById('agentSessionList')"
+                    ".textContent.includes('Live /leafgit-remote Stream')",
+                    timeout=10000,
+                )
+                page.wait_for_function(
+                    "document.getElementById('activeRemotesHub')"
+                    ".innerHTML.includes('claude.ai/code/e2e_live_1')",
+                    timeout=10000,
+                )
+                print("[PASS] /leafgit-remote Hook Install & Live WebSocket Sync verified!")
+
                 # 10. Switch to Tab 6 (PaperOrchestra & .paper_materials/)
                 page.click("#tabBtnOrchestra")
                 page.wait_for_function(

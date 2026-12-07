@@ -637,6 +637,90 @@ def update_session_pins(
     return {"project": proj.name, "session": updated.model_dump() if updated else None}
 
 
+@mcp.prompt(name="leafgit-remote")
+def leafgit_remote_prompt(
+    remote_url: str = "",
+    provider: str = "claude",
+    session_title: str = "",
+) -> str:
+    """Bind this live Claude/Agy/Codex session to LeafGit Web UI alongside /remote-control."""
+    url_hint = remote_url.strip() or "<paste /remote-control URL if active, or leave empty>"
+    title_hint = session_title.strip() or "<concise title of the current LaTeX paper task>"
+    return (
+        "# /leafgit-remote — Real-Time LeafGit Remote Session Bridge\n\n"
+        "You are synchronizing this live session with the LeafGit MCP server and Web UI (Tab 5).\n"
+        "Execute these steps immediately:\n"
+        f"1. Call `bind_remote_session(provider={provider!r}, session_title={title_hint!r}, "
+        f"remote_url={url_hint!r})` to map this session into LeafGit.\n"
+        "2. Confirm the bound `session_uid` and `remote_url` back to the user.\n"
+        "3. After each completed editing turn, call `push_remote_turn(...)` (unless automatic "
+        "Claude Code hooks are installed via `lgit remote init-hooks`) so LeafGit Web UI updates "
+        "in real time.\n"
+    )
+
+
+@mcp.tool()
+def bind_remote_session(
+    provider: str = "claude",
+    session_title: str = "Live Remote Session",
+    remote_url: str | None = None,
+    native_session_id: str | None = None,
+    model_name: str | None = None,
+    project: str | None = None,
+) -> dict[str, Any]:
+    """Bind a live Claude/Agy/Codex session (and optional /remote-control URL) to LeafGit."""
+    from leafgit.agent_sessions import AgentSessionStore
+    from leafgit.remote_bridge import process_remote_sync_event
+
+    proj = _resolve_project(project)
+    result = process_remote_sync_event(
+        payload={
+            "provider": provider,
+            "session_title": session_title,
+            "remote_url": remote_url or "",
+            "native_session_id": native_session_id or "",
+            "model_name": model_name,
+        },
+        session_store=AgentSessionStore(),
+        repo_path=proj.path,
+        project=proj.name,
+    )
+    return {"project": proj.name, **result}
+
+
+@mcp.tool()
+def push_remote_turn(
+    session_uid: str,
+    user_message: str = "",
+    assistant_message: str = "",
+    provider: str = "claude",
+    remote_url: str | None = None,
+    model_name: str | None = None,
+    is_compaction: bool = False,
+    project: str | None = None,
+) -> dict[str, Any]:
+    """Stream a completed user/assistant turn or compaction checkpoint to LeafGit in real time."""
+    from leafgit.agent_sessions import AgentSessionStore
+    from leafgit.remote_bridge import process_remote_sync_event
+
+    proj = _resolve_project(project)
+    result = process_remote_sync_event(
+        payload={
+            "provider": provider,
+            "session_uid": session_uid,
+            "user_message": user_message,
+            "assistant_message": assistant_message,
+            "remote_url": remote_url or "",
+            "model_name": model_name,
+            "is_compaction": is_compaction,
+        },
+        session_store=AgentSessionStore(),
+        repo_path=proj.path,
+        project=proj.name,
+    )
+    return {"project": proj.name, **result}
+
+
 MCP_TOOL_FUNCTIONS: dict[str, Any] = {
     "list_projects": list_projects,
     "switch_project": switch_project,
@@ -658,6 +742,8 @@ MCP_TOOL_FUNCTIONS: dict[str, Any] = {
     "get_session_context": get_session_context,
     "compact_session_context": compact_session_context,
     "update_session_pins": update_session_pins,
+    "bind_remote_session": bind_remote_session,
+    "push_remote_turn": push_remote_turn,
     "orchestra_status": orchestra_status,
     "orchestra_get_materials": orchestra_get_materials,
     "orchestra_save_outline": orchestra_save_outline,

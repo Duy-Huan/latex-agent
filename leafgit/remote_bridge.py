@@ -1,0 +1,260 @@
+"""Real-time /leafgit-remote bridge between ai-agents container (Claude/Agy/Codex) and LeafGit."""
+
+from __future__ import annotations
+
+import json
+import re
+from pathlib import Path
+from typing import Any
+
+from leafgit.agent_sessions import AgentSessionStore, get_device_id, save_active_remote
+
+REMOTE_URL_RE = re.compile(
+    r"https://("
+    r"claude\.ai/code/[^\s\x1b\"'<>]+"
+    r"|antigravity\.google/[^\s\x1b\"'<>]+"
+    r"|chatgpt\.com/codex[^\s\x1b\"'<>]*"
+    r")"
+)
+
+LEAFGIT_REMOTE_COMMAND_MD = """---
+description: Bind live Claude/Agy/Codex session to LeafGit Web UI alongside /remote-control
+---
+
+# `/leafgit-remote` — Real-Time LeafGit Remote Session Sync
+
+You are connecting this live local AI session to the **LeafGit MCP server** so that:
+1. It is mapped in real time to **LeafGit Web UI (Tab 5)** and
+   `.paper_materials/agent_sessions/active_remotes.json`.
+2. If you also enabled official **Claude Web `/remote-control`** (or **Antigravity Web**),
+   pass that URL as `remote_url` so both remote interfaces stay synchronized simultaneously.
+
+## Steps to Execute Immediately
+1. Call MCP tool `bind_remote_session` with:
+   - `provider`: `"claude"` (or `"agy"` / `"codex"`)
+   - `session_title`: concise title of the paper task we are working on
+   - `remote_url`: the `/remote-control` URL if provided in `$ARGUMENTS`
+     (e.g. `https://claude.ai/code/...`)
+   - `model_name`: your active model name
+2. Confirm the bound `session_uid` and LeafGit Web UI link to the user.
+3. After each completed editing step, call `push_remote_turn` (unless the automatic Claude Code
+   hook is active) to keep LeafGit Web UI synchronized in real time.
+
+User arguments: $ARGUMENTS
+"""
+
+HOOK_SYNC_SCRIPT = '''#!/usr/bin/env python3
+"""Stdlib-only Claude Code Hook script streaming live session events to LeafGit."""
+
+from __future__ import annotations
+
+import json
+import os
+import sys
+import urllib.request
+from pathlib import Path
+
+
+def _read_last_assistant_turn(transcript_path: str) -> tuple[str, str | None]:
+    p = Path(transcript_path)
+    if not transcript_path or not p.is_file():
+        return "", None
+    last_text = ""
+    model_name = None
+    for line in p.read_text(encoding="utf-8", errors="replace").splitlines()[-40:]:
+        try:
+            obj = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        msg = obj.get("message") if isinstance(obj.get("message"), dict) else {}
+        if msg.get("model"):
+            model_name = str(msg["model"])
+        if obj.get("type") == "assistant" or msg.get("role") == "assistant":
+            content = msg.get("content", "")
+            if isinstance(content, str) and content.strip():
+                last_text = content.strip()
+            elif isinstance(content, list):
+                parts = [
+                    str(b.get("text", "")).strip()
+                    for b in content
+                    if isinstance(b, dict) and b.get("type") == "text" and b.get("text")
+                ]
+                if parts:
+                    last_text = "\\n".join(parts)
+    return last_text[:4000], model_name
+
+
+def main() -> None:
+    raw = sys.stdin.read().strip()
+    if not raw:
+        return
+    try:
+        hook_data = json.loads(raw)
+    except json.JSONDecodeError:
+        return
+
+    event = str(hook_data.get("hook_event_name") or "Stop")
+    session_id = str(hook_data.get("session_id") or "")
+    transcript = str(hook_data.get("transcript_path") or "")
+    prompt_text = str(hook_data.get("prompt") or "")
+
+    assistant_text = ""
+    model_name = None
+    if event in {"Stop", "PreCompact"}:
+        assistant_text, model_name = _read_last_assistant_turn(transcript)
+
+    payload = {
+        "provider": "claude",
+        "native_session_id": session_id,
+        "hook_event": event,
+        "user_message": prompt_text,
+        "assistant_message": assistant_text,
+        "model_name": model_name,
+        "is_compaction": event == "PreCompact",
+    }
+    base_url = os.environ.get("LEAFGIT_URL", "__LEAFGIT_URL__").rstrip("/")
+    req = urllib.request.Request(
+        f"{base_url}/api/remote-sync/event",
+        data=json.dumps(payload).encode("utf-8"),
+        headers={"Content-Type": "application/json"},
+        method="POST",
+    )
+    token = os.environ.get("LEAFGIT_AUTH_TOKEN", "").strip()
+    if token:
+        req.add_header("Authorization", f"Bearer {token}")
+    try:
+        urllib.request.urlopen(req, timeout=3)
+    except Exception:
+        pass
+
+
+if __name__ == "__main__":
+    main()
+'''
+
+
+def extract_remote_url(text: str | None) -> str | None:
+    """Extract an official Claude Web, Antigravity Web, or Codex Web URL if present."""
+    if not text:
+        return None
+    m = REMOTE_URL_RE.search(text)
+    return m.group(0) if m else None
+
+
+def process_remote_sync_event(
+    payload: dict[str, Any],
+    session_store: AgentSessionStore,
+    repo_path: Path,
+    project: str,
+) -> dict[str, Any]:
+    """Process a real-time sync event from /leafgit-remote MCP tool or Claude Code Hook."""
+    provider = str(payload.get("provider") or "claude").strip() or "claude"
+    native_uid = str(payload.get("native_session_id") or payload.get("session_uid") or "").strip()
+    title = str(payload.get("session_title") or f"Live {provider.title()} Remote Session").strip()
+    model_name = payload.get("model_name")
+    user_msg = str(payload.get("user_message") or "").strip()
+    asst_msg = str(payload.get("assistant_message") or "").strip()
+    is_compaction = bool(payload.get("is_compaction")) or payload.get("hook_event") == "PreCompact"
+
+    remote_url = (
+        str(payload.get("remote_url") or "").strip()
+        or extract_remote_url(user_msg)
+        or extract_remote_url(asst_msg)
+    )
+
+    sessions = session_store.list_sessions(project=project, limit=100)
+    existing = next((s for s in sessions if native_uid and s.session_uid == native_uid), None)
+
+    if existing is None:
+        session = session_store.log_session(
+            project=project,
+            agent_name=provider,
+            model_name=model_name,
+            session_title=title,
+            user_intent=user_msg,
+            agent_response_summary=asst_msg,
+            remote_url=remote_url or None,
+            status="live",
+            repo_path=repo_path,
+            session_uid=native_uid or None,
+        )
+        sid = session.id
+        uid = session.session_uid
+    else:
+        sid = existing.id
+        uid = existing.session_uid
+        if remote_url:
+            session_store.update_remote_url(sid, remote_url, repo_path=repo_path)
+        if is_compaction:
+            session_store.compact_session(sid, summary=asst_msg or None, repo_path=repo_path)
+        else:
+            if user_msg:
+                session_store.add_message(sid, "user", user_msg, repo_path=repo_path)
+            if asst_msg:
+                session_store.add_message(sid, "assistant", asst_msg, repo_path=repo_path)
+
+    if remote_url:
+        save_active_remote(
+            repo_path=repo_path,
+            provider=provider,
+            url=remote_url,
+            device_id=get_device_id(),
+            model_name=model_name,
+            session_uid=uid,
+        )
+
+    detail = session_store.get_session_detail(sid)
+    return {
+        "session_id": sid,
+        "session_uid": uid,
+        "provider": provider,
+        "remote_url": remote_url or (detail["session"]["remote_url"] if detail else None),
+        "compacted": is_compaction,
+    }
+
+
+def install_remote_command_and_hooks(
+    repo_path: Path, leafgit_url: str = "http://localhost:8765"
+) -> dict[str, str]:
+    """Install /leafgit-remote slash command and stdlib Claude Code real-time hooks into a repo."""
+    root = repo_path.resolve()
+    cmd_dir = root / ".claude" / "commands"
+    cmd_dir.mkdir(parents=True, exist_ok=True)
+    cmd_file = cmd_dir / "leafgit-remote.md"
+    cmd_file.write_text(LEAFGIT_REMOTE_COMMAND_MD, encoding="utf-8")
+
+    hook_dir = root / ".paper_materials" / "agent_sessions"
+    hook_dir.mkdir(parents=True, exist_ok=True)
+    hook_script = hook_dir / "leafgit_hook_sync.py"
+    hook_script.write_text(
+        HOOK_SYNC_SCRIPT.replace("__LEAFGIT_URL__", leafgit_url.rstrip("/")),
+        encoding="utf-8",
+    )
+
+    settings_file = root / ".claude" / "settings.local.json"
+    existing_cfg: dict[str, Any] = {}
+    if settings_file.is_file():
+        try:
+            existing_cfg = json.loads(settings_file.read_text(encoding="utf-8"))
+        except json.JSONDecodeError:
+            existing_cfg = {}
+
+    hooks = existing_cfg.setdefault("hooks", {})
+    hook_cmd = "python3 .paper_materials/agent_sessions/leafgit_hook_sync.py"
+    entry = {"hooks": [{"type": "command", "command": hook_cmd}]}
+    for event_name in ("UserPromptSubmit", "Stop", "PreCompact"):
+        ev_list = hooks.setdefault(event_name, [])
+        if not any(
+            isinstance(item, dict)
+            and any(h.get("command") == hook_cmd for h in item.get("hooks", []))
+            for item in ev_list
+        ):
+            ev_list.append(entry)
+
+    settings_file.write_text(json.dumps(existing_cfg, indent=2) + "\n", encoding="utf-8")
+    return {
+        "command_file": cmd_file.relative_to(root).as_posix(),
+        "hook_script": hook_script.relative_to(root).as_posix(),
+        "settings_file": settings_file.relative_to(root).as_posix(),
+        "leafgit_url": leafgit_url.rstrip("/"),
+    }

@@ -774,6 +774,25 @@ def remote_open(
     console.print(f"[green]{provider} ({entry.get('device_id')}):[/green] {entry['url']}")
 
 
+@remote_app.command("init-hooks")
+def remote_init_hooks(
+    url: str = typer.Option("http://localhost:8765", "--url", help="LeafGit server base URL."),
+    project: str | None = typer.Option(None, "--project", "-p", help="Target project name."),
+) -> None:
+    """Install /leafgit-remote slash command and stdlib Claude Code real-time hooks into repo."""
+    from leafgit.remote_bridge import install_remote_command_and_hooks
+
+    proj = ProjectRegistry().get_project(project)
+    res = install_remote_command_and_hooks(proj.path, leafgit_url=url)
+    console.print(
+        f"[green]Installed /leafgit-remote & hooks for '{proj.name}':[/green]\n"
+        f"  Command:  {res['command_file']}\n"
+        f"  Hook:     {res['hook_script']}\n"
+        f"  Settings: {res['settings_file']}\n"
+        f"  Target:   {res['leafgit_url']}/api/remote-sync/event"
+    )
+
+
 @app.command("bootstrap")
 def bootstrap_cmd(
     repo_url: str = typer.Argument(..., help="GitHub repository URL or local path to clone."),
