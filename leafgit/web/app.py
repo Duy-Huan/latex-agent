@@ -209,6 +209,12 @@ class NotebookLMQueryRequest(BaseModel):
     use_cache: bool = True
 
 
+class NotebookLMNoteRequest(BaseModel):
+    title: str = "Studio Note"
+    content: str
+    kind: str = "note"
+
+
 def _safe_path(root: Path, rel_path: str) -> Path:
     resolved_root = root.resolve()
     target = (resolved_root / rel_path).resolve()
@@ -258,7 +264,7 @@ def create_app(config_dir: Path | None = None, auth_token: str | None = None) ->
     from leafgit.sync_engine import AutoSyncDaemon, SyncEngine
     from leafgit.web.pty_manager import PtyManager
 
-    fastapi_app = FastAPI(title="LeafGit Web IDE & Sync Dashboard", version="1.1.0")
+    fastapi_app = FastAPI(title="LeafGit Web IDE & Sync Dashboard", version="1.2.0")
     bus = EventBus(config_dir=config_dir)
     session_store = AgentSessionStore(config_dir=config_dir)
     pty_manager = PtyManager()
@@ -1737,6 +1743,45 @@ def create_app(config_dir: Path | None = None, auth_token: str | None = None) ->
             )
         )
         return {"project": proj.name, **res.model_dump()}
+
+    @fastapi_app.post("/api/notebooklm/notes")
+    async def notebooklm_save_note_api(req: NotebookLMNoteRequest) -> dict[str, Any]:
+        from leafgit.notebooklm_bridge import NotebookLMBridge
+
+        proj = _active_project()
+        try:
+            note = NotebookLMBridge(proj.path).save_note(
+                title=req.title, content=req.content, kind=req.kind
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        await bus.publish(
+            SyncEvent(
+                event_type="notebooklm_synced",
+                project=proj.name,
+                message=f"[notebooklm] Saved Studio Note: {note['title']}",
+                payload=note,
+            )
+        )
+        return {"project": proj.name, "note": note}
+
+    @fastapi_app.delete("/api/notebooklm/notes/{note_id}")
+    async def notebooklm_delete_note_api(note_id: str) -> dict[str, Any]:
+        from leafgit.notebooklm_bridge import NotebookLMBridge
+
+        proj = _active_project()
+        deleted = NotebookLMBridge(proj.path).delete_note(note_id)
+        if not deleted:
+            raise HTTPException(status_code=404, detail=f"Note '{note_id}' not found.")
+        await bus.publish(
+            SyncEvent(
+                event_type="notebooklm_synced",
+                project=proj.name,
+                message=f"[notebooklm] Deleted Studio Note: {note_id}",
+                payload={"note_id": note_id},
+            )
+        )
+        return {"project": proj.name, "deleted": note_id}
 
     @fastapi_app.get("/api/events")
     def get_events(limit: int = Query(50, ge=1, le=200)) -> dict[str, Any]:

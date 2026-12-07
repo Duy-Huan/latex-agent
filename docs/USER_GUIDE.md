@@ -135,6 +135,17 @@ Bảng điều phối toàn bộ vòng đời viết báo chuẩn học thuật:
 
 ---
 
+### Tab 7: Google NotebookLM 3-Pane Studio (`NotebookLM`)
+
+Giao diện mô phỏng trực tiếp **Google NotebookLM Web UI (3 cột Sources | Chat | Studio)** gắn 1-1 với từng repo bài báo và đồng bộ thời gian thực qua WebSocket (`/ws/events`) khi Claude / Agy / Codex gọi MCP tool `notebooklm_query`:
+- **Cột trái (`Sources`):** gắn kết 1-1 NotebookLM theo ID (`notebooklm_config.json`), bấm **`+ Add source`** (URL arXiv/DOI/PDF hoặc `.paper_materials/`), **`↻ Sync refs.bib`** tự trích xuất link từ `.bib` và chống trùng lặp, tick chọn nguồn đồng bộ.
+- **Cột giữa (`Chat`):** thẻ tổng quan Notebook kèm 3 nút gợi ý câu hỏi nghiên cứu nhanh (`Compare baselines & metrics`, `Identify research gaps`, `Extract equations & notation`), luồng hỏi-đáp có trích dẫn nguồn, nhãn `cached` / `live`, nút **`📌 Save to Studio Note`** / **`📋 Copy`**, và thanh nhập nổi dạng pill (`Start typing...` + bộ đếm nguồn + nút gửi tròn `↑`).
+- **Cột phải (`Studio`):** 4 ô tác vụ tổng hợp (`Briefing Doc`, `Baseline Matrix`, `Reviewer FAQ`, `Study Outline`) + khu **Studio Notes** lưu bền vững tại `.paper_materials/notebooklm_studio_notes.json` (tạo mới `+ Add note`, lưu từ câu trả lời Chat, xóa nhanh).
+
+![Tab 7: Giao diện Google NotebookLM 3-Pane Studio (Sources, Chat, Studio) đồng bộ thời gian thực](screenshots/leafgit_notebooklm_studio.png)
+
+---
+
 ## 3. Sổ tay đầy đủ các dòng lệnh CLI (`lgit`)
 
 Toàn bộ chức năng trên Web UI đều có lệnh CLI tương ứng thông qua câu lệnh gốc `lgit`.

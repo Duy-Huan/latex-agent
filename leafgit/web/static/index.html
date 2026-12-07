@@ -128,6 +128,9 @@
       <button id="tabBtnOrchestra" onclick="switchTab('orchestra')" class="px-3 py-1 text-xs font-medium rounded-lg text-zinc-400 hover:text-zinc-100 transition">
         Orchestra
       </button>
+      <button id="tabBtnNotebookLM" onclick="switchTab('notebooklm')" class="px-3 py-1 text-xs font-medium rounded-lg text-zinc-400 hover:text-zinc-100 transition">
+        NotebookLM
+      </button>
     </nav>
 
     <!-- Right: Single Primary Action + Sync Menu + Cmd+K + Theme -->
@@ -650,35 +653,6 @@
         </div>
       </div>
     </div>
-
-    <!-- NotebookLM (notebooklm-py) 1-to-1 Paper Grounded Knowledge Base -->
-    <section class="bg-slate-900 border border-slate-800 rounded-xl p-4 space-y-3">
-      <div class="flex items-center justify-between gap-2 flex-wrap">
-        <div class="flex items-center gap-2">
-          <h3 class="text-sm font-semibold text-amber-300">📓 NotebookLM Grounded Knowledge Base</h3>
-          <span id="nlmCliBadge" class="text-[10px] px-2 py-0.5 rounded-full bg-zinc-800 text-zinc-400 font-mono">notebooklm-py</span>
-          <span id="nlmBoundBadge" class="text-[10px] px-2 py-0.5 rounded-full bg-zinc-800 text-zinc-400">Not bound</span>
-        </div>
-        <div class="flex items-center gap-2">
-          <a id="nlmOpenLink" href="#" target="_blank" rel="noopener" class="hidden text-xs text-sky-400 hover:underline">Open NotebookLM ↗</a>
-          <button id="btnNlmSync" type="button" onclick="syncNotebookLMSources()" class="px-2.5 py-1 rounded-lg bg-sky-800 hover:bg-sky-700 text-xs font-semibold text-white transition">↻ Sync refs.bib -&gt; NotebookLM</button>
-        </div>
-      </div>
-
-      <div class="grid grid-cols-1 lg:grid-cols-12 gap-3 items-start">
-        <div class="lg:col-span-5 flex items-center gap-2 flex-wrap">
-          <input id="nlmNotebookIdInput" type="text" placeholder="NotebookLM ID (e.g. nb-icml-2026)" class="flex-1 min-w-[150px] bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs font-mono text-slate-100 focus:outline-none focus:border-amber-400" />
-          <input id="nlmNotebookTitleInput" type="text" placeholder="Title (optional)" class="w-40 bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs text-slate-100 focus:outline-none focus:border-amber-400" />
-          <button id="btnNlmBind" type="button" onclick="bindNotebookLM()" class="px-3 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-500 text-xs font-semibold text-white transition">Bind</button>
-        </div>
-        <div class="lg:col-span-7 flex items-center gap-2">
-          <input id="nlmQueryInput" type="text" onkeydown="if(event.key==='Enter')askNotebookLM()" placeholder="Ask grounded question across all reference PDFs (cached locally to save 80-95% tokens)..." class="flex-1 bg-slate-950 border border-slate-700 rounded-lg px-3 py-1.5 text-xs text-slate-100 focus:outline-none focus:border-emerald-500" />
-          <button id="btnNlmAsk" type="button" onclick="askNotebookLM()" class="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-xs font-semibold text-white transition shrink-0">Ask ↗</button>
-        </div>
-      </div>
-
-      <div id="nlmQaHistory" class="space-y-2 max-h-48 overflow-y-auto text-xs"></div>
-    </section>
   </main>
 
   <!-- TAB 5: Claude Web & Gemini Web–Style AI Agent Chat Sessions + Remote Control + PTY -->
@@ -1082,6 +1056,144 @@
     </div>
   </main>
 
+  <!-- TAB 7: Dedicated Google NotebookLM 3-Pane Studio UI (Sources | Chat | Studio) -->
+  <main id="tabNotebookLM" class="hidden flex-1 flex overflow-hidden bg-[#131316] text-zinc-100 p-3 gap-3">
+    <!-- COLUMN 1: SOURCES (Google NotebookLM Left Panel) -->
+    <aside class="w-72 shrink-0 bg-[#1c1d22] border border-zinc-800/80 rounded-2xl flex flex-col overflow-hidden">
+      <div class="px-4 py-3 border-b border-zinc-800/80 flex items-center justify-between">
+        <span class="text-sm font-semibold text-zinc-100">Sources</span>
+        <span id="nlmCliBadge" class="text-[10px] px-2 py-0.5 rounded-full bg-zinc-800 text-zinc-400 font-mono">notebooklm-py</span>
+      </div>
+
+      <!-- Bind 1-to-1 Paper Notebook Strip -->
+      <div class="p-3 border-b border-zinc-800/70 space-y-2 bg-[#17181d]">
+        <div class="flex items-center justify-between gap-1">
+          <span id="nlmBoundBadge" class="text-[11px] font-medium text-zinc-300 truncate">Not bound</span>
+          <a id="nlmOpenLink" href="#" target="_blank" rel="noopener" class="hidden text-[11px] text-sky-400 hover:underline shrink-0">Web ↗</a>
+        </div>
+        <div class="flex gap-1.5">
+          <input id="nlmNotebookIdInput" type="text" placeholder="Notebook ID..." class="flex-1 min-w-0 bg-[#111216] border border-zinc-700/80 rounded-lg px-2 py-1 text-[11px] font-mono text-zinc-100 focus:outline-none focus:border-sky-500" />
+          <input id="nlmNotebookTitleInput" type="text" placeholder="Title" class="w-24 bg-[#111216] border border-zinc-700/80 rounded-lg px-2 py-1 text-[11px] text-zinc-100 focus:outline-none focus:border-sky-500" />
+          <button id="btnNlmBind" type="button" onclick="bindNotebookLM()" class="px-2.5 py-1 rounded-lg bg-zinc-100 hover:bg-white text-zinc-950 text-[11px] font-semibold transition">Bind</button>
+        </div>
+      </div>
+
+      <!-- NotebookLM Add & Sync Source Actions -->
+      <div class="p-3 space-y-2 border-b border-zinc-800/70">
+        <div class="grid grid-cols-2 gap-1.5">
+          <button id="btnNlmToggleAddSource" type="button" onclick="document.getElementById('nlmAddSourceBox').classList.toggle('hidden')" class="px-2.5 py-1.5 rounded-full bg-[#24262d] hover:bg-[#2d3038] border border-zinc-700/80 text-xs font-medium text-zinc-100 transition">+ Add source</button>
+          <button id="btnNlmSync" type="button" onclick="syncNotebookLMSources()" class="px-2.5 py-1.5 rounded-full bg-[#1a2636] hover:bg-[#213147] border border-sky-500/40 text-xs font-medium text-sky-300 transition">↻ Sync refs.bib</button>
+        </div>
+        <div id="nlmAddSourceBox" class="hidden space-y-1.5 pt-1">
+          <input id="nlmManualSourceInput" type="text" placeholder="Paste arXiv URL, DOI, or PDF path..." class="w-full bg-[#111216] border border-zinc-700 rounded-lg px-2.5 py-1.5 text-[11px] font-mono text-zinc-100 focus:outline-none focus:border-sky-500" />
+          <div class="flex items-center justify-between gap-1.5">
+            <label class="flex items-center gap-1 text-[10px] text-zinc-400 cursor-pointer">
+              <input id="nlmSyncMaterialsCheck" type="checkbox" class="accent-sky-500" />
+              <span>Include .paper_materials/</span>
+            </label>
+            <button id="btnNlmPushSource" type="button" onclick="syncNotebookLMSources(true)" class="px-2.5 py-1 rounded-lg bg-sky-600 hover:bg-sky-500 text-[11px] font-semibold text-white">Add</button>
+          </div>
+        </div>
+        <label class="flex items-center justify-between px-1 pt-1 text-[11px] text-zinc-400 select-none">
+          <span class="flex items-center gap-2"><input id="nlmSelectAllSources" type="checkbox" checked class="accent-sky-500" /><span>Select all sources</span></span>
+          <span id="nlmSourceCountPill" class="font-mono text-[10px] text-zinc-500">0</span>
+        </label>
+      </div>
+
+      <!-- Synced Sources List -->
+      <div id="nlmSourcesList" class="flex-1 overflow-y-auto p-2.5 space-y-1.5 text-xs"></div>
+    </aside>
+
+    <!-- COLUMN 2: CHAT (Google NotebookLM Center Grounded Chat Canvas) -->
+    <section class="flex-1 min-w-0 bg-[#1c1d22] border border-zinc-800/80 rounded-2xl flex flex-col overflow-hidden">
+      <header class="px-5 py-3 border-b border-zinc-800/80 flex items-center justify-between gap-3">
+        <div class="flex items-center gap-2.5 min-w-0">
+          <span class="text-base">📓</span>
+          <span class="text-sm font-semibold text-zinc-100">Chat</span>
+          <span id="nlmCenterTitle" class="text-xs text-zinc-400 truncate">Bind a NotebookLM notebook to start grounded research</span>
+        </div>
+        <button type="button" onclick="loadNotebookLMStatus()" class="px-2.5 py-1 rounded-full bg-[#24262d] hover:bg-[#2d3038] border border-zinc-700/80 text-[11px] text-zinc-300 transition">↻ Sync UI</button>
+      </header>
+
+      <!-- Scrollable NotebookLM Conversation Area -->
+      <div id="nlmChatScroll" class="flex-1 overflow-y-auto px-6 py-5 space-y-5">
+        <!-- NotebookLM Overview Hero + Suggested Question Chips -->
+        <div class="max-w-3xl mx-auto p-5 rounded-2xl bg-[#16171b] border border-zinc-800/90 space-y-3">
+          <div class="flex items-center gap-3">
+            <div class="w-10 h-10 rounded-2xl bg-gradient-to-br from-sky-500/20 to-indigo-500/20 border border-sky-500/30 flex items-center justify-center text-lg">📚</div>
+            <div class="min-w-0">
+              <h2 id="nlmHeroTitle" class="text-base font-semibold text-zinc-100 truncate">Paper Grounded Research Notebook</h2>
+              <p id="nlmHeroSubtitle" class="text-xs text-zinc-400">0 sources synced · 0 cached Q&amp;A · Saves 80–95% tokens for Claude / Agy / Codex</p>
+            </div>
+          </div>
+          <div class="flex flex-wrap gap-2 pt-1">
+            <button type="button" onclick="askNotebookLMPreset('Compare all baseline methods, datasets, and quantitative metrics across the reference papers.')" class="px-3 py-1.5 rounded-full bg-[#22242c] hover:bg-[#2b2e38] border border-zinc-700/70 text-[11px] text-zinc-200 transition">Compare baselines &amp; metrics</button>
+            <button type="button" onclick="askNotebookLMPreset('Identify the main limitations and open research gaps in the cited literature for our Introduction.')" class="px-3 py-1.5 rounded-full bg-[#22242c] hover:bg-[#2b2e38] border border-zinc-700/70 text-[11px] text-zinc-200 transition">Identify research gaps</button>
+            <button type="button" onclick="askNotebookLMPreset('Extract exact equations, notation conventions, and assumptions from the core related papers.')" class="px-3 py-1.5 rounded-full bg-[#22242c] hover:bg-[#2b2e38] border border-zinc-700/70 text-[11px] text-zinc-200 transition">Extract equations &amp; notation</button>
+          </div>
+        </div>
+
+        <!-- Grounded Q&A Stream -->
+        <div id="nlmQaHistory" class="max-w-3xl mx-auto space-y-4 text-sm"></div>
+      </div>
+
+      <!-- Google NotebookLM Floating Pill Chat Composer -->
+      <div class="p-4 border-t border-zinc-800/70 bg-[#1a1b20]">
+        <div class="max-w-3xl mx-auto flex items-center gap-2 bg-[#121317] border border-zinc-700/80 focus-within:border-sky-500/80 rounded-full px-4 py-2 shadow-lg">
+          <input id="nlmQueryInput" type="text" onkeydown="if(event.key==='Enter')askNotebookLM()" placeholder="Start typing a grounded question across your paper's sources..." class="flex-1 bg-transparent text-sm text-zinc-100 placeholder-zinc-500 focus:outline-none" />
+          <span id="nlmComposerSourceCount" class="text-[11px] text-zinc-500 shrink-0 hidden sm:inline">0 sources</span>
+          <button id="btnNlmAsk" type="button" onclick="askNotebookLM()" class="w-8 h-8 rounded-full bg-sky-600 hover:bg-sky-500 text-white font-bold text-sm flex items-center justify-center transition shrink-0" title="Ask NotebookLM">↑</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- COLUMN 3: STUDIO (Google NotebookLM Right Panel: Action Tiles + Saved Notes) -->
+    <aside class="w-80 shrink-0 bg-[#1c1d22] border border-zinc-800/80 rounded-2xl flex flex-col overflow-hidden">
+      <div class="px-4 py-3 border-b border-zinc-800/80 flex items-center justify-between">
+        <span class="text-sm font-semibold text-zinc-100">Studio</span>
+        <span class="text-[10px] text-zinc-500">Grounded Synthesis</span>
+      </div>
+
+      <!-- 2x2 Google NotebookLM Studio Action Tiles -->
+      <div class="p-3 grid grid-cols-2 gap-2 border-b border-zinc-800/70">
+        <button type="button" onclick="runStudioPreset('briefing', 'Briefing Doc', 'Generate a structured Related Work briefing document summarizing all sources with citations.')" class="p-2.5 rounded-xl bg-[#24262e] hover:bg-[#2c2f3a] border border-zinc-700/70 text-left space-y-1 transition">
+          <div class="text-base">📑</div>
+          <div class="text-xs font-semibold text-zinc-100">Briefing Doc</div>
+          <div class="text-[10px] text-zinc-400">Related Work synthesis</div>
+        </button>
+        <button type="button" onclick="runStudioPreset('table', 'Baseline Matrix', 'Produce a Markdown comparison table of baselines, datasets, and SOTA metrics from all sources.')" class="p-2.5 rounded-xl bg-[#24262e] hover:bg-[#2c2f3a] border border-zinc-700/70 text-left space-y-1 transition">
+          <div class="text-base">📊</div>
+          <div class="text-xs font-semibold text-zinc-100">Baseline Matrix</div>
+          <div class="text-[10px] text-zinc-400">Extract metrics table</div>
+        </button>
+        <button type="button" onclick="runStudioPreset('faq', 'Reviewer FAQ', 'List likely peer-reviewer questions and grounded counter-arguments backed by our sources.')" class="p-2.5 rounded-xl bg-[#24262e] hover:bg-[#2c2f3a] border border-zinc-700/70 text-left space-y-1 transition">
+          <div class="text-base">❓</div>
+          <div class="text-xs font-semibold text-zinc-100">Reviewer FAQ</div>
+          <div class="text-[10px] text-zinc-400">Rebuttal prep Q&amp;A</div>
+        </button>
+        <button type="button" onclick="runStudioPreset('outline', 'Study Outline', 'Create a hierarchical section-by-section literature outline mapping citations to themes.')" class="p-2.5 rounded-xl bg-[#24262e] hover:bg-[#2c2f3a] border border-zinc-700/70 text-left space-y-1 transition">
+          <div class="text-base">🗓️</div>
+          <div class="text-xs font-semibold text-zinc-100">Study Outline</div>
+          <div class="text-[10px] text-zinc-400">Theme &amp; citation map</div>
+        </button>
+      </div>
+
+      <!-- Studio Notes Header + Quick Add Note -->
+      <div class="px-3.5 pt-3 pb-2 flex items-center justify-between">
+        <span class="text-xs font-semibold text-zinc-300">Notes</span>
+        <button id="btnNlmToggleAddNote" type="button" onclick="document.getElementById('nlmNewNoteBox').classList.toggle('hidden')" class="px-2.5 py-1 rounded-full bg-[#24262e] hover:bg-[#2d3038] border border-zinc-700/70 text-[11px] font-medium text-zinc-200 transition">+ Add note</button>
+      </div>
+      <div id="nlmNewNoteBox" class="hidden px-3 pb-2 space-y-1.5">
+        <input id="nlmNoteTitleInput" type="text" placeholder="Note title..." class="w-full bg-[#121317] border border-zinc-700 rounded-lg px-2.5 py-1 text-xs text-zinc-100 focus:outline-none focus:border-sky-500" />
+        <textarea id="nlmNoteContentInput" rows="3" placeholder="Write or paste grounded research note..." class="w-full bg-[#121317] border border-zinc-700 rounded-lg p-2 text-xs text-zinc-100 focus:outline-none focus:border-sky-500"></textarea>
+        <button id="btnNlmSaveNote" type="button" onclick="addCustomStudioNote()" class="w-full py-1.5 rounded-lg bg-sky-600 hover:bg-sky-500 text-xs font-semibold text-white">Save Note</button>
+      </div>
+
+      <!-- Saved Studio Notes Feed -->
+      <div id="nlmStudioNotesList" class="flex-1 overflow-y-auto px-3 pb-3 space-y-2 text-xs"></div>
+    </aside>
+  </main>
+
   <script>
     let currentFile = null;
     let pdfZoom = 1.0;
@@ -1118,6 +1230,7 @@
         bib: 'tabBib',
         agents: 'tabAgents',
         orchestra: 'tabOrchestra',
+        notebooklm: 'tabNotebookLM',
       };
       const btns = {
         ide: 'tabBtnIde',
@@ -1126,6 +1239,7 @@
         bib: 'tabBtnBib',
         agents: 'tabBtnAgents',
         orchestra: 'tabBtnOrchestra',
+        notebooklm: 'tabBtnNotebookLM',
       };
       for (const key of Object.keys(tabs)) {
         const active = key === tab;
@@ -1142,6 +1256,7 @@
         loadOrchestraAndMaterials();
         loadSkillsAndReviews();
       }
+      if (tab === 'notebooklm') loadNotebookLMStatus();
     }
 
     function toggleThemeMode() {
@@ -2014,23 +2129,39 @@
       const res = await fetch('/api/notebooklm/status').catch(() => null);
       if (!res || !res.ok) return;
       const d = await res.json();
+
       const cliEl = document.getElementById('nlmCliBadge');
       const boundEl = document.getElementById('nlmBoundBadge');
       const linkEl = document.getElementById('nlmOpenLink');
+      const srcListEl = document.getElementById('nlmSourcesList');
+      const srcPill = document.getElementById('nlmSourceCountPill');
+      const compCnt = document.getElementById('nlmComposerSourceCount');
+      const centerTitle = document.getElementById('nlmCenterTitle');
+      const heroTitle = document.getElementById('nlmHeroTitle');
+      const heroSub = document.getElementById('nlmHeroSubtitle');
       const qaEl = document.getElementById('nlmQaHistory');
+      const notesEl = document.getElementById('nlmStudioNotesList');
+
       if (cliEl) {
-        cliEl.textContent = d.cli_installed ? '● notebooklm-py ready' : '○ notebooklm-py not installed';
+        cliEl.textContent = d.cli_installed ? '● notebooklm-py' : '○ install notebooklm-py';
         cliEl.className = d.cli_installed
           ? 'text-[10px] px-2 py-0.5 rounded-full bg-emerald-950/70 border border-emerald-700/60 text-emerald-300 font-mono'
           : 'text-[10px] px-2 py-0.5 rounded-full bg-amber-950/70 border border-amber-700/60 text-amber-300 font-mono';
       }
       if (boundEl) {
-        boundEl.textContent = d.bound
-          ? `${d.notebook_title} (${d.synced_source_count} sources · ${d.cached_qa_count} cached)`
-          : 'Not bound';
-        boundEl.className = d.bound
-          ? 'text-[10px] px-2 py-0.5 rounded-full bg-sky-950/70 border border-sky-700/60 text-sky-300'
-          : 'text-[10px] px-2 py-0.5 rounded-full bg-zinc-800 text-zinc-400';
+        boundEl.textContent = d.bound ? `📓 ${d.notebook_title}` : 'Not bound yet';
+      }
+      if (srcPill) srcPill.textContent = String(d.synced_source_count || 0);
+      if (compCnt) compCnt.textContent = `${d.synced_source_count || 0} source${d.synced_source_count === 1 ? '' : 's'}`;
+      if (centerTitle) {
+        centerTitle.textContent = d.bound
+          ? `${d.notebook_title} (${d.notebook_id})`
+          : 'Bind a NotebookLM notebook in the Sources panel';
+      }
+      if (heroTitle) heroTitle.textContent = d.bound ? d.notebook_title : 'Paper Grounded Research Notebook';
+      if (heroSub) {
+        heroSub.textContent =
+          `${d.synced_source_count || 0} sources synced · ${d.cached_qa_count || 0} cached Q&A · Saves 80–95% tokens for Claude / Agy / Codex`;
       }
       if (d.bound) {
         const idInp = document.getElementById('nlmNotebookIdInput');
@@ -2042,19 +2173,70 @@
           linkEl.classList.remove('hidden');
         }
       }
+
+      // Column 1: Render Sources List
+      if (srcListEl) {
+        const sources = d.synced_sources || [];
+        srcListEl.innerHTML = sources.length
+          ? sources.map(s => {
+              const raw = s.source || '';
+              const isUrl = raw.startsWith('http');
+              const icon = raw.endsWith('.pdf') ? '📄' : (isUrl ? '🔗' : '📝');
+              const label = raw.split('/').pop() || raw;
+              return `
+                <label class="flex items-center gap-2 px-2.5 py-2 rounded-xl bg-[#15161b] hover:bg-[#22242c] border border-zinc-800/80 cursor-pointer transition">
+                  <input type="checkbox" checked class="accent-sky-500 shrink-0" />
+                  <span class="shrink-0">${icon}</span>
+                  <span class="truncate text-zinc-200" title="${escHtml(raw)}">${escHtml(label)}</span>
+                </label>`;
+            }).join('')
+          : '<div class="text-zinc-500 px-2 py-4 text-center text-[11px]">No sources synced yet.<br/>Click <strong>↻ Sync refs.bib</strong> or <strong>+ Add source</strong>.</div>';
+      }
+
+      // Column 2: Render Grounded Chat Stream (NotebookLM Web style)
       if (qaEl) {
-        const recent = d.recent_qa || [];
+        const recent = [...(d.recent_qa || [])].reverse();
         qaEl.innerHTML = recent.length
-          ? recent.map(q => `
-              <div class="p-2.5 rounded-lg bg-slate-950 border border-slate-800 space-y-1">
+          ? recent.map((q, idx) => {
+              const citeBadges = (q.citations || []).map(c =>
+                `<span class="inline-flex items-center px-1.5 py-0.5 rounded-md bg-sky-950/70 border border-sky-700/50 text-[10px] font-mono text-sky-300">${escHtml(c)}</span>`
+              ).join('');
+              return `
+                <div class="space-y-2.5">
+                  <div class="flex justify-end">
+                    <div class="max-w-[82%] px-4 py-2.5 rounded-2xl rounded-tr-sm bg-[#272a34] text-zinc-100 text-sm">${escHtml(q.question)}</div>
+                  </div>
+                  <div class="p-4 rounded-2xl bg-[#16171b] border border-zinc-800/90 space-y-2.5">
+                    <div class="flex items-center justify-between gap-2 text-[11px]">
+                      <span class="font-semibold text-sky-300">📓 NotebookLM Grounded Answer</span>
+                      <span class="font-mono text-[10px] ${q.cached ? 'text-sky-400' : 'text-emerald-400'}">${q.cached ? '⚡ cached (0 tokens)' : '● live notebooklm-py'}</span>
+                    </div>
+                    <div class="text-sm text-zinc-200 leading-relaxed">${renderChatMarkdown(q.answer)}</div>
+                    ${citeBadges ? `<div class="flex flex-wrap gap-1.5 pt-1">${citeBadges}</div>` : ''}
+                    <div class="flex items-center gap-2 pt-1 text-[11px]">
+                      <button type="button" onclick="saveAnswerToStudioNote(${idx})" class="px-2.5 py-1 rounded-full bg-[#24262e] hover:bg-[#2e313c] text-zinc-300 transition">📌 Save to Studio Note</button>
+                      <button type="button" onclick="navigator.clipboard?.writeText(window._nlmRecentQa[${idx}]?.answer || ''); showToast('Copied grounded answer')" class="px-2.5 py-1 rounded-full bg-[#24262e] hover:bg-[#2e313c] text-zinc-300 transition">📋 Copy</button>
+                    </div>
+                  </div>
+                </div>`;
+            }).join('')
+          : '<div class="text-center text-xs text-zinc-500 py-4">Ask any question below or click a suggested prompt above to query your bound NotebookLM via <code class="font-mono text-zinc-400">notebooklm-py</code>.</div>';
+        window._nlmRecentQa = recent;
+      }
+
+      // Column 3: Render Studio Notes
+      if (notesEl) {
+        const notes = d.studio_notes || [];
+        notesEl.innerHTML = notes.length
+          ? notes.map(n => `
+              <div class="p-3 rounded-xl bg-[#15161b] border border-zinc-800/90 space-y-1.5">
                 <div class="flex items-center justify-between gap-2">
-                  <span class="font-semibold text-amber-200">Q: ${escHtml(q.question)}</span>
-                  <span class="text-[10px] font-mono ${q.cached ? 'text-sky-400' : 'text-emerald-400'}">${q.cached ? 'cached' : 'live'}</span>
+                  <span class="font-semibold text-zinc-100 truncate">${escHtml(n.title)}</span>
+                  <button type="button" onclick="deleteStudioNote('${escHtml(n.id)}')" class="text-zinc-500 hover:text-rose-400 text-[11px]" title="Delete note">✕</button>
                 </div>
-                <div class="text-slate-200 whitespace-pre-wrap">${escHtml(q.answer)}</div>
-                ${(q.citations && q.citations.length) ? `<div class="text-[10px] text-zinc-400 font-mono">Sources: ${escHtml(q.citations.join(', '))}</div>` : ''}
+                <div class="text-[11px] text-zinc-400 whitespace-pre-wrap line-clamp-4">${escHtml(n.content)}</div>
               </div>`).join('')
-          : '<div class="text-slate-500">Bind your paper\'s NotebookLM ID and ask grounded questions via notebooklm-py (cached locally for Claude/Agy/Codex).</div>';
+          : '<div class="text-zinc-500 text-center py-6 text-[11px]">Saved Studio outputs &amp; grounded notes appear here.</div>';
       }
     }
 
@@ -2072,16 +2254,29 @@
       await loadNotebookLMStatus();
     }
 
-    async function syncNotebookLMSources() {
+    async function syncNotebookLMSources(includeManual = false) {
+      const manual = includeManual ? (document.getElementById('nlmManualSourceInput')?.value || '').trim() : '';
+      const syncMat = Boolean(document.getElementById('nlmSyncMaterialsCheck')?.checked);
       const res = await fetch('/api/notebooklm/sync-sources', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ sync_bib_urls: true, sync_materials: false }),
+        body: JSON.stringify({
+          sources: manual ? [manual] : null,
+          sync_bib_urls: !includeManual,
+          sync_materials: includeManual && syncMat,
+        }),
       });
       const d = await res.json().catch(() => ({}));
       if (!res.ok) return showToast(d.detail || 'NotebookLM sync failed', true);
+      if (manual) document.getElementById('nlmManualSourceInput').value = '';
       showToast(`NotebookLM synced: ${d.added?.length || 0} added, ${d.skipped?.length || 0} skipped`);
       await loadNotebookLMStatus();
+    }
+
+    function askNotebookLMPreset(q) {
+      const inp = document.getElementById('nlmQueryInput');
+      if (inp) inp.value = q;
+      askNotebookLM();
     }
 
     async function askNotebookLM() {
@@ -2099,13 +2294,66 @@
       if (inp) inp.value = '';
       showToast(d.cached ? 'Served from local NotebookLM Q&A cache!' : 'Grounded answer received from NotebookLM!');
       await loadNotebookLMStatus();
+      return d;
+    }
+
+    async function runStudioPreset(kind, title, prompt) {
+      const inp = document.getElementById('nlmQueryInput');
+      if (inp) inp.value = prompt;
+      const d = await askNotebookLM();
+      if (d && d.answer) {
+        await fetch('/api/notebooklm/notes', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ title, content: d.answer, kind }),
+        });
+        await loadNotebookLMStatus();
+      }
+    }
+
+    async function saveAnswerToStudioNote(idx) {
+      const item = (window._nlmRecentQa || [])[idx];
+      if (!item) return;
+      const res = await fetch('/api/notebooklm/notes', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ title: item.question.slice(0, 60), content: item.answer, kind: 'qa' }),
+      });
+      if (res.ok) {
+        showToast('Saved to Studio Notes');
+        await loadNotebookLMStatus();
+      }
+    }
+
+    async function addCustomStudioNote() {
+      const title = (document.getElementById('nlmNoteTitleInput')?.value || '').trim();
+      const content = (document.getElementById('nlmNoteContentInput')?.value || '').trim();
+      if (!content) return showToast('Enter note content first', true);
+      const res = await fetch('/api/notebooklm/notes', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ title: title || 'Research Note', content, kind: 'note' }),
+      });
+      if (!res.ok) return showToast('Could not save Studio Note', true);
+      document.getElementById('nlmNoteTitleInput').value = '';
+      document.getElementById('nlmNoteContentInput').value = '';
+      document.getElementById('nlmNewNoteBox').classList.add('hidden');
+      showToast('Studio Note saved!');
+      await loadNotebookLMStatus();
+    }
+
+    async function deleteStudioNote(noteId) {
+      const res = await fetch(`/api/notebooklm/notes/${encodeURIComponent(noteId)}`, { method: 'DELETE' });
+      if (res.ok) {
+        showToast('Deleted Studio Note');
+        await loadNotebookLMStatus();
+      }
     }
 
     let bibEntriesCache = [];
     let selectedBibEntry = null;
 
     async function loadBibEntries() {
-      loadNotebookLMStatus();
       const sel = document.getElementById('bibFileSelect');
       const bibFile = sel.value || 'refs.bib';
       const res = await fetch(`/api/bib?bib_file=${encodeURIComponent(bibFile)}`);
@@ -3844,6 +4092,12 @@
           if (targetId && (selectedAgentSessionId === targetId || !selectedAgentSessionId)) {
             selectAgentSession(targetId);
           }
+        } else if (
+          ev.event_type === 'notebooklm_queried' ||
+          ev.event_type === 'notebooklm_synced'
+        ) {
+          loadNotebookLMStatus();
+          loadAgentProcesses();
         } else {
           loadAgentProcesses();
         }

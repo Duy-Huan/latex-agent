@@ -84,6 +84,48 @@ class NotebookLMBridge:
         self.materials_dir = self.repo_path / MATERIALS_DIR_NAME
         self.config_path = self.materials_dir / "notebooklm_config.json"
         self.cache_path = self.materials_dir / "notebooklm_cache.json"
+        self.notes_path = self.materials_dir / "notebooklm_studio_notes.json"
+
+    def _load_notes(self) -> list[dict[str, str]]:
+        if not self.notes_path.is_file():
+            return []
+        try:
+            raw = json.loads(self.notes_path.read_text(encoding="utf-8"))
+            return [item for item in raw if isinstance(item, dict)]
+        except (json.JSONDecodeError, ValueError):
+            return []
+
+    def _save_notes(self, notes: list[dict[str, str]]) -> None:
+        self.materials_dir.mkdir(parents=True, exist_ok=True)
+        self.notes_path.write_text(json.dumps(notes[-50:], indent=2) + "\n", encoding="utf-8")
+
+    def save_note(self, title: str, content: str, kind: str = "note") -> dict[str, str]:
+        """Save a grounded Studio Note in .paper_materials/notebooklm_studio_notes.json."""
+        import uuid
+
+        clean_content = content.strip()
+        if not clean_content:
+            raise ValueError("Note content cannot be empty.")
+        note = {
+            "id": f"note_{uuid.uuid4().hex[:8]}",
+            "title": title.strip() or "Studio Note",
+            "content": clean_content,
+            "kind": kind.strip() or "note",
+            "created_at": datetime.now(UTC).isoformat(),
+        }
+        notes = self._load_notes()
+        notes.append(note)
+        self._save_notes(notes)
+        return note
+
+    def delete_note(self, note_id: str) -> bool:
+        """Delete a Studio Note by ID."""
+        notes = self._load_notes()
+        kept = [n for n in notes if n.get("id") != note_id]
+        if len(kept) == len(notes):
+            return False
+        self._save_notes(kept)
+        return True
 
     def _load_config(self) -> NotebookLMConfig:
         if not self.config_path.is_file():
@@ -139,9 +181,10 @@ class NotebookLMBridge:
         return proc.stdout.strip()
 
     def status(self) -> dict[str, Any]:
-        """Return NotebookLM binding status, CLI availability, synced sources, and cache count."""
+        """Return NotebookLM binding status, CLI availability, synced sources, cache & notes."""
         cfg = self._load_config()
         cache = self._load_cache()
+        notes = self._load_notes()
         cli_path = self._cli_path()
         return {
             "bound": bool(cfg.notebook_id),
@@ -154,7 +197,8 @@ class NotebookLMBridge:
             "synced_source_count": len(cfg.synced_sources),
             "synced_sources": cfg.synced_sources,
             "cached_qa_count": len(cache),
-            "recent_qa": [c.model_dump() for c in reversed(cache[-10:])],
+            "recent_qa": [c.model_dump() for c in reversed(cache[-15:])],
+            "studio_notes": list(reversed(notes)),
         }
 
     def bind_notebook(
