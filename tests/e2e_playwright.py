@@ -362,6 +362,24 @@ def run_e2e(screenshots_dir: Path) -> None:
                 )
                 print(f"[PASS] Model Pool (Claude/Agy/Codex) verified -> {shot_pool}")
 
+                # 9c. Test Claude-style Context Summary Inspector, Pinned Files & /compact Divider
+                page.click("#btnInspectorContext")
+                page.fill("#ctxPinInput", "main.tex")
+                page.click("#btnAddPin")
+                page.wait_for_function(
+                    "document.getElementById('ctxPinnedList').textContent.includes('@main.tex')",
+                    timeout=10000,
+                )
+                page.click("#btnCompactSession")
+                page.wait_for_function(
+                    "document.getElementById('agentChatTimeline')"
+                    ".textContent.includes('Context Compacted')",
+                    timeout=10000,
+                )
+                shot_ctx = screenshots_dir / "leafgit_claude_session_context.png"
+                page.screenshot(path=str(shot_ctx), full_page=False)
+                print(f"[PASS] Claude Context Summary & Compaction verified -> {shot_ctx}")
+
                 # 10. Switch to Tab 6 (PaperOrchestra & .paper_materials/)
                 page.click("#tabBtnOrchestra")
                 page.wait_for_function(

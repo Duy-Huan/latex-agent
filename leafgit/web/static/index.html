@@ -3,79 +3,154 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>LeafGit — Local-First LaTeX IDE &amp; Sync Dashboard</title>
+  <title>LeafGit — Local-First LaTeX IDE &amp; AI Paper Studio</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
   <script src="https://cdn.tailwindcss.com"></script>
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@xterm/xterm@5.5.0/css/xterm.css" />
   <style>
-    html, body { height: 100%; margin: 0; overflow: hidden; }
-    .split-resizer { width: 6px; cursor: col-resize; background: #1e293b; transition: background 0.15s; }
-    .split-resizer:hover { background: #22c55e; }
-    .cm-editor { height: 100%; font-size: 14px; }
-    .cm-scroller { overflow: auto; font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; }
+    :root {
+      --bg-app: #0e0e11;
+      --bg-surface: #151519;
+      --bg-elevated: #1c1c22;
+      --border-subtle: #26262f;
+      --text-primary: #f4f4f5;
+      --text-muted: #a1a1aa;
+    }
+    html.light {
+      --bg-app: #fafaf9;
+      --bg-surface: #ffffff;
+      --bg-elevated: #f4f4f5;
+      --border-subtle: #e4e4e7;
+      --text-primary: #18181b;
+      --text-muted: #52525b;
+    }
+    html, body {
+      height: 100%;
+      margin: 0;
+      overflow: hidden;
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+      background-color: var(--bg-app);
+      color: var(--text-primary);
+      -webkit-font-smoothing: antialiased;
+    }
+    code, pre, .font-mono, .cm-scroller {
+      font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    }
+    /* Harmonize calm Obsidian surfaces across all 6 tabs */
+    .bg-slate-950 { background-color: var(--bg-app) !important; }
+    .bg-slate-900 { background-color: var(--bg-surface) !important; }
+    .bg-slate-800 { background-color: var(--bg-elevated) !important; }
+    .border-slate-800, .border-slate-700 { border-color: var(--border-subtle) !important; }
+    html.light .text-slate-100, html.light .text-slate-200, html.light .text-zinc-100, html.light .text-zinc-200 { color: #18181b !important; }
+    html.light .text-slate-300, html.light .text-slate-400, html.light .text-zinc-300, html.light .text-zinc-400 { color: #52525b !important; }
+    html.light .bg-\[\#111113\], html.light .bg-\[\#141417\], html.light .bg-\[\#17171a\], html.light .bg-\[\#18181b\], html.light .bg-\[\#18181c\], html.light .bg-\[\#1b1b20\], html.light .bg-\[\#1c1c21\] {
+      background-color: #ffffff !important;
+      border-color: #e4e4e7 !important;
+    }
+    html.light .bg-\[\#24242b\] { background-color: #f4f4f5 !important; }
+    .split-resizer { width: 5px; cursor: col-resize; background: var(--border-subtle); transition: background 0.15s; }
+    .split-resizer:hover { background: #10b981; }
+    .cm-editor { height: 100%; font-size: 13.5px; }
+    .cm-scroller { overflow: auto; }
     #pdfCanvasContainer canvas {
       display: block;
-      margin: 0 auto 16px auto;
-      box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45);
-      border-radius: 4px;
+      margin: 0 auto 18px auto;
+      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.38);
+      border-radius: 6px;
       background: #ffffff;
     }
+    /* Custom subtle scrollbars */
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-track { background: transparent; }
+    ::-webkit-scrollbar-thumb { background: rgba(161, 161, 170, 0.25); border-radius: 999px; }
+    ::-webkit-scrollbar-thumb:hover { background: rgba(161, 161, 170, 0.45); }
   </style>
 </head>
-<body class="bg-slate-950 text-slate-100 flex flex-col h-screen">
-  <!-- Top Navigation Bar -->
-  <header class="h-14 bg-slate-900 border-b border-slate-800 px-3 flex items-center justify-between gap-2 shrink-0">
-    <div class="flex items-center gap-2">
-      <div class="flex items-center gap-1.5 font-bold text-emerald-400 tracking-tight text-base">
-        <span>🍃</span><span>LeafGit</span>
+<body class="flex flex-col h-screen">
+  <!-- Minimalist Calm Top Navigation Bar (52px) -->
+  <header class="h-[52px] bg-[#141418] border-b border-zinc-800/80 px-4 flex items-center justify-between gap-3 shrink-0 relative z-30">
+    <!-- Left: Brand + Project Switcher + Live Status -->
+    <div class="flex items-center gap-2.5 min-w-0">
+      <div class="flex items-center gap-1.5 font-semibold text-zinc-100 tracking-tight text-sm shrink-0">
+        <span class="text-emerald-400">🍃</span><span>LeafGit</span>
       </div>
-      <select id="projectSelect" class="bg-slate-800 border border-slate-700 rounded px-2 py-1 text-xs text-slate-100 focus:outline-none focus:border-emerald-500">
+      <span class="text-zinc-700">/</span>
+      <select id="projectSelect" class="bg-[#1b1b21] hover:bg-[#22222a] border border-zinc-800 rounded-lg px-2.5 py-1 text-xs font-medium text-zinc-100 focus:outline-none focus:border-zinc-600 transition">
         <option value="">No project</option>
       </select>
-      <span id="branchBadge" class="text-[11px] px-1.5 py-0.5 rounded bg-slate-800 border border-slate-700 text-slate-300">branch: -</span>
-      <span id="wsBadge" class="text-[11px] px-1.5 py-0.5 rounded bg-amber-900/50 text-amber-300 border border-amber-700/50">WS: connecting</span>
+      <span id="branchBadge" class="hidden md:inline text-[11px] font-mono px-2 py-0.5 rounded-md bg-zinc-900 border border-zinc-800 text-zinc-400">branch: -</span>
+      <span id="wsBadge" class="text-[10px] px-2 py-0.5 rounded-full bg-amber-950/70 text-amber-300 border border-amber-800/60">WS: connecting</span>
     </div>
 
-    <!-- Tab Switcher -->
-    <nav class="flex bg-slate-800 rounded-lg p-0.5 border border-slate-700">
-      <button id="tabBtnIde" onclick="switchTab('ide')" class="px-2.5 py-1 text-[11px] font-medium rounded-md bg-emerald-600 text-white">
-        1. LaTeX IDE
+    <!-- Center: Clean Minimalist Segmented Navigation -->
+    <nav class="flex items-center gap-0.5 bg-[#0e0e11] rounded-xl p-1 border border-zinc-800/80">
+      <button id="tabBtnIde" onclick="switchTab('ide')" class="px-3 py-1 text-xs font-medium rounded-lg bg-zinc-100 text-zinc-950 transition">
+        IDE
       </button>
-      <button id="tabBtnSync" onclick="switchTab('sync')" class="px-2.5 py-1 text-[11px] font-medium rounded-md text-slate-300 hover:text-white">
-        2. Git &amp; Sync
+      <button id="tabBtnSync" onclick="switchTab('sync')" class="px-3 py-1 text-xs font-medium rounded-lg text-zinc-400 hover:text-zinc-100 transition">
+        Git &amp; Sync
       </button>
-      <button id="tabBtnMcp" onclick="switchTab('mcp')" class="px-2.5 py-1 text-[11px] font-medium rounded-md text-slate-300 hover:text-white">
-        3. MCP
+      <button id="tabBtnMcp" onclick="switchTab('mcp')" class="px-3 py-1 text-xs font-medium rounded-lg text-zinc-400 hover:text-zinc-100 transition">
+        MCP
       </button>
-      <button id="tabBtnBib" onclick="switchTab('bib')" class="px-2.5 py-1 text-[11px] font-medium rounded-md text-slate-300 hover:text-white">
-        4. Refs
+      <button id="tabBtnBib" onclick="switchTab('bib')" class="px-3 py-1 text-xs font-medium rounded-lg text-zinc-400 hover:text-zinc-100 transition">
+        References
       </button>
-      <button id="tabBtnAgents" onclick="switchTab('agents')" class="px-2.5 py-1 text-[11px] font-medium rounded-md text-slate-300 hover:text-white">
-        5. AI Sessions
+      <button id="tabBtnAgents" onclick="switchTab('agents')" class="px-3 py-1 text-xs font-medium rounded-lg text-zinc-400 hover:text-zinc-100 transition">
+        Sessions
       </button>
-      <button id="tabBtnOrchestra" onclick="switchTab('orchestra')" class="px-2.5 py-1 text-[11px] font-medium rounded-md text-slate-300 hover:text-white">
-        6. Orchestra
+      <button id="tabBtnOrchestra" onclick="switchTab('orchestra')" class="px-3 py-1 text-xs font-medium rounded-lg text-zinc-400 hover:text-zinc-100 transition">
+        Orchestra
       </button>
     </nav>
 
-    <!-- Action Buttons -->
-    <div class="flex items-center gap-2">
-      <button id="btnCompile" onclick="saveAndCompile()" class="px-3 py-1.5 rounded bg-emerald-600 hover:bg-emerald-500 text-xs font-semibold text-white">
-        ▶ Compile (Ctrl+S)
+    <!-- Right: Single Primary Action + Sync Menu + Cmd+K + Theme -->
+    <div class="flex items-center gap-2 shrink-0 relative">
+      <button id="btnCompile" onclick="saveAndCompile()" class="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-xs font-semibold text-white transition shadow-sm">
+        ▶ Compile
       </button>
-      <button id="btnSync3Way" onclick="run3WaySync(false)" class="px-3 py-1.5 rounded bg-teal-700 hover:bg-teal-600 text-xs font-semibold text-white">
-        ⇄ 3-Way Sync
+      <!-- Decluttered Overleaf / 3-Way Sync Dropdown -->
+      <div class="relative">
+        <button id="btnSyncMenu" type="button" onclick="document.getElementById('syncDropdownMenu').classList.toggle('hidden')" class="px-2.5 py-1.5 rounded-lg bg-[#1b1b21] hover:bg-[#24242c] border border-zinc-800 text-xs font-medium text-zinc-200 transition">
+          ⇄ Sync ▾
+        </button>
+        <div id="syncDropdownMenu" class="hidden absolute right-0 top-10 w-44 bg-[#18181c] border border-zinc-700/90 rounded-xl shadow-2xl p-1.5 space-y-1 z-50">
+          <button id="btnSync3Way" onclick="document.getElementById('syncDropdownMenu').classList.add('hidden'); run3WaySync(false)" class="w-full text-left px-2.5 py-1.5 rounded-lg hover:bg-zinc-800 text-xs text-zinc-100 flex items-center gap-2">
+            <span class="text-emerald-400">⇄</span><span>3-Way Sync</span>
+          </button>
+          <button id="btnPullOverleaf" onclick="document.getElementById('syncDropdownMenu').classList.add('hidden'); overleafPull()" class="w-full text-left px-2.5 py-1.5 rounded-lg hover:bg-zinc-800 text-xs text-zinc-200 flex items-center gap-2">
+            <span class="text-sky-400">⬇</span><span>Pull Overleaf</span>
+          </button>
+          <button id="btnPushOverleaf" onclick="document.getElementById('syncDropdownMenu').classList.add('hidden'); overleafPush()" class="w-full text-left px-2.5 py-1.5 rounded-lg hover:bg-zinc-800 text-xs text-zinc-200 flex items-center gap-2">
+            <span class="text-amber-400">⬆</span><span>Push Overleaf</span>
+          </button>
+        </div>
+      </div>
+      <button id="btnCommandPalette" type="button" onclick="openCommandPalette()" class="hidden sm:flex items-center gap-1 px-2 py-1.5 rounded-lg bg-[#1b1b21] hover:bg-[#24242c] border border-zinc-800 text-[11px] font-mono text-zinc-400 hover:text-zinc-100 transition" title="Command Palette (Ctrl+K)">
+        <span>⌘K</span>
       </button>
-      <button id="btnPullOverleaf" onclick="overleafPull()" class="px-3 py-1.5 rounded bg-sky-700 hover:bg-sky-600 text-xs font-semibold text-white">
-        ⬇ Pull Overleaf
-      </button>
-      <button id="btnPushOverleaf" onclick="overleafPush()" class="px-3 py-1.5 rounded bg-indigo-700 hover:bg-indigo-600 text-xs font-semibold text-white">
-        ⬆ Push Overleaf
+      <button id="btnThemeToggle" type="button" onclick="toggleThemeMode()" class="px-2 py-1.5 rounded-lg bg-[#1b1b21] hover:bg-[#24242c] border border-zinc-800 text-xs text-zinc-300 transition" title="Switch Dark / Light mode">
+        ☀
       </button>
     </div>
   </header>
 
+  <!-- Global Command Palette (Ctrl+K / Cmd+K) -->
+  <div id="commandPaletteModal" onclick="if(event.target===this) closeCommandPalette()" class="hidden fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-start justify-center pt-20 p-4">
+    <div class="w-full max-w-lg bg-[#18181c] border border-zinc-700/90 rounded-2xl shadow-2xl overflow-hidden">
+      <div class="px-4 py-3 border-b border-zinc-800 flex items-center gap-2">
+        <span class="text-zinc-400 text-xs">⌘</span>
+        <input id="cmdPaletteInput" type="text" placeholder="Type a command (Compile, Compact Session, Model Pool, Switch Tab...)" oninput="renderCommandPalette()" class="flex-1 bg-transparent text-sm text-zinc-100 placeholder-zinc-500 focus:outline-none" />
+        <kbd class="text-[10px] px-1.5 py-0.5 rounded bg-zinc-800 text-zinc-400 font-mono">ESC</kbd>
+      </div>
+      <div id="cmdPaletteList" class="max-h-72 overflow-y-auto p-2 space-y-0.5 text-xs"></div>
+    </div>
+  </div>
+
   <!-- Toast Status Bar -->
-  <div id="toast" class="hidden fixed bottom-4 right-4 z-50 px-4 py-2 rounded-lg shadow-lg text-sm font-medium bg-slate-800 border border-slate-700 text-slate-100"></div>
+  <div id="toast" class="hidden fixed bottom-4 right-4 z-50 px-4 py-2 rounded-xl shadow-xl text-xs font-medium bg-[#1c1c22] border border-zinc-700 text-zinc-100"></div>
 
   <!-- TAB 1: Overleaf-like Split-Pane LaTeX IDE -->
   <main id="tabIde" class="flex-1 flex min-h-0">
@@ -601,28 +676,84 @@
       </div>
     </section>
 
-    <!-- Right Dockable PTY Terminal Drawer (xterm.js + /remote-control) -->
-    <aside id="ptyDrawerPanel" class="w-[370px] shrink-0 bg-[#141417] border-l border-zinc-800/80 flex flex-col p-3 space-y-2.5">
-      <div class="flex items-center justify-between gap-1.5">
-        <div class="flex items-center gap-2">
-          <h3 class="text-xs font-semibold text-zinc-200">CLI Terminal (PTY)</h3>
-          <span id="ptyStatusBadge" class="text-[10px] px-2 py-0.5 rounded-full bg-zinc-800 text-zinc-400">disconnected</span>
+    <!-- Right Dockable 2-Tab Inspector: Claude-Style Context Summary | CLI Terminal (PTY) -->
+    <aside id="ptyDrawerPanel" class="w-[375px] shrink-0 bg-[#141417] border-l border-zinc-800/80 flex flex-col p-3 space-y-2.5">
+      <div class="flex items-center justify-between gap-2">
+        <div class="flex items-center gap-1 bg-[#0e0e11] rounded-lg p-0.5 border border-zinc-800/80">
+          <button id="btnInspectorContext" type="button" onclick="switchInspectorTab('context')" class="px-2.5 py-1 rounded-md text-[11px] font-medium text-zinc-400 hover:text-zinc-100 transition">
+            Context
+          </button>
+          <button id="btnInspectorTerminal" type="button" onclick="switchInspectorTab('terminal')" class="px-2.5 py-1 rounded-md text-[11px] font-medium bg-zinc-800 text-zinc-100 transition">
+            Terminal
+          </button>
         </div>
-        <button onclick="togglePtyDrawer()" class="text-xs text-zinc-500 hover:text-zinc-200 px-1.5" title="Hide terminal drawer">✕</button>
+        <div class="flex items-center gap-1.5">
+          <span id="ptyStatusBadge" class="text-[10px] px-2 py-0.5 rounded-full bg-zinc-800 text-zinc-400">disconnected</span>
+          <button onclick="togglePtyDrawer()" class="text-xs text-zinc-500 hover:text-zinc-200 px-1" title="Hide inspector drawer">✕</button>
+        </div>
       </div>
-      <div class="flex items-center gap-1 flex-wrap">
-        <button id="btnPtyClaude" onclick="connectPty('claude')" class="px-2 py-1 rounded-lg bg-[#2a1f1a] hover:bg-[#382720] border border-[#d97757]/40 text-[11px] font-semibold text-[#f2a68d]">claude</button>
-        <button id="btnPtyAgy" onclick="connectPty('agy')" class="px-2 py-1 rounded-lg bg-[#132430] hover:bg-[#193040] border border-sky-500/40 text-[11px] font-semibold text-sky-300">agy</button>
-        <button id="btnPtyCodex" onclick="connectPty('codex')" class="px-2 py-1 rounded-lg bg-[#122620] hover:bg-[#18352c] border border-emerald-500/40 text-[11px] font-semibold text-emerald-300">codex</button>
-        <button id="btnPtyBash" onclick="connectPty('sh')" class="px-2 py-1 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-[11px] font-semibold text-zinc-200">shell</button>
-        <button onclick="sendRemoteControlCommand()" class="px-2 py-1 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-[11px] text-amber-300" title="Send /remote-control to active CLI">/remote</button>
-        <button onclick="detachPty()" class="px-2 py-1 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-[11px] text-zinc-300" title="Detach while keeping /remote-control alive">Detach</button>
-        <button onclick="killPty()" class="px-2 py-1 rounded-lg bg-rose-950 hover:bg-rose-900 border border-rose-800/60 text-[11px] text-rose-200">Kill</button>
+
+      <!-- Inspector Tab A: Claude-Style Living Context Summary, Token Meter & Pinned Files -->
+      <div id="sessionContextPanel" class="hidden flex-1 overflow-y-auto space-y-3.5 pr-0.5 text-xs">
+        <!-- Context Window Token Meter -->
+        <div class="p-3 rounded-xl bg-[#101014] border border-zinc-800/90 space-y-2">
+          <div class="flex items-center justify-between">
+            <span class="text-[10px] font-semibold uppercase tracking-wider text-zinc-400">Context Window</span>
+            <span id="ctxTokenStats" class="text-[11px] font-mono text-zinc-300">0.3k / 200k</span>
+          </div>
+          <div class="w-full h-1.5 rounded-full bg-zinc-800 overflow-hidden">
+            <div id="ctxProgressBar" class="h-full bg-emerald-500 rounded-full transition-all" style="width: 2%"></div>
+          </div>
+          <div class="flex items-center justify-between text-[10px] text-zinc-500">
+            <span id="ctxCompactionCount">0 compactions</span>
+            <button id="btnCompactSession" type="button" onclick="compactCurrentSession()" class="px-2 py-0.5 rounded-md bg-zinc-800 hover:bg-zinc-700 text-amber-300 font-medium transition">
+              ⚡ Compact Context
+            </button>
+          </div>
+        </div>
+
+        <!-- Living Context Summary (Editable) -->
+        <div class="space-y-1.5">
+          <div class="flex items-center justify-between">
+            <span class="text-[10px] font-semibold uppercase tracking-wider text-zinc-400">Living Context Summary</span>
+            <button id="btnSaveCompactSummary" type="button" onclick="compactCurrentSession(true)" class="text-[11px] text-emerald-400 hover:text-emerald-300 font-medium">Save &amp; Compact</button>
+          </div>
+          <textarea id="ctxSummaryInput" rows="6" placeholder="Persistent goal, key decisions, notation & open tasks for this 1-session paper workflow..." class="w-full bg-[#101014] border border-zinc-800 rounded-xl p-2.5 text-xs text-zinc-200 placeholder-zinc-600 focus:outline-none focus:border-zinc-600 leading-relaxed"></textarea>
+        </div>
+
+        <!-- Pinned Files (@file) -->
+        <div class="space-y-1.5">
+          <span class="text-[10px] font-semibold uppercase tracking-wider text-zinc-400">Pinned Context Files</span>
+          <div id="ctxPinnedList" class="flex flex-wrap gap-1.5"></div>
+          <div class="flex gap-1.5">
+            <input id="ctxPinInput" type="text" placeholder="e.g. main.tex, skills/ieee_conference.md" class="flex-1 bg-[#101014] border border-zinc-800 rounded-lg px-2.5 py-1 text-[11px] font-mono text-zinc-200 focus:outline-none focus:border-zinc-600" />
+            <button id="btnAddPin" type="button" onclick="addPinnedFile()" class="px-2.5 py-1 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-[11px] text-zinc-200 font-medium">+ Pin</button>
+          </div>
+        </div>
+
+        <!-- Modified Files (Auto-tracked from MCP actions) -->
+        <div class="space-y-1">
+          <span class="text-[10px] font-semibold uppercase tracking-wider text-zinc-400">Modified Files in Session</span>
+          <div id="ctxModifiedList" class="space-y-1 text-[11px] font-mono text-zinc-400"></div>
+        </div>
       </div>
-      <div id="ptyTerminalHost" class="flex-1 min-h-[380px] bg-[#09090b] rounded-xl border border-zinc-800 overflow-hidden p-1.5"></div>
-      <div id="ptyFallbackControls" class="hidden flex gap-1.5">
-        <input id="ptyFallbackInput" type="text" placeholder="Type command and press Enter..." class="flex-1 bg-[#09090b] border border-zinc-700 rounded-lg px-2.5 py-1 text-xs font-mono" />
-        <button onclick="sendPtyFallback()" class="px-2.5 py-1 rounded-lg bg-zinc-100 text-zinc-950 text-xs font-semibold">Send</button>
+
+      <!-- Inspector Tab B: CLI Terminal (xterm.js PTY) -->
+      <div id="sessionTerminalPanel" class="flex-1 flex flex-col space-y-2 min-h-0">
+        <div class="flex items-center gap-1 flex-wrap">
+          <button id="btnPtyClaude" onclick="connectPty('claude')" class="px-2 py-1 rounded-lg bg-[#2a1f1a] hover:bg-[#382720] border border-[#d97757]/40 text-[11px] font-semibold text-[#f2a68d]">claude</button>
+          <button id="btnPtyAgy" onclick="connectPty('agy')" class="px-2 py-1 rounded-lg bg-[#132430] hover:bg-[#193040] border border-sky-500/40 text-[11px] font-semibold text-sky-300">agy</button>
+          <button id="btnPtyCodex" onclick="connectPty('codex')" class="px-2 py-1 rounded-lg bg-[#122620] hover:bg-[#18352c] border border-emerald-500/40 text-[11px] font-semibold text-emerald-300">codex</button>
+          <button id="btnPtyBash" onclick="connectPty('sh')" class="px-2 py-1 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-[11px] font-semibold text-zinc-200">shell</button>
+          <button onclick="sendRemoteControlCommand()" class="px-2 py-1 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-[11px] text-amber-300" title="Send /remote-control to active CLI">/remote</button>
+          <button onclick="detachPty()" class="px-2 py-1 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-[11px] text-zinc-300" title="Detach while keeping /remote-control alive">Detach</button>
+          <button onclick="killPty()" class="px-2 py-1 rounded-lg bg-rose-950 hover:bg-rose-900 border border-rose-800/60 text-[11px] text-rose-200">Kill</button>
+        </div>
+        <div id="ptyTerminalHost" class="flex-1 min-h-[360px] bg-[#09090b] rounded-xl border border-zinc-800 overflow-hidden p-1.5"></div>
+        <div id="ptyFallbackControls" class="hidden flex gap-1.5">
+          <input id="ptyFallbackInput" type="text" placeholder="Type command and press Enter..." class="flex-1 bg-[#09090b] border border-zinc-700 rounded-lg px-2.5 py-1 text-xs font-mono" />
+          <button onclick="sendPtyFallback()" class="px-2.5 py-1 rounded-lg bg-zinc-100 text-zinc-950 text-xs font-semibold">Send</button>
+        </div>
       </div>
     </aside>
 
@@ -817,8 +948,8 @@
         const active = key === tab;
         document.getElementById(tabs[key]).classList.toggle('hidden', !active);
         document.getElementById(btns[key]).className = active
-          ? 'px-2.5 py-1 text-[11px] font-medium rounded-md bg-emerald-600 text-white'
-          : 'px-2.5 py-1 text-[11px] font-medium rounded-md text-slate-300 hover:text-white';
+          ? 'px-3 py-1 text-xs font-medium rounded-lg bg-zinc-100 text-zinc-950 transition'
+          : 'px-3 py-1 text-xs font-medium rounded-lg text-zinc-400 hover:text-zinc-100 transition';
       }
       if (tab === 'sync') loadGitStatus();
       if (tab === 'mcp') loadMcpTools();
@@ -829,6 +960,75 @@
         loadSkillsAndReviews();
       }
     }
+
+    function toggleThemeMode() {
+      const html = document.documentElement;
+      const isLight = html.classList.toggle('light');
+      document.getElementById('btnThemeToggle').textContent = isLight ? '☾' : '☀';
+      localStorage.setItem('leafgit_theme', isLight ? 'light' : 'dark');
+    }
+
+    (function restoreTheme() {
+      if (localStorage.getItem('leafgit_theme') === 'light') {
+        document.documentElement.classList.add('light');
+        const btn = document.getElementById('btnThemeToggle');
+        if (btn) btn.textContent = '☾';
+      }
+    })();
+
+    const COMMAND_PALETTE_ITEMS = [
+      { label: 'Compile Active Paper (Ctrl+S)', group: 'Build', run: () => saveAndCompile() },
+      { label: 'Run 3-Way Git <-> Overleaf Sync', group: 'Sync', run: () => run3WaySync(false) },
+      { label: 'Switch to LaTeX IDE', group: 'Nav', run: () => switchTab('ide') },
+      { label: 'Switch to AI Sessions (Claude / Antigravity / Codex)', group: 'Nav', run: () => switchTab('agents') },
+      { label: 'Switch to PaperOrchestra, Skills & Reviews', group: 'Nav', run: () => switchTab('orchestra') },
+      { label: 'Switch to Visual Reference Manager', group: 'Nav', run: () => switchTab('bib') },
+      { label: 'Compact Active AI Session Context (/compact)', group: 'AI', run: () => { switchTab('agents'); compactCurrentSession(); } },
+      { label: 'Open Live Model Pool', group: 'AI', run: () => { switchTab('agents'); toggleModelPoolPopover(); } },
+      { label: 'Sync Repo Sessions (Multi-Device Hydrate)', group: 'AI', run: () => { switchTab('agents'); hydrateRepoSessions(); } },
+      { label: 'Toggle Dark / Light Mode', group: 'Theme', run: () => toggleThemeMode() },
+    ];
+
+    function openCommandPalette() {
+      document.getElementById('commandPaletteModal').classList.remove('hidden');
+      const inp = document.getElementById('cmdPaletteInput');
+      inp.value = '';
+      renderCommandPalette();
+      inp.focus();
+    }
+
+    function closeCommandPalette() {
+      document.getElementById('commandPaletteModal').classList.add('hidden');
+    }
+
+    function renderCommandPalette() {
+      const q = (document.getElementById('cmdPaletteInput').value || '').toLowerCase().trim();
+      const filtered = COMMAND_PALETTE_ITEMS.filter(it => !q || it.label.toLowerCase().includes(q) || it.group.toLowerCase().includes(q));
+      document.getElementById('cmdPaletteList').innerHTML = filtered.map((it, idx) =>
+        `<button type="button" onclick="runCommandPaletteItem(${idx})" class="w-full text-left px-3 py-2 rounded-xl hover:bg-zinc-800/90 flex items-center justify-between text-zinc-200 transition">
+          <span>${it.label}</span>
+          <span class="text-[10px] px-1.5 py-0.5 rounded bg-zinc-900 border border-zinc-800 text-zinc-400">${it.group}</span>
+        </button>`
+      ).join('') || '<div class="p-3 text-zinc-500 text-center">No matching commands</div>';
+      window._cmdPaletteFiltered = filtered;
+    }
+
+    function runCommandPaletteItem(idx) {
+      const item = (window._cmdPaletteFiltered || [])[idx];
+      closeCommandPalette();
+      if (item) item.run();
+    }
+
+    document.addEventListener('keydown', (e) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        openCommandPalette();
+      } else if (e.key === 'Escape') {
+        closeCommandPalette();
+        const menu = document.getElementById('syncDropdownMenu');
+        if (menu) menu.classList.add('hidden');
+      }
+    });
 
     function fileIcon(path) {
       if (path.endsWith('.tex')) return '📄';
@@ -1878,7 +2078,16 @@
 
       for (const m of messages) {
         const attHtml = renderAttachmentChips(m.attachments);
-        if (m.role === 'user') {
+        if (m.role === 'compaction') {
+          turnsHtml += `
+            <details class="rounded-2xl bg-[#16161c] border border-amber-500/30 px-4 py-2.5 text-xs">
+              <summary class="cursor-pointer select-none flex items-center justify-between text-amber-300 font-medium">
+                <span>⚡ Context Compacted · Summary preserved for continuous editing</span>
+                <span class="text-[10px] text-zinc-500 font-mono">${(m.created_at || '').slice(11, 19)}Z</span>
+              </summary>
+              <div class="mt-2.5 pt-2.5 border-t border-zinc-800/80 text-zinc-300 whitespace-pre-wrap leading-relaxed">${escHtml(m.content)}</div>
+            </details>`;
+        } else if (m.role === 'user') {
           turnsHtml += `
             <div class="flex justify-end">
               <div class="max-w-[82%] bg-[#24242b] text-zinc-100 rounded-2xl rounded-tr-sm px-4 py-3 text-sm leading-relaxed shadow-sm">
@@ -1902,7 +2111,106 @@
       document.getElementById('agentChatTimeline').innerHTML = turnsHtml;
       const scrollArea = document.getElementById('agentChatScrollArea');
       scrollArea.scrollTop = scrollArea.scrollHeight;
+      loadSessionContext(id);
       loadAgentSessions(false);
+    }
+
+    let currentPinnedFiles = [];
+
+    function switchInspectorTab(mode) {
+      const isCtx = mode === 'context';
+      document.getElementById('sessionContextPanel').classList.toggle('hidden', !isCtx);
+      document.getElementById('sessionTerminalPanel').classList.toggle('hidden', isCtx);
+      document.getElementById('btnInspectorContext').className = isCtx
+        ? 'px-2.5 py-1 rounded-md text-[11px] font-medium bg-zinc-800 text-zinc-100 transition'
+        : 'px-2.5 py-1 rounded-md text-[11px] font-medium text-zinc-400 hover:text-zinc-100 transition';
+      document.getElementById('btnInspectorTerminal').className = !isCtx
+        ? 'px-2.5 py-1 rounded-md text-[11px] font-medium bg-zinc-800 text-zinc-100 transition'
+        : 'px-2.5 py-1 rounded-md text-[11px] font-medium text-zinc-400 hover:text-zinc-100 transition';
+      if (isCtx && selectedAgentSessionId) loadSessionContext(selectedAgentSessionId);
+    }
+
+    async function loadSessionContext(id) {
+      const res = await fetch(`/api/agent/sessions/${id}/context`);
+      if (!res.ok) return;
+      const ctx = await res.json();
+      const tokens = ctx.estimated_tokens || 0;
+      const limit = ctx.context_limit || 200000;
+      const pct = Math.min(100, Math.max(2, Math.round((tokens / limit) * 100)));
+      const kStr = (tokens / 1000).toFixed(1);
+      document.getElementById('ctxTokenStats').textContent = `${kStr}k / ${Math.round(limit / 1000)}k (${pct}%)`;
+      const bar = document.getElementById('ctxProgressBar');
+      bar.style.width = `${pct}%`;
+      bar.className = `h-full rounded-full transition-all ${pct > 75 ? 'bg-amber-500' : 'bg-emerald-500'}`;
+      document.getElementById('ctxCompactionCount').textContent = `${ctx.compaction_count || 0} compaction${ctx.compaction_count === 1 ? '' : 's'}`;
+      document.getElementById('ctxSummaryInput').value = ctx.context_summary || '';
+
+      currentPinnedFiles = ctx.pinned_files || [];
+      renderPinnedFiles();
+
+      const modEl = document.getElementById('ctxModifiedList');
+      const mods = ctx.modified_files || [];
+      modEl.innerHTML = mods.length
+        ? mods.map(f => `<div class="px-2 py-1 rounded-lg bg-[#101014] border border-zinc-800/80 text-zinc-300 truncate">${escHtml(f)}</div>`).join('')
+        : '<div class="text-zinc-600">No files modified via MCP yet.</div>';
+    }
+
+    function renderPinnedFiles() {
+      const el = document.getElementById('ctxPinnedList');
+      if (!el) return;
+      el.innerHTML = currentPinnedFiles.length
+        ? currentPinnedFiles.map((f, idx) =>
+            `<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-[#101014] border border-zinc-700 text-[11px] font-mono text-zinc-200">
+              <span>@${escHtml(f)}</span>
+              <button type="button" onclick="removePinnedFile(${idx})" class="text-zinc-500 hover:text-rose-400">✕</button>
+            </span>`
+          ).join('')
+        : '<span class="text-zinc-600 text-[11px]">Pin files like main.tex or skills/ieee_conference.md</span>';
+    }
+
+    async function addPinnedFile() {
+      if (!selectedAgentSessionId) return showToast('Select a session first', true);
+      const inp = document.getElementById('ctxPinInput');
+      const val = inp.value.trim();
+      if (!val) return;
+      const next = [...new Set([...currentPinnedFiles, val])];
+      const res = await fetch(`/api/agent/sessions/${selectedAgentSessionId}/pins`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ pinned_files: next }),
+      });
+      if (!res.ok) return showToast('Failed to pin file', true);
+      inp.value = '';
+      currentPinnedFiles = next;
+      renderPinnedFiles();
+      showToast(`Pinned @${val}`);
+    }
+
+    async function removePinnedFile(idx) {
+      if (!selectedAgentSessionId) return;
+      const next = currentPinnedFiles.filter((_, i) => i !== idx);
+      const res = await fetch(`/api/agent/sessions/${selectedAgentSessionId}/pins`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ pinned_files: next }),
+      });
+      if (res.ok) {
+        currentPinnedFiles = next;
+        renderPinnedFiles();
+      }
+    }
+
+    async function compactCurrentSession(useEditorText = false) {
+      if (!selectedAgentSessionId) return showToast('Select a session to compact', true);
+      const summary = useEditorText ? document.getElementById('ctxSummaryInput').value.trim() : '';
+      const res = await fetch(`/api/agent/sessions/${selectedAgentSessionId}/compact`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ summary: summary || null, pinned_files: currentPinnedFiles }),
+      });
+      if (!res.ok) return showToast('Failed to compact session', true);
+      showToast('Session context compacted cleanly!');
+      await selectAgentSession(selectedAgentSessionId);
     }
 
     function renderPendingAttachments() {

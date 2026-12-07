@@ -44,7 +44,22 @@ class AgentSession(BaseModel):
     commit_sha: str | None = None
     remote_url: str | None = None
     status: str = "completed"
+    context_summary: str = ""
+    pinned_files: list[str] = []
+    open_tasks: list[str] = []
+    compaction_count: int = 0
     created_at: str
+
+
+def _row_to_session(row: sqlite3.Row) -> AgentSession:
+    d = dict(row)
+    pinned_raw = d.pop("pinned_files_json", "[]") or "[]"
+    tasks_raw = d.pop("open_tasks_json", "[]") or "[]"
+    d["pinned_files"] = json.loads(pinned_raw)
+    d["open_tasks"] = json.loads(tasks_raw)
+    d["context_summary"] = str(d.get("context_summary") or "")
+    d["compaction_count"] = int(d.get("compaction_count") or 0)
+    return AgentSession(**d)
 
 
 class AgentToolAction(BaseModel):
@@ -105,6 +120,10 @@ class AgentSessionStore:
                     commit_sha TEXT,
                     remote_url TEXT,
                     status TEXT NOT NULL DEFAULT 'completed',
+                    context_summary TEXT NOT NULL DEFAULT '',
+                    pinned_files_json TEXT NOT NULL DEFAULT '[]',
+                    open_tasks_json TEXT NOT NULL DEFAULT '[]',
+                    compaction_count INTEGER NOT NULL DEFAULT 0,
                     created_at TEXT NOT NULL
                 );
                 CREATE TABLE IF NOT EXISTS agent_tool_actions (
@@ -136,6 +155,10 @@ class AgentSessionStore:
                 ("model_name", "TEXT"),
                 ("session_uid", "TEXT NOT NULL DEFAULT ''"),
                 ("device_id", "TEXT NOT NULL DEFAULT ''"),
+                ("context_summary", "TEXT NOT NULL DEFAULT ''"),
+                ("pinned_files_json", "TEXT NOT NULL DEFAULT '[]'"),
+                ("open_tasks_json", "TEXT NOT NULL DEFAULT '[]'"),
+                ("compaction_count", "INTEGER NOT NULL DEFAULT 0"),
             ):
                 if col_name not in cols:  # pragma: no cover
                     conn.execute(f"ALTER TABLE agent_sessions ADD COLUMN {col_name} {col_def}")
@@ -319,8 +342,9 @@ class AgentSessionStore:
                         INSERT INTO agent_sessions
                         (session_uid, device_id, project, agent_name, model_name, session_title,
                          user_intent, agent_response_summary, commit_sha, remote_url,
-                         status, created_at)
-                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                         status, context_summary, pinned_files_json, open_tasks_json,
+                         compaction_count, created_at)
+                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                         """,
                         (
                             uid,
@@ -334,6 +358,10 @@ class AgentSessionStore:
                             sess.get("commit_sha"),
                             sess.get("remote_url"),
                             str(sess.get("status") or "completed"),
+                            str(sess.get("context_summary") or ""),
+                            json.dumps(sess.get("pinned_files") or []),
+                            json.dumps(sess.get("open_tasks") or []),
+                            int(sess.get("compaction_count") or 0),
                             str(sess.get("created_at") or datetime.now(UTC).isoformat()),
                         ),
                     )
@@ -346,13 +374,22 @@ class AgentSessionStore:
                         UPDATE agent_sessions
                         SET remote_url = COALESCE(?, remote_url),
                             commit_sha = COALESCE(?, commit_sha),
-                            model_name = COALESCE(?, model_name)
+                            model_name = COALESCE(?, model_name),
+                            context_summary = CASE WHEN ? != '' THEN ? ELSE context_summary END,
+                            pinned_files_json = ?,
+                            open_tasks_json = ?,
+                            compaction_count = MAX(compaction_count, ?)
                         WHERE id = ?
                         """,
                         (
                             sess.get("remote_url"),
                             sess.get("commit_sha"),
                             sess.get("model_name"),
+                            str(sess.get("context_summary") or ""),
+                            str(sess.get("context_summary") or ""),
+                            json.dumps(sess.get("pinned_files") or []),
+                            json.dumps(sess.get("open_tasks") or []),
+                            int(sess.get("compaction_count") or 0),
                             sid,
                         ),
                     )
@@ -415,7 +452,7 @@ class AgentSessionStore:
                 f"SELECT * FROM agent_sessions {where} ORDER BY id DESC LIMIT ?",
                 params,
             ).fetchall()
-        return [AgentSession(**dict(r)) for r in rows]
+        return [_row_to_session(r) for r in rows]
 
     def add_message(
         self,
@@ -464,7 +501,7 @@ class AgentSessionStore:
             ).fetchone()
         if row is None:
             return None
-        session = AgentSession(**dict(row))
+        session = _row_to_session(row)
         if repo_path is not None:
             self.export_session_record(session_id, repo_path)
             save_active_remote(
@@ -477,13 +514,138 @@ class AgentSessionStore:
             )
         return session
 
-    def build_handoff_context(self, session_id: int) -> str | None:
-        """Build a concise cross-device handoff prompt to resume a session on another machine."""
+    def update_pins(
+        self,
+        session_id: int,
+        pinned_files: list[str],
+        repo_path: Path | None = None,
+    ) -> AgentSession | None:
+        """Update pinned context files (e.g. main.tex, skills/ieee_conference.md) on a session."""
+        cleaned = list(dict.fromkeys(f.strip() for f in pinned_files if f.strip()))
+        with self._connect() as conn:
+            conn.execute(
+                "UPDATE agent_sessions SET pinned_files_json = ? WHERE id = ?",
+                (json.dumps(cleaned), session_id),
+            )
+            row = conn.execute(
+                "SELECT * FROM agent_sessions WHERE id = ?", (session_id,)
+            ).fetchone()
+        if row is None:
+            return None
+        session = _row_to_session(row)
+        if repo_path is not None:
+            self.export_session_record(session_id, repo_path)
+        return session
+
+    def compact_session(
+        self,
+        session_id: int,
+        summary: str | None = None,
+        key_decisions: list[str] | None = None,
+        open_tasks: list[str] | None = None,
+        pinned_files: list[str] | None = None,
+        repo_path: Path | None = None,
+    ) -> dict[str, Any] | None:
+        """Claude-style /compact: store Living Context Summary and insert a compaction divider."""
         detail = self.get_session_detail(session_id)
         if detail is None:
             return None
         s = detail["session"]
-        msgs = detail["messages"][-6:]
+        prev_msgs = [m for m in detail["messages"] if m["role"] != "compaction"]
+        if summary and summary.strip():
+            final_summary = summary.strip()
+        else:
+            # Auto-synthesize concise summary from session intent + recent turns
+            parts = [p for p in [s.get("user_intent"), s.get("agent_response_summary")] if p]
+            for m in prev_msgs[-5:]:
+                parts.append(f"{m['role']}: {m['content'][:140]}")
+            final_summary = "\n".join(f"- {p}" for p in parts) or "Session compacted."
+
+        if key_decisions:
+            final_summary += "\n\nKey Decisions:\n" + "\n".join(f"- {d}" for d in key_decisions)
+
+        new_count = int(s.get("compaction_count") or 0) + 1
+        tasks_to_save = open_tasks if open_tasks is not None else (s.get("open_tasks") or [])
+        pins_to_save = pinned_files if pinned_files is not None else (s.get("pinned_files") or [])
+
+        with self._connect() as conn:
+            conn.execute(
+                """
+                UPDATE agent_sessions
+                SET context_summary = ?,
+                    open_tasks_json = ?,
+                    pinned_files_json = ?,
+                    compaction_count = ?
+                WHERE id = ?
+                """,
+                (
+                    final_summary,
+                    json.dumps(tasks_to_save),
+                    json.dumps(pins_to_save),
+                    new_count,
+                    session_id,
+                ),
+            )
+        self.add_message(
+            session_id=session_id,
+            role="compaction",
+            content=final_summary,
+            attachments=[],
+            repo_path=repo_path,
+        )
+        return self.get_session_context(session_id)
+
+    def get_session_context(self, session_id: int) -> dict[str, Any] | None:
+        """Return Claude-style living session context: summary, pins, active turns & token meter."""
+        detail = self.get_session_detail(session_id)
+        if detail is None:
+            return None
+        s = detail["session"]
+        all_msgs = detail["messages"]
+        # Only messages after the latest compaction divider count toward active context window
+        last_compact_idx = -1
+        for idx, m in enumerate(all_msgs):
+            if m["role"] == "compaction":
+                last_compact_idx = idx
+        active_msgs = all_msgs[last_compact_idx + 1 :] if last_compact_idx >= 0 else all_msgs
+
+        # Estimate tokens (~4 chars per token)
+        char_count = len(s.get("context_summary") or "") + len(s.get("user_intent") or "")
+        for m in active_msgs:
+            char_count += len(m.get("content") or "")
+        estimated_tokens = max(250, char_count // 4)
+
+        modified_files: list[str] = []
+        for a in detail["actions"]:
+            try:
+                args = json.loads(a.get("arguments_json") or "{}")
+            except json.JSONDecodeError:
+                args = {}
+            for key in ("rel_path", "figure_name", "path"):
+                val = args.get(key)
+                if isinstance(val, str) and val not in modified_files:
+                    modified_files.append(val)
+
+        return {
+            "session": s,
+            "context_summary": s.get("context_summary") or "",
+            "pinned_files": s.get("pinned_files") or [],
+            "open_tasks": s.get("open_tasks") or [],
+            "modified_files": modified_files,
+            "compaction_count": int(s.get("compaction_count") or 0),
+            "estimated_tokens": estimated_tokens,
+            "context_limit": 200000,
+            "active_messages": active_msgs,
+            "total_messages": len(all_msgs),
+        }
+
+    def build_handoff_context(self, session_id: int) -> str | None:
+        """Build a concise cross-device handoff prompt to resume a session on another machine."""
+        ctx = self.get_session_context(session_id)
+        if ctx is None:
+            return None
+        s = ctx["session"]
+        msgs = ctx["active_messages"][-6:]
         lines = [
             f"# LeafGit Session Handoff — {s['session_title']}",
             f"- Project: `{s['project']}` | Agent: `{s['agent_name']}`"
@@ -494,6 +656,10 @@ class AgentSessionStore:
             lines.append(f"- Last Commit: `{s['commit_sha']}`")
         if s.get("remote_url"):
             lines.append(f"- Remote Control URL: {s['remote_url']}")
+        if ctx["context_summary"]:
+            lines.append(f"\n## Living Context Summary\n{ctx['context_summary']}")
+        if ctx["pinned_files"]:
+            lines.append("\n## Pinned Files\n" + ", ".join(f"`{f}`" for f in ctx["pinned_files"]))
         if s.get("user_intent"):
             lines.append(f"\n## Initial Goal\n{s['user_intent']}")
         if s.get("agent_response_summary"):
@@ -525,7 +691,7 @@ class AgentSessionStore:
                 "SELECT * FROM agent_messages WHERE session_id = ? ORDER BY id ASC",
                 (session_id,),
             ).fetchall()
-        session = AgentSession(**dict(row))
+        session = _row_to_session(row)
         actions = [
             AgentToolAction(**{**dict(a), "success": bool(a["success"])}).model_dump()
             for a in action_rows
