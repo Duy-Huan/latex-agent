@@ -202,6 +202,8 @@ class NotebookLMSyncRequest(BaseModel):
     sources: list[str] | None = None
     sync_bib_urls: bool = True
     sync_materials: bool = False
+    direction: str = "both"
+    pull_to_bib: bool = False
 
 
 class NotebookLMQueryRequest(BaseModel):
@@ -264,7 +266,7 @@ def create_app(config_dir: Path | None = None, auth_token: str | None = None) ->
     from leafgit.sync_engine import AutoSyncDaemon, SyncEngine
     from leafgit.web.pty_manager import PtyManager
 
-    fastapi_app = FastAPI(title="LeafGit Web IDE & Sync Dashboard", version="1.2.0")
+    fastapi_app = FastAPI(title="LeafGit Web IDE & Sync Dashboard", version="1.3.0")
     bus = EventBus(config_dir=config_dir)
     session_store = AgentSessionStore(config_dir=config_dir)
     pty_manager = PtyManager()
@@ -1711,7 +1713,7 @@ def create_app(config_dir: Path | None = None, auth_token: str | None = None) ->
         return {"project": proj.name, **res}
 
     @fastapi_app.post("/api/notebooklm/sync-sources")
-    def notebooklm_sync_api(req: NotebookLMSyncRequest) -> dict[str, Any]:
+    async def notebooklm_sync_api(req: NotebookLMSyncRequest) -> dict[str, Any]:
         from leafgit.notebooklm_bridge import NotebookLMBridge
 
         proj = _active_project()
@@ -1720,9 +1722,46 @@ def create_app(config_dir: Path | None = None, auth_token: str | None = None) ->
                 sources=req.sources,
                 sync_bib_urls=req.sync_bib_urls,
                 sync_materials=req.sync_materials,
+                direction=req.direction,
+                pull_to_bib=req.pull_to_bib,
             )
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
+        await bus.publish(
+            SyncEvent(
+                event_type="notebooklm_synced",
+                project=proj.name,
+                message=(
+                    f"[notebooklm 2-way] {len(res['pulled'])} pulled, "
+                    f"{len(res['added'])} pushed, {len(res['removed_remote'])} pruned"
+                ),
+                payload=res,
+            )
+        )
+        return {"project": proj.name, **res}
+
+    @fastapi_app.delete("/api/notebooklm/sources")
+    async def notebooklm_delete_source_api(
+        source_key: str = Query(..., min_length=1),
+        delete_remote: bool = Query(True),
+    ) -> dict[str, Any]:
+        from leafgit.notebooklm_bridge import NotebookLMBridge
+
+        proj = _active_project()
+        try:
+            res = NotebookLMBridge(proj.path).delete_source(
+                source_key=source_key, delete_remote=delete_remote
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        await bus.publish(
+            SyncEvent(
+                event_type="notebooklm_synced",
+                project=proj.name,
+                message=f"[notebooklm] Deleted source: {source_key}",
+                payload=res,
+            )
+        )
         return {"project": proj.name, **res}
 
     @fastapi_app.post("/api/notebooklm/query")

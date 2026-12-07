@@ -925,14 +925,36 @@ def notebooklm_sync_sources(
     sources: list[str] | None = None,
     sync_bib_urls: bool = True,
     sync_materials: bool = False,
+    direction: str = "both",
+    pull_to_bib: bool = False,
     project: str | None = None,
 ) -> dict[str, Any]:
-    """Sync arXiv/DOI URLs from refs.bib and/or local files to the bound NotebookLM notebook."""
+    """2-way sync sources between LeafGit (refs.bib / .paper_materials) and bound NotebookLM."""
     from leafgit.notebooklm_bridge import NotebookLMBridge
 
     proj = _resolve_project(project)
     res = NotebookLMBridge(proj.path).sync_sources(
-        sources=sources, sync_bib_urls=sync_bib_urls, sync_materials=sync_materials
+        sources=sources,
+        sync_bib_urls=sync_bib_urls,
+        sync_materials=sync_materials,
+        direction=direction,
+        pull_to_bib=pull_to_bib,
+    )
+    return {"project": proj.name, **res}
+
+
+@mcp.tool()
+def notebooklm_delete_source(
+    source_key: str,
+    delete_remote: bool = True,
+    project: str | None = None,
+) -> dict[str, Any]:
+    """Remove a synced source locally and optionally delete it from the bound NotebookLM."""
+    from leafgit.notebooklm_bridge import NotebookLMBridge
+
+    proj = _resolve_project(project)
+    res = NotebookLMBridge(proj.path).delete_source(
+        source_key=source_key, delete_remote=delete_remote
     )
     return {"project": proj.name, **res}
 
@@ -957,6 +979,7 @@ MCP_TOOL_FUNCTIONS: dict[str, Any] = {
     "notebooklm_status": notebooklm_status,
     "notebooklm_bind": notebooklm_bind,
     "notebooklm_sync_sources": notebooklm_sync_sources,
+    "notebooklm_delete_source": notebooklm_delete_source,
     "notebooklm_query": notebooklm_query,
     "read_latex_file": read_latex_file,
     "write_latex_file": write_latex_file,

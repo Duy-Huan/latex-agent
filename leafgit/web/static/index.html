@@ -1078,11 +1078,11 @@
         </div>
       </div>
 
-      <!-- NotebookLM Add & Sync Source Actions -->
+      <!-- NotebookLM Add & 2-Way Sync Source Actions -->
       <div class="p-3 space-y-2 border-b border-zinc-800/70">
         <div class="grid grid-cols-2 gap-1.5">
           <button id="btnNlmToggleAddSource" type="button" onclick="document.getElementById('nlmAddSourceBox').classList.toggle('hidden')" class="px-2.5 py-1.5 rounded-full bg-[#24262d] hover:bg-[#2d3038] border border-zinc-700/80 text-xs font-medium text-zinc-100 transition">+ Add source</button>
-          <button id="btnNlmSync" type="button" onclick="syncNotebookLMSources()" class="px-2.5 py-1.5 rounded-full bg-[#1a2636] hover:bg-[#213147] border border-sky-500/40 text-xs font-medium text-sky-300 transition">↻ Sync refs.bib</button>
+          <button id="btnNlmSync" type="button" onclick="syncNotebookLMSources()" class="px-2.5 py-1.5 rounded-full bg-[#1a2636] hover:bg-[#213147] border border-sky-500/40 text-xs font-medium text-sky-300 transition">⇄ 2-Way Sync</button>
         </div>
         <div id="nlmAddSourceBox" class="hidden space-y-1.5 pt-1">
           <input id="nlmManualSourceInput" type="text" placeholder="Paste arXiv URL, DOI, or PDF path..." class="w-full bg-[#111216] border border-zinc-700 rounded-lg px-2.5 py-1.5 text-[11px] font-mono text-zinc-100 focus:outline-none focus:border-sky-500" />
@@ -1094,7 +1094,13 @@
             <button id="btnNlmPushSource" type="button" onclick="syncNotebookLMSources(true)" class="px-2.5 py-1 rounded-lg bg-sky-600 hover:bg-sky-500 text-[11px] font-semibold text-white">Add</button>
           </div>
         </div>
-        <label class="flex items-center justify-between px-1 pt-1 text-[11px] text-zinc-400 select-none">
+        <div class="flex items-center justify-between px-1 pt-0.5 text-[10px] text-zinc-400 select-none">
+          <label class="flex items-center gap-1.5 cursor-pointer">
+            <input id="nlmPullToBibCheck" type="checkbox" checked class="accent-sky-500" />
+            <span>Pull web URLs → refs.bib</span>
+          </label>
+        </div>
+        <label class="flex items-center justify-between px-1 pt-0.5 text-[11px] text-zinc-400 select-none">
           <span class="flex items-center gap-2"><input id="nlmSelectAllSources" type="checkbox" checked class="accent-sky-500" /><span>Select all sources</span></span>
           <span id="nlmSourceCountPill" class="font-mono text-[10px] text-zinc-500">0</span>
         </label>
@@ -2174,23 +2180,30 @@
         }
       }
 
-      // Column 1: Render Sources List
+      // Column 1: Render Sources List (2-Way: Web & Local)
       if (srcListEl) {
         const sources = d.synced_sources || [];
         srcListEl.innerHTML = sources.length
           ? sources.map(s => {
               const raw = s.source || '';
+              const title = s.title || raw.split('/').pop() || raw;
+              const origin = s.origin === 'remote' ? 'Web' : 'Local';
+              const originCls = s.origin === 'remote'
+                ? 'bg-emerald-950/70 text-emerald-300 border-emerald-700/50'
+                : 'bg-sky-950/70 text-sky-300 border-sky-700/50';
               const isUrl = raw.startsWith('http');
               const icon = raw.endsWith('.pdf') ? '📄' : (isUrl ? '🔗' : '📝');
-              const label = raw.split('/').pop() || raw;
+              const delKey = encodeURIComponent(s.remote_id || raw);
               return `
-                <label class="flex items-center gap-2 px-2.5 py-2 rounded-xl bg-[#15161b] hover:bg-[#22242c] border border-zinc-800/80 cursor-pointer transition">
+                <div class="flex items-center gap-2 px-2.5 py-2 rounded-xl bg-[#15161b] hover:bg-[#22242c] border border-zinc-800/80 transition group">
                   <input type="checkbox" checked class="accent-sky-500 shrink-0" />
                   <span class="shrink-0">${icon}</span>
-                  <span class="truncate text-zinc-200" title="${escHtml(raw)}">${escHtml(label)}</span>
-                </label>`;
+                  <span class="truncate text-zinc-200 flex-1 min-w-0" title="${escHtml(raw)}">${escHtml(title)}</span>
+                  <span class="text-[9px] px-1.5 py-0.5 rounded border shrink-0 ${originCls}">${origin}</span>
+                  <button type="button" onclick="deleteNotebookLMSource(decodeURIComponent('${delKey}'))" class="text-zinc-500 hover:text-rose-400 text-[11px] shrink-0" title="Remove source">✕</button>
+                </div>`;
             }).join('')
-          : '<div class="text-zinc-500 px-2 py-4 text-center text-[11px]">No sources synced yet.<br/>Click <strong>↻ Sync refs.bib</strong> or <strong>+ Add source</strong>.</div>';
+          : '<div class="text-zinc-500 px-2 py-4 text-center text-[11px]">No sources synced yet.<br/>Click <strong>⇄ 2-Way Sync</strong> or <strong>+ Add source</strong>.</div>';
       }
 
       // Column 2: Render Grounded Chat Stream (NotebookLM Web style)
@@ -2257,6 +2270,7 @@
     async function syncNotebookLMSources(includeManual = false) {
       const manual = includeManual ? (document.getElementById('nlmManualSourceInput')?.value || '').trim() : '';
       const syncMat = Boolean(document.getElementById('nlmSyncMaterialsCheck')?.checked);
+      const pullToBib = Boolean(document.getElementById('nlmPullToBibCheck')?.checked);
       const res = await fetch('/api/notebooklm/sync-sources', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -2264,12 +2278,26 @@
           sources: manual ? [manual] : null,
           sync_bib_urls: !includeManual,
           sync_materials: includeManual && syncMat,
+          direction: includeManual ? 'push' : 'both',
+          pull_to_bib: !includeManual && pullToBib,
         }),
       });
       const d = await res.json().catch(() => ({}));
-      if (!res.ok) return showToast(d.detail || 'NotebookLM sync failed', true);
+      if (!res.ok) return showToast(d.detail || 'NotebookLM 2-way sync failed', true);
       if (manual) document.getElementById('nlmManualSourceInput').value = '';
-      showToast(`NotebookLM synced: ${d.added?.length || 0} added, ${d.skipped?.length || 0} skipped`);
+      showToast(
+        `2-Way Sync: ${d.pulled?.length || 0} pulled, ${d.added?.length || 0} pushed, ${d.removed_remote?.length || 0} pruned`
+      );
+      await loadNotebookLMStatus();
+    }
+
+    async function deleteNotebookLMSource(sourceKey) {
+      const res = await fetch(`/api/notebooklm/sources?source_key=${encodeURIComponent(sourceKey)}&delete_remote=true`, {
+        method: 'DELETE',
+      });
+      const d = await res.json().catch(() => ({}));
+      if (!res.ok) return showToast(d.detail || 'Failed to remove source', true);
+      showToast(`Removed source${d.remote_deleted ? ' (local + NotebookLM)' : ' (local)'}`);
       await loadNotebookLMStatus();
     }
 
