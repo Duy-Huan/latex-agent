@@ -883,9 +883,81 @@ def export_rebuttal_letter(
     return {"project": proj.name, **res}
 
 
+@mcp.prompt(name="notebooklm-research")
+def notebooklm_research_prompt(topic: str = "") -> str:
+    """Query the paper's bound NotebookLM (notebooklm-py) for grounded, token-saving facts."""
+    topic_hint = topic.strip() or "<specific literature, baseline, or method question>"
+    return (
+        "# /notebooklm-research — Grounded Literature Query (notebooklm-py)\n\n"
+        "1. Call `notebooklm_status()` to verify the paper's bound NotebookLM notebook.\n"
+        f"2. Call `notebooklm_query(question={topic_hint!r})` to retrieve compact, grounded "
+        "answers with source citations without loading raw PDFs into context.\n"
+        "3. Cross-check cited papers against `refs.bib` via `verify_citations()`.\n"
+    )
+
+
+@mcp.tool()
+def notebooklm_status(project: str | None = None) -> dict[str, Any]:
+    """Return NotebookLM (notebooklm-py) binding, CLI availability, synced sources, and cache."""
+    from leafgit.notebooklm_bridge import NotebookLMBridge
+
+    proj = _resolve_project(project)
+    return {"project": proj.name, **NotebookLMBridge(proj.path).status()}
+
+
+@mcp.tool()
+def notebooklm_bind(
+    notebook_id: str,
+    title: str = "",
+    url: str = "",
+    project: str | None = None,
+) -> dict[str, Any]:
+    """Bind this paper repository 1-to-1 to a Google NotebookLM notebook ID."""
+    from leafgit.notebooklm_bridge import NotebookLMBridge
+
+    proj = _resolve_project(project)
+    res = NotebookLMBridge(proj.path).bind_notebook(notebook_id=notebook_id, title=title, url=url)
+    return {"project": proj.name, **res}
+
+
+@mcp.tool()
+def notebooklm_sync_sources(
+    sources: list[str] | None = None,
+    sync_bib_urls: bool = True,
+    sync_materials: bool = False,
+    project: str | None = None,
+) -> dict[str, Any]:
+    """Sync arXiv/DOI URLs from refs.bib and/or local files to the bound NotebookLM notebook."""
+    from leafgit.notebooklm_bridge import NotebookLMBridge
+
+    proj = _resolve_project(project)
+    res = NotebookLMBridge(proj.path).sync_sources(
+        sources=sources, sync_bib_urls=sync_bib_urls, sync_materials=sync_materials
+    )
+    return {"project": proj.name, **res}
+
+
+@mcp.tool()
+def notebooklm_query(
+    question: str,
+    use_cache: bool = True,
+    project: str | None = None,
+) -> dict[str, Any]:
+    """Ask the bound NotebookLM (notebooklm-py) a focused question for grounded, low-token facts."""
+    from leafgit.notebooklm_bridge import NotebookLMBridge
+
+    proj = _resolve_project(project)
+    res = NotebookLMBridge(proj.path).query(question=question, use_cache=use_cache)
+    return {"project": proj.name, **res.model_dump()}
+
+
 MCP_TOOL_FUNCTIONS: dict[str, Any] = {
     "list_projects": list_projects,
     "switch_project": switch_project,
+    "notebooklm_status": notebooklm_status,
+    "notebooklm_bind": notebooklm_bind,
+    "notebooklm_sync_sources": notebooklm_sync_sources,
+    "notebooklm_query": notebooklm_query,
     "read_latex_file": read_latex_file,
     "write_latex_file": write_latex_file,
     "compile_project": compile_project,

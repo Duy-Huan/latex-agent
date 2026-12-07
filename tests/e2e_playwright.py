@@ -348,9 +348,18 @@ def run_e2e(screenshots_dir: Path) -> None:
                     timeout=10000,
                 )
                 assert page.locator("#bibDetailLinks a[href*='scholar.google.com']").is_visible()
+                # Bind a NotebookLM (notebooklm-py) notebook 1-to-1 in Tab 4
+                page.fill("#nlmNotebookIdInput", "nb-icml-2026-demo")
+                page.fill("#nlmNotebookTitleInput", "ICML 2026 References")
+                page.click("#btnNlmBind")
+                page.wait_for_function(
+                    "document.getElementById('nlmBoundBadge')"
+                    ".textContent.includes('ICML 2026 References')",
+                    timeout=10000,
+                )
                 shot_bib = screenshots_dir / "leafgit_references_bib.png"
                 page.screenshot(path=str(shot_bib), full_page=False)
-                print(f"[PASS] Tab 4 Reference Manager verified -> {shot_bib}")
+                print(f"[PASS] Tab 4 Reference Manager + NotebookLM Bind -> {shot_bib}")
 
                 # 9. Switch to Tab 5 (Claude/Gemini Web-Style AI Sessions + Multimodal + PTY)
                 page.evaluate(
