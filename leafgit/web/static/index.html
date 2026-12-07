@@ -434,6 +434,7 @@
             <option value="">All Agents</option>
             <option value="claude">Claude CLI</option>
             <option value="agy">Antigravity (agy)</option>
+            <option value="codex">OpenAI Codex</option>
           </select>
           <label class="flex items-center gap-1 px-2 py-1.5 rounded-lg bg-[#111113] border border-zinc-800 text-[11px] text-zinc-400 cursor-pointer" title="Filter sessions with Git commit">
             <input id="agentHasCommitCheck" type="checkbox" onchange="loadAgentSessions()" class="accent-amber-500" />
@@ -453,12 +454,15 @@
       <!-- Sidebar Footer: Remote Web Connectors & Dual-Mode MCP SSE -->
       <div class="p-3 border-t border-zinc-800/80 bg-[#141417] space-y-2 text-[11px]">
         <div class="text-[10px] font-semibold uppercase tracking-wider text-zinc-500">Remote Web Sessions</div>
-        <div class="grid grid-cols-2 gap-1.5">
-          <button id="btnRemoteClaude" onclick="openRemoteConnectModal('claude')" class="flex items-center justify-center gap-1.5 px-2 py-1.5 rounded-lg bg-[#2a1f1a] hover:bg-[#382720] border border-[#d97757]/40 text-[#f2a68d] font-medium transition">
-            <span>✦</span><span>Claude Web</span>
+        <div class="grid grid-cols-3 gap-1">
+          <button id="btnRemoteClaude" onclick="openRemoteConnectModal('claude')" class="flex items-center justify-center gap-1 px-1.5 py-1.5 rounded-lg bg-[#2a1f1a] hover:bg-[#382720] border border-[#d97757]/40 text-[#f2a68d] text-[10px] font-medium transition">
+            <span>✦</span><span>Claude</span>
           </button>
-          <button id="btnRemoteAgy" onclick="openRemoteConnectModal('agy')" class="flex items-center justify-center gap-1.5 px-2 py-1.5 rounded-lg bg-[#132430] hover:bg-[#193040] border border-sky-500/40 text-sky-300 font-medium transition">
-            <span>◈</span><span>Antigravity</span>
+          <button id="btnRemoteAgy" onclick="openRemoteConnectModal('agy')" class="flex items-center justify-center gap-1 px-1.5 py-1.5 rounded-lg bg-[#132430] hover:bg-[#193040] border border-sky-500/40 text-sky-300 text-[10px] font-medium transition">
+            <span>◈</span><span>Agy</span>
+          </button>
+          <button id="btnRemoteCodex" onclick="openRemoteConnectModal('codex')" class="flex items-center justify-center gap-1 px-1.5 py-1.5 rounded-lg bg-[#122620] hover:bg-[#18352c] border border-emerald-500/40 text-emerald-300 text-[10px] font-medium transition">
+            <span>⬡</span><span>Codex</span>
           </button>
         </div>
         <div class="pt-1 space-y-1 text-[10px] text-zinc-500">
@@ -466,9 +470,10 @@
             <span>MCP SSE Live</span>
             <span class="text-emerald-400 font-mono">● :8765/mcp/sse</span>
           </div>
-          <div class="flex gap-1">
-            <button onclick="copyMcpSseUrl('claude')" class="flex-1 truncate px-1.5 py-1 rounded bg-[#111113] hover:bg-zinc-800 border border-zinc-800 text-zinc-400 font-mono text-left" title="Copy Claude MCP SSE URL">?agent=claude</button>
-            <button onclick="copyMcpSseUrl('agy')" class="flex-1 truncate px-1.5 py-1 rounded bg-[#111113] hover:bg-zinc-800 border border-zinc-800 text-zinc-400 font-mono text-left" title="Copy Antigravity MCP SSE URL">?agent=agy</button>
+          <div class="grid grid-cols-3 gap-1">
+            <button onclick="copyMcpSseUrl('claude')" class="truncate px-1.5 py-1 rounded bg-[#111113] hover:bg-zinc-800 border border-zinc-800 text-zinc-400 font-mono text-center" title="Copy Claude MCP SSE URL">claude</button>
+            <button onclick="copyMcpSseUrl('agy')" class="truncate px-1.5 py-1 rounded bg-[#111113] hover:bg-zinc-800 border border-zinc-800 text-zinc-400 font-mono text-center" title="Copy Antigravity MCP SSE URL">agy</button>
+            <button onclick="copyMcpSseUrl('codex')" class="truncate px-1.5 py-1 rounded bg-[#111113] hover:bg-zinc-800 border border-zinc-800 text-zinc-400 font-mono text-center" title="Copy Codex MCP SSE URL">codex</button>
           </div>
         </div>
       </div>
@@ -483,13 +488,34 @@
         <div class="text-xs text-zinc-400">Saved cleanly to .paper_materials/chat_attachments/ (excluded from Overleaf)</div>
       </div>
 
-      <!-- Minimal Top Bar: Agent Selector + Session Title + Remote Pill + Terminal Toggle -->
-      <header class="h-13 shrink-0 px-5 py-2.5 border-b border-zinc-800/70 flex items-center justify-between gap-3 bg-[#111113]/95 backdrop-blur">
-        <div class="flex items-center gap-2.5 min-w-0">
-          <select id="activeChatAgentSelect" class="bg-[#1c1c21] hover:bg-[#232329] border border-zinc-700/80 rounded-xl px-3 py-1.5 text-xs font-semibold text-zinc-100 focus:outline-none cursor-pointer">
-            <option value="claude">✦ Claude (claude CLI)</option>
-            <option value="agy">◈ Antigravity (agy CLI)</option>
-          </select>
+      <!-- Minimal Top Bar: Interactive Model Pool Picker + Session Title + Remote Pill + Terminal Toggle -->
+      <header class="h-13 shrink-0 px-5 py-2.5 border-b border-zinc-800/70 flex items-center justify-between gap-3 bg-[#111113]/95 backdrop-blur relative z-20">
+        <div class="flex items-center gap-2.5 min-w-0 relative">
+          <!-- Model Pool Trigger Button -->
+          <button id="btnModelPoolPicker" type="button" onclick="toggleModelPoolPopover()" class="flex items-center gap-2 bg-[#1c1c21] hover:bg-[#25252d] border border-zinc-700/80 rounded-xl px-3 py-1.5 text-xs font-semibold text-zinc-100 transition shrink-0">
+            <span id="activeModelIcon" class="text-[#f2a68d]">✦</span>
+            <span id="activeModelLabel">Claude Opus 4.6</span>
+            <span id="activeModelTier" class="hidden sm:inline text-[10px] font-normal px-1.5 py-0.5 rounded bg-zinc-800 text-zinc-400">Deep Reasoning</span>
+            <span class="text-zinc-500 text-[10px]">▾</span>
+          </button>
+          <!-- Hidden select for compatibility -->
+          <input id="activeChatAgentSelect" type="hidden" value="claude" />
+          <input id="activeChatModelId" type="hidden" value="claude-opus-4-6" />
+
+          <!-- Floating Model Pool Popover (Claude + Antigravity/Gemini + OpenAI Codex) -->
+          <div id="modelPoolPopover" class="hidden absolute left-0 top-11 w-[400px] max-w-[90vw] bg-[#18181c] border border-zinc-700/90 rounded-2xl shadow-2xl p-3 space-y-2.5 z-40">
+            <div class="flex items-center justify-between px-1">
+              <span class="text-[11px] font-semibold uppercase tracking-wider text-zinc-400">Model Pool · Pick Best Fit</span>
+              <div class="flex items-center gap-1 text-[10px]">
+                <button type="button" onclick="filterModelPool('all')" data-pool-tab="all" class="px-2 py-0.5 rounded-lg bg-zinc-700 text-zinc-100 font-medium">All</button>
+                <button type="button" onclick="filterModelPool('claude')" data-pool-tab="claude" class="px-2 py-0.5 rounded-lg bg-zinc-900 hover:bg-zinc-800 text-[#f2a68d]">✦ Claude</button>
+                <button type="button" onclick="filterModelPool('agy')" data-pool-tab="agy" class="px-2 py-0.5 rounded-lg bg-zinc-900 hover:bg-zinc-800 text-sky-300">◈ Agy</button>
+                <button type="button" onclick="filterModelPool('codex')" data-pool-tab="codex" class="px-2 py-0.5 rounded-lg bg-zinc-900 hover:bg-zinc-800 text-emerald-300">⬡ Codex</button>
+              </div>
+            </div>
+            <div id="modelPoolList" class="max-h-80 overflow-y-auto space-y-1 pr-0.5"></div>
+          </div>
+
           <h2 id="agentDetailTitle" class="text-sm font-medium text-zinc-200 truncate">New Research Chat</h2>
         </div>
         <div class="flex items-center gap-2 shrink-0">
@@ -519,7 +545,7 @@
             <textarea
               id="chatComposerInput"
               rows="2"
-              placeholder="Ask Claude or Antigravity to write LaTeX, draw TikZ, analyze logs... (Paste screenshots with Ctrl+V or drop files)"
+              placeholder="Ask Claude, Antigravity, or Codex to write LaTeX, draw TikZ, analyze logs... (Paste screenshots with Ctrl+V or drop files)"
               onkeydown="handleComposerKeydown(event)"
               onpaste="handleComposerPaste(event)"
               class="w-full bg-transparent px-4 pt-3.5 pb-2 text-sm text-zinc-100 placeholder-zinc-500 resize-none focus:outline-none max-h-48 leading-relaxed"
@@ -543,8 +569,8 @@
                   <option value="thesis_monograph">thesis_monograph</option>
                   <option value="tikz_diagram">tikz_diagram</option>
                 </select>
-                <button type="button" onclick="openRemoteConnectModal()" class="flex items-center gap-1 px-2.5 py-1.5 rounded-lg hover:bg-zinc-800 text-xs text-zinc-300 transition" title="Connect or open Claude Web / Antigravity Web remote-session">
-                  <span>🔗</span><span>Remote Session</span>
+                <button type="button" onclick="openRemoteConnectModal()" class="flex items-center gap-1 px-2.5 py-1.5 rounded-lg hover:bg-zinc-800 text-xs text-zinc-300 transition" title="Connect or open Claude Web / Antigravity / Codex remote-session">
+                  <span>🔗</span><span>Remote</span>
                 </button>
               </div>
               <div class="flex items-center gap-2">
@@ -572,9 +598,10 @@
         <button onclick="togglePtyDrawer()" class="text-xs text-zinc-500 hover:text-zinc-200 px-1.5" title="Hide terminal drawer">✕</button>
       </div>
       <div class="flex items-center gap-1 flex-wrap">
-        <button id="btnPtyClaude" onclick="connectPty('claude')" class="px-2.5 py-1 rounded-lg bg-[#2a1f1a] hover:bg-[#382720] border border-[#d97757]/40 text-[11px] font-semibold text-[#f2a68d]">claude</button>
-        <button id="btnPtyAgy" onclick="connectPty('agy')" class="px-2.5 py-1 rounded-lg bg-[#132430] hover:bg-[#193040] border border-sky-500/40 text-[11px] font-semibold text-sky-300">agy</button>
-        <button id="btnPtyBash" onclick="connectPty('sh')" class="px-2.5 py-1 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-[11px] font-semibold text-zinc-200">shell</button>
+        <button id="btnPtyClaude" onclick="connectPty('claude')" class="px-2 py-1 rounded-lg bg-[#2a1f1a] hover:bg-[#382720] border border-[#d97757]/40 text-[11px] font-semibold text-[#f2a68d]">claude</button>
+        <button id="btnPtyAgy" onclick="connectPty('agy')" class="px-2 py-1 rounded-lg bg-[#132430] hover:bg-[#193040] border border-sky-500/40 text-[11px] font-semibold text-sky-300">agy</button>
+        <button id="btnPtyCodex" onclick="connectPty('codex')" class="px-2 py-1 rounded-lg bg-[#122620] hover:bg-[#18352c] border border-emerald-500/40 text-[11px] font-semibold text-emerald-300">codex</button>
+        <button id="btnPtyBash" onclick="connectPty('sh')" class="px-2 py-1 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-[11px] font-semibold text-zinc-200">shell</button>
         <button onclick="sendRemoteControlCommand()" class="px-2 py-1 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-[11px] text-amber-300" title="Send /remote-control to active CLI">/remote</button>
         <button onclick="detachPty()" class="px-2 py-1 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-[11px] text-zinc-300" title="Detach while keeping /remote-control alive">Detach</button>
         <button onclick="killPty()" class="px-2 py-1 rounded-lg bg-rose-950 hover:bg-rose-900 border border-rose-800/60 text-[11px] text-rose-200">Kill</button>
@@ -586,7 +613,7 @@
       </div>
     </aside>
 
-    <!-- Modal: Connect Remote Session (Claude Web & Antigravity Web) -->
+    <!-- Modal: Connect Remote Session (Claude Web, Antigravity Web & Codex Web) -->
     <div id="remoteConnectModal" class="hidden fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4">
       <div class="w-full max-w-md bg-[#18181b] border border-zinc-700 rounded-2xl p-5 space-y-4 shadow-2xl">
         <div class="flex items-center justify-between">
@@ -594,19 +621,22 @@
           <button onclick="closeRemoteConnectModal()" class="text-zinc-400 hover:text-zinc-100">✕</button>
         </div>
         <p class="text-xs text-zinc-400 leading-relaxed">
-          Link this chat session with <strong class="text-[#f2a68d]">Claude Web</strong> (<code>claude /remote-control</code>) or <strong class="text-sky-300">Antigravity Web</strong> (<code>agy /remote-control</code>). When you detach the PTY, the live remote session stays active on the web.
+          Link this chat session with <strong class="text-[#f2a68d]">Claude Web</strong>, <strong class="text-sky-300">Antigravity Web</strong>, or <strong class="text-emerald-300">Codex Web</strong>. Detaching the PTY keeps your remote web session alive.
         </p>
-        <div class="grid grid-cols-2 gap-2">
-          <button type="button" onclick="launchRemoteProvider('claude')" class="px-3 py-2 rounded-xl bg-[#2a1f1a] hover:bg-[#382720] border border-[#d97757]/50 text-xs font-semibold text-[#f2a68d]">
-            ✦ Launch Claude Web
+        <div class="grid grid-cols-3 gap-1.5">
+          <button type="button" onclick="launchRemoteProvider('claude')" class="px-2 py-2 rounded-xl bg-[#2a1f1a] hover:bg-[#382720] border border-[#d97757]/50 text-[11px] font-semibold text-[#f2a68d]">
+            ✦ Claude Web
           </button>
-          <button type="button" onclick="launchRemoteProvider('agy')" class="px-3 py-2 rounded-xl bg-[#132430] hover:bg-[#193040] border border-sky-500/50 text-xs font-semibold text-sky-300">
-            ◈ Launch Antigravity Web
+          <button type="button" onclick="launchRemoteProvider('agy')" class="px-2 py-2 rounded-xl bg-[#132430] hover:bg-[#193040] border border-sky-500/50 text-[11px] font-semibold text-sky-300">
+            ◈ Antigravity
+          </button>
+          <button type="button" onclick="launchRemoteProvider('codex')" class="px-2 py-2 rounded-xl bg-[#122620] hover:bg-[#18352c] border border-emerald-500/50 text-[11px] font-semibold text-emerald-300">
+            ⬡ Codex Web
           </button>
         </div>
         <div class="space-y-1.5">
           <label class="text-[11px] font-medium text-zinc-400">Remote Session URL (auto-captured from PTY or paste here)</label>
-          <input id="remoteUrlInput" type="url" placeholder="https://claude.ai/code/... or https://antigravity.google/..." class="w-full bg-[#111113] border border-zinc-700 rounded-xl px-3 py-2 text-xs text-zinc-100 focus:outline-none focus:border-zinc-500 font-mono" />
+          <input id="remoteUrlInput" type="url" placeholder="https://claude.ai/code/... | https://antigravity.google/... | https://chatgpt.com/codex" class="w-full bg-[#111113] border border-zinc-700 rounded-xl px-3 py-2 text-xs text-zinc-100 focus:outline-none focus:border-zinc-500 font-mono" />
         </div>
         <div class="flex items-center justify-end gap-2 pt-1">
           <button onclick="closeRemoteConnectModal()" class="px-3 py-1.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-xs text-zinc-300">Cancel</button>
@@ -1475,13 +1505,100 @@
       `;
     }
 
-    // --- TAB 5: Claude Web & Gemini Web–Style AI Agent Sessions + Multimodal + PTY ---
+    // --- TAB 5: Claude Web & Gemini Web–Style AI Agent Sessions + Model Pool + Multimodal + PTY ---
     let selectedAgentSessionId = null;
     let ptySocket = null;
     let ptyTerm = null;
     let activePtyId = null;
     let pendingAttachments = [];
     let currentRemoteUrl = '';
+    let modelPool = [];
+    let activeModelFilter = 'all';
+
+    function providerMeta(provider) {
+      if (provider === 'agy') {
+        return { icon: '◈', name: 'Antigravity', text: 'text-sky-300', dot: 'bg-sky-400', pill: 'bg-[#132430] border-sky-500/50 text-sky-300' };
+      }
+      if (provider === 'codex') {
+        return { icon: '⬡', name: 'Codex', text: 'text-emerald-300', dot: 'bg-emerald-400', pill: 'bg-[#122620] border-emerald-500/50 text-emerald-300' };
+      }
+      return { icon: '✦', name: 'Claude', text: 'text-[#f2a68d]', dot: 'bg-[#d97757]', pill: 'bg-[#2a1f1a] border-[#d97757]/50 text-[#f2a68d]' };
+    }
+
+    async function loadModelPool() {
+      if (modelPool.length) return;
+      const res = await fetch('/api/agent/models');
+      if (!res.ok) return;
+      const data = await res.json();
+      modelPool = data.models || [];
+      renderModelPool();
+    }
+
+    function toggleModelPoolPopover() {
+      const pop = document.getElementById('modelPoolPopover');
+      pop.classList.toggle('hidden');
+      if (!pop.classList.contains('hidden')) {
+        loadModelPool().then(() => renderModelPool());
+      }
+    }
+
+    function filterModelPool(provider) {
+      activeModelFilter = provider;
+      document.querySelectorAll('[data-pool-tab]').forEach(btn => {
+        const isSel = btn.getAttribute('data-pool-tab') === provider;
+        btn.classList.toggle('bg-zinc-700', isSel);
+        btn.classList.toggle('bg-zinc-900', !isSel);
+      });
+      renderModelPool();
+    }
+
+    function renderModelPool() {
+      const list = document.getElementById('modelPoolList');
+      if (!list) return;
+      const currentId = document.getElementById('activeChatModelId').value;
+      const filtered = activeModelFilter === 'all'
+        ? modelPool
+        : modelPool.filter(m => m.provider === activeModelFilter);
+      list.innerHTML = filtered.map(m => {
+        const pm = providerMeta(m.provider);
+        const sel = m.id === currentId;
+        return `<button type="button" data-model-id="${escHtml(m.id)}" onclick="selectPoolModel('${escHtml(m.id)}')" class="w-full text-left p-2.5 rounded-xl border transition flex items-start gap-2.5 ${
+          sel ? 'bg-[#25252d] border-zinc-500' : 'bg-[#131317] hover:bg-[#1e1e25] border-zinc-800/80'
+        }">
+          <span class="mt-0.5 text-sm ${pm.text}">${pm.icon}</span>
+          <div class="flex-1 min-w-0">
+            <div class="flex items-center justify-between gap-2">
+              <span class="text-xs font-semibold text-zinc-100">${escHtml(m.label)}</span>
+              <span class="text-[10px] px-1.5 py-0.5 rounded border ${pm.pill}">${escHtml(m.tier)}</span>
+            </div>
+            <div class="text-[11px] text-zinc-400 mt-0.5 leading-snug">${escHtml(m.best_for)}</div>
+          </div>
+        </button>`;
+      }).join('');
+    }
+
+    function selectPoolModel(modelId) {
+      const found = modelPool.find(m => m.id === modelId);
+      if (!found) return;
+      const pm = providerMeta(found.provider);
+      document.getElementById('activeChatAgentSelect').value = found.provider;
+      document.getElementById('activeChatModelId').value = found.id;
+      document.getElementById('activeModelIcon').textContent = pm.icon;
+      document.getElementById('activeModelIcon').className = pm.text;
+      document.getElementById('activeModelLabel').textContent = found.label;
+      document.getElementById('activeModelTier').textContent = found.tier;
+      document.getElementById('modelPoolPopover').classList.add('hidden');
+      renderModelPool();
+      showToast(`Selected model: ${found.label} (${found.cli} CLI)`);
+    }
+
+    document.addEventListener('click', (e) => {
+      const pop = document.getElementById('modelPoolPopover');
+      const btn = document.getElementById('btnModelPoolPicker');
+      if (pop && !pop.classList.contains('hidden') && !pop.contains(e.target) && !btn.contains(e.target)) {
+        pop.classList.add('hidden');
+      }
+    });
 
     function escHtml(str) {
       return String(str || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
@@ -1513,11 +1630,11 @@
             <span>·</span>
             <span class="text-sky-300">◈ Antigravity</span>
             <span>·</span>
-            <span class="text-emerald-400">30 MCP Tools</span>
+            <span class="text-emerald-300">⬡ Codex</span>
           </div>
           <h3 class="text-2xl font-semibold tracking-tight text-zinc-100">What are we writing today?</h3>
           <p class="text-xs text-zinc-400 max-w-md mx-auto leading-relaxed">
-            Paste screenshots (<kbd class="px-1.5 py-0.5 rounded bg-zinc-800 text-zinc-200 font-mono">Ctrl+V</kbd>), drop PDFs or experiment CSV logs, apply mandatory <code class="text-zinc-300">skills/</code>, or connect directly to <strong>Claude Web</strong> &amp; <strong>Antigravity Web</strong>.
+            Pick any model from the <strong>Claude · Antigravity · Codex</strong> pool, paste screenshots (<kbd class="px-1.5 py-0.5 rounded bg-zinc-800 text-zinc-200 font-mono">Ctrl+V</kbd>), drop PDFs or CSV logs, and connect to Remote Web Sessions.
           </p>
           <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 max-w-xl mx-auto text-left">
             <button onclick="fillQuickPrompt('Read our BibTeX papers with read_cited_paper and draft Section 2 Related Work following skills/ieee_conference.md.')" class="p-3.5 rounded-2xl bg-[#18181c] hover:bg-[#202026] border border-zinc-800/90 transition space-y-1">
@@ -1558,6 +1675,7 @@
     }
 
     async function loadAgentSessions(autoSelect = true) {
+      loadModelPool();
       const agent = document.getElementById('agentFilterSelect').value;
       const hasCommit = document.getElementById('agentHasCommitCheck').checked;
       const params = new URLSearchParams();
@@ -1575,19 +1693,18 @@
         return;
       }
       list.innerHTML = sessions.map(s => {
-        const isClaude = s.agent_name === 'claude';
-        const dotCls = isClaude ? 'bg-[#d97757]' : 'bg-sky-400';
+        const pm = providerMeta(s.agent_name);
         const active = s.id === selectedAgentSessionId;
         return `<div data-session-id="${s.id}" onclick="selectAgentSession(${s.id})" class="group px-3 py-2.5 rounded-xl cursor-pointer transition ${
           active ? 'bg-[#24242b] text-zinc-100' : 'text-zinc-300 hover:bg-[#1e1e24]'
         }">
           <div class="flex items-center gap-2">
-            <span class="w-2 h-2 rounded-full shrink-0 ${dotCls}"></span>
+            <span class="w-2 h-2 rounded-full shrink-0 ${pm.dot}"></span>
             <span class="text-xs font-medium truncate flex-1">${escHtml(s.session_title)}</span>
           </div>
           <div class="flex items-center justify-between mt-1 pl-4 text-[10px] text-zinc-500">
-            <span>${escHtml(s.agent_name)} · ${(s.created_at || '').slice(0, 10)}</span>
-            <span class="flex items-center gap-1">
+            <span class="truncate">${escHtml(s.model_name || s.agent_name)} · ${(s.created_at || '').slice(0, 10)}</span>
+            <span class="flex items-center gap-1 shrink-0">
               ${s.remote_url ? '<span title="Connected to Remote Web Session">🔗</span>' : ''}
               ${s.commit_sha ? `<span class="font-mono text-amber-400/90">${escHtml(s.commit_sha.slice(0, 7))}</span>` : ''}
             </span>
@@ -1619,7 +1736,18 @@
       const messages = data.messages || [];
       currentRemoteUrl = s.remote_url || '';
 
-      document.getElementById('activeChatAgentSelect').value = s.agent_name === 'agy' ? 'agy' : 'claude';
+      const pm = providerMeta(s.agent_name);
+      document.getElementById('activeChatAgentSelect').value = s.agent_name;
+      if (s.model_name) {
+        const matched = modelPool.find(m => m.id === s.model_name);
+        if (matched) {
+          document.getElementById('activeChatModelId').value = matched.id;
+          document.getElementById('activeModelIcon').textContent = pm.icon;
+          document.getElementById('activeModelIcon').className = pm.text;
+          document.getElementById('activeModelLabel').textContent = matched.label;
+          document.getElementById('activeModelTier').textContent = matched.tier;
+        }
+      }
       document.getElementById('agentDetailTitle').textContent = s.session_title;
 
       const links = [];
@@ -1628,10 +1756,11 @@
       }
       if (s.remote_url) {
         const isClaudeWeb = s.remote_url.includes('claude.ai');
-        const label = isClaudeWeb ? 'Open in Claude Web ↗' : 'Open in Antigravity Web ↗';
+        const isCodexWeb = s.remote_url.includes('chatgpt.com') || s.remote_url.includes('codex');
+        const label = isClaudeWeb ? 'Open in Claude Web ↗' : (isCodexWeb ? 'Open in Codex Web ↗' : 'Open in Antigravity Web ↗');
         const cls = isClaudeWeb
           ? 'bg-[#2a1f1a] hover:bg-[#382720] border-[#d97757]/50 text-[#f2a68d]'
-          : 'bg-[#132430] hover:bg-[#193040] border-sky-500/50 text-sky-300';
+          : (isCodexWeb ? 'bg-[#122620] hover:bg-[#18352c] border-emerald-500/50 text-emerald-300' : 'bg-[#132430] hover:bg-[#193040] border-sky-500/50 text-sky-300');
         links.push(`<a id="activeRemoteWebLink" href="${escHtml(s.remote_url)}" target="_blank" rel="noopener" class="px-2.5 py-1 rounded-xl border text-[11px] font-medium transition ${cls}">🔗 ${label}</a>`);
       } else {
         links.push(`<button onclick="openRemoteConnectModal('${escHtml(s.agent_name)}')" class="px-2.5 py-1 rounded-xl bg-[#1c1c21] hover:bg-[#27272e] border border-zinc-700/80 text-[11px] text-zinc-300">🔗 Connect Remote</button>`);
@@ -1639,10 +1768,8 @@
       document.getElementById('agentDetailLinks').innerHTML = links.join('');
       document.getElementById('agentCommitDiffBox').classList.add('hidden');
 
-      const isClaude = s.agent_name === 'claude';
-      const avatarBadge = isClaude
-        ? '<div class="w-7 h-7 rounded-full bg-[#2a1f1a] border border-[#d97757]/50 text-[#f2a68d] flex items-center justify-center text-xs shrink-0">✦</div>'
-        : '<div class="w-7 h-7 rounded-full bg-[#132430] border border-sky-500/50 text-sky-300 flex items-center justify-center text-xs shrink-0">◈</div>';
+      const avatarBadge = `<div class="w-7 h-7 rounded-full border flex items-center justify-center text-xs shrink-0 ${pm.pill}">${pm.icon}</div>`;
+      const speakerLabel = s.model_name ? `${pm.name} · ${s.model_name}` : pm.name;
 
       const toolAccordion = actions.length ? `
         <details class="rounded-xl bg-[#17171b] border border-zinc-800/90 px-3.5 py-2 text-xs">
@@ -1668,7 +1795,7 @@
           <div class="flex items-start gap-3.5">
             ${avatarBadge}
             <div class="flex-1 min-w-0 space-y-2.5 pt-0.5">
-              <div class="text-xs font-semibold ${isClaude ? 'text-[#f2a68d]' : 'text-sky-300'}">${isClaude ? 'Claude' : 'Antigravity'}</div>
+              <div class="text-xs font-semibold ${pm.text}">${escHtml(speakerLabel)}</div>
               ${toolAccordion}
               ${s.agent_response_summary ? `<div class="text-sm text-zinc-200 leading-relaxed whitespace-pre-wrap">${escHtml(s.agent_response_summary)}</div>` : ''}
             </div>
@@ -1690,7 +1817,7 @@
             <div class="flex items-start gap-3.5">
               ${avatarBadge}
               <div class="flex-1 min-w-0 space-y-2 pt-0.5">
-                <div class="text-xs font-semibold ${isClaude ? 'text-[#f2a68d]' : 'text-sky-300'}">${isClaude ? 'Claude' : 'Antigravity'}</div>
+                <div class="text-xs font-semibold ${pm.text}">${escHtml(speakerLabel)}</div>
                 ${attHtml}
                 <div class="text-sm text-zinc-200 leading-relaxed whitespace-pre-wrap">${escHtml(m.content)}</div>
               </div>
@@ -1795,6 +1922,7 @@
       if (!rawText && !pendingAttachments.length) return;
       const content = skill ? `[Skill: skills/${skill}.md]\n${rawText}` : rawText;
       const agent = document.getElementById('activeChatAgentSelect').value || 'claude';
+      const modelId = document.getElementById('activeChatModelId').value || null;
 
       if (!selectedAgentSessionId) {
         const title = (rawText || pendingAttachments[0]?.original_name || 'New Chat').slice(0, 60);
@@ -1803,6 +1931,7 @@
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             agent_name: agent,
+            model_name: modelId,
             session_title: title,
             user_intent: '',
             agent_response_summary: '',
@@ -1838,7 +1967,7 @@
 
     function openRemoteConnectModal(provider) {
       if (provider) {
-        document.getElementById('activeChatAgentSelect').value = provider === 'agy' ? 'agy' : 'claude';
+        document.getElementById('activeChatAgentSelect').value = provider;
       }
       document.getElementById('remoteUrlInput').value = currentRemoteUrl || '';
       document.getElementById('remoteConnectModal').classList.remove('hidden');
@@ -1849,7 +1978,12 @@
     }
 
     function launchRemoteProvider(provider) {
-      const defaultUrl = provider === 'claude' ? 'https://claude.ai/code' : 'https://antigravity.google/';
+      const urls = {
+        claude: 'https://claude.ai/code',
+        agy: 'https://antigravity.google/',
+        codex: 'https://chatgpt.com/codex',
+      };
+      const defaultUrl = urls[provider] || urls.claude;
       document.getElementById('remoteUrlInput').value = defaultUrl;
       if (ptySocket && ptySocket.readyState === 1) {
         ptySocket.send('/remote-control\n');
@@ -1870,15 +2004,26 @@
 
     async function saveRemoteSessionUrl() {
       const url = document.getElementById('remoteUrlInput').value.trim();
-      if (!url) return showToast('Enter a Claude Web or Antigravity Web URL', true);
-      const agent = url.includes('antigravity') ? 'agy' : (document.getElementById('activeChatAgentSelect').value || 'claude');
+      if (!url) return showToast('Enter a Claude, Antigravity, or Codex Web URL', true);
+      const agent = url.includes('antigravity')
+        ? 'agy'
+        : (url.includes('chatgpt.com') || url.includes('codex')
+            ? 'codex'
+            : (document.getElementById('activeChatAgentSelect').value || 'claude'));
+      const modelId = document.getElementById('activeChatModelId').value || null;
       if (!selectedAgentSessionId) {
+        const titles = {
+          claude: 'Claude Web Remote Session',
+          agy: 'Antigravity Web Remote Session',
+          codex: 'Codex Web Remote Session',
+        };
         const res = await fetch('/api/agent/sessions', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             agent_name: agent,
-            session_title: agent === 'claude' ? 'Claude Web Remote Session' : 'Antigravity Web Remote Session',
+            model_name: modelId,
+            session_title: titles[agent] || 'Remote Web Session',
             user_intent: 'Connected remote web session',
             agent_response_summary: `Linked live remote session: ${url}`,
             remote_url: url,

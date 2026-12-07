@@ -400,3 +400,24 @@ def test_multimodal_chat_attachments_messages_and_remote_connect(
     assert len(detail["messages"]) == 2
     assert detail["messages"][0]["attachments"][0]["is_image"] is True
     assert detail["session"]["remote_url"] == "https://claude.ai/code/session_live_123"
+
+    # Full Model Pool API returns Claude, Antigravity, and Codex models
+    assert "codex" in ALLOWED_PTY_COMMANDS
+    models_res = client.get("/api/agent/models")
+    assert models_res.status_code == 200
+    providers = {m["provider"] for m in models_res.json()["models"]}
+    assert providers == {"claude", "agy", "codex"}
+
+    # Persist selected model_name on new session
+    codex_sess = client.post(
+        "/api/agent/sessions",
+        json={
+            "agent_name": "codex",
+            "model_name": "gpt-5-codex",
+            "session_title": "Codex TikZ Generator",
+            "user_intent": "Generate TikZ diagram",
+            "agent_response_summary": "Done.",
+        },
+    ).json()
+    assert codex_sess["model_name"] == "gpt-5-codex"
+    assert "sse_codex" in client.get("/api/mcp/tools").json()["configs"]
