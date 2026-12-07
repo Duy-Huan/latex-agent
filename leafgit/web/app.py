@@ -217,6 +217,35 @@ class NotebookLMNoteRequest(BaseModel):
     kind: str = "note"
 
 
+class GitMergeBranchRequest(BaseModel):
+    branch: str
+
+
+class OrcaConfigRequest(BaseModel):
+    bridge_url: str | None = None
+    auth_token: str | None = None
+    enabled: bool | None = None
+    default_worktree: str | None = None
+
+
+class OrcaDispatchRequest(BaseModel):
+    prompt: str
+    agent: str = "auto"
+    worktree_mode: str | None = None
+    model: str | None = None
+    effort: str | None = None
+
+
+class OrcaFleetRequest(BaseModel):
+    objective: str = ""
+    subtasks: list[dict[str, str]]
+
+
+class OrcaFollowupRequest(BaseModel):
+    message: str
+    interrupt: bool = False
+
+
 def _safe_path(root: Path, rel_path: str) -> Path:
     resolved_root = root.resolve()
     target = (resolved_root / rel_path).resolve()
@@ -266,7 +295,7 @@ def create_app(config_dir: Path | None = None, auth_token: str | None = None) ->
     from leafgit.sync_engine import AutoSyncDaemon, SyncEngine
     from leafgit.web.pty_manager import PtyManager
 
-    fastapi_app = FastAPI(title="LeafGit Web IDE & Sync Dashboard", version="1.3.0")
+    fastapi_app = FastAPI(title="LeafGit Web IDE & Sync Dashboard", version="1.4.0")
     bus = EventBus(config_dir=config_dir)
     session_store = AgentSessionStore(config_dir=config_dir)
     pty_manager = PtyManager()
@@ -1821,6 +1850,200 @@ def create_app(config_dir: Path | None = None, auth_token: str | None = None) ->
             )
         )
         return {"project": proj.name, "deleted": note_id}
+
+    @fastapi_app.get("/api/git/worktrees")
+    def git_worktrees_api() -> dict[str, Any]:
+        proj = _active_project()
+        gm = GitManager(proj.path)
+        wts = gm.list_worktrees()
+        attention = sum(1 for w in wts if not w["is_current"] and w["freshness"] != "synced")
+        return {"project": proj.name, "worktrees": wts, "attention_count": attention}
+
+    @fastapi_app.get("/api/git/file-freshness")
+    def git_file_freshness_api(path: str = Query(..., min_length=1)) -> dict[str, Any]:
+        proj = _active_project()
+        return {"project": proj.name, **GitManager(proj.path).file_freshness(path)}
+
+    @fastapi_app.get("/api/git/worktree-diff")
+    def git_worktree_diff_api(
+        branch: str = Query(..., min_length=1),
+        path: str | None = Query(None),
+    ) -> dict[str, Any]:
+        from leafgit.git_ops import GitError
+
+        proj = _active_project()
+        try:
+            diff_text = GitManager(proj.path).worktree_diff(target_branch=branch, file_path=path)
+        except GitError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        return {"project": proj.name, "branch": branch, "path": path, "diff": diff_text}
+
+    @fastapi_app.post("/api/git/merge-branch")
+    async def git_merge_branch_api(req: GitMergeBranchRequest) -> dict[str, Any]:
+        from leafgit.git_ops import GitError
+
+        proj = _active_project()
+        try:
+            res = GitManager(proj.path).merge_branch(req.branch)
+        except GitError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        await bus.publish(
+            SyncEvent(
+                event_type="worktree_merged",
+                project=proj.name,
+                message=f"[worktree] Merged branch '{req.branch}' -> HEAD {res['head_sha']}",
+                payload=res,
+            )
+        )
+        return {"project": proj.name, **res}
+
+    @fastapi_app.get("/api/orca/status")
+    def orca_status_api() -> dict[str, Any]:
+        from leafgit.orca_pool import OrcaPoolClient
+
+        proj = _active_project()
+        return {"project": proj.name, **OrcaPoolClient(proj.path).status()}
+
+    @fastapi_app.post("/api/orca/config")
+    async def orca_config_api(req: OrcaConfigRequest) -> dict[str, Any]:
+        from leafgit.orca_pool import OrcaPoolClient
+
+        proj = _active_project()
+        try:
+            res = OrcaPoolClient(proj.path).configure(
+                bridge_url=req.bridge_url,
+                auth_token=req.auth_token,
+                enabled=req.enabled,
+                default_worktree=req.default_worktree,
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        await bus.publish(
+            SyncEvent(
+                event_type="orca_pool_updated",
+                project=proj.name,
+                message=f"[orca] Updated bridge config (enabled={res['enabled']})",
+                payload=res,
+            )
+        )
+        return {"project": proj.name, **res}
+
+    @fastapi_app.get("/api/orca/sidecar")
+    def orca_sidecar_api() -> dict[str, Any]:
+        from leafgit.orca_pool import ORCA_SIDECAR_SCRIPT
+
+        return {
+            "filename": "leafgit_orca_sidecar.py",
+            "command": "python3 leafgit_orca_sidecar.py --port 8766 --leafgit-url http://leafgit:8765",
+            "script": ORCA_SIDECAR_SCRIPT,
+        }
+
+    @fastapi_app.post("/api/orca/dispatch")
+    async def orca_dispatch_api(req: OrcaDispatchRequest) -> dict[str, Any]:
+        from leafgit.orca_pool import OrcaPoolClient, OrcaPoolError
+
+        proj = _active_project()
+        try:
+            worker = OrcaPoolClient(proj.path).dispatch(
+                prompt=req.prompt,
+                agent=req.agent,
+                worktree_mode=req.worktree_mode,
+                model=req.model,
+                effort=req.effort,
+                session_store=session_store,
+                project=proj.name,
+            )
+        except (ValueError, OrcaPoolError) as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        await bus.publish(
+            SyncEvent(
+                event_type="orca_pool_updated",
+                project=proj.name,
+                message=f"[orca] Dispatched {worker['dispatch_id']} ({worker['agent']})",
+                payload=worker,
+            )
+        )
+        return {"project": proj.name, "worker": worker}
+
+    @fastapi_app.post("/api/orca/fleet")
+    async def orca_fleet_api(req: OrcaFleetRequest) -> dict[str, Any]:
+        from leafgit.orca_pool import OrcaPoolClient, OrcaPoolError
+
+        proj = _active_project()
+        try:
+            res = OrcaPoolClient(proj.path).dispatch_fleet(
+                objective=req.objective,
+                subtasks=req.subtasks,
+                session_store=session_store,
+                project=proj.name,
+            )
+        except (ValueError, OrcaPoolError) as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        await bus.publish(
+            SyncEvent(
+                event_type="orca_pool_updated",
+                project=proj.name,
+                message=f"[orca] Dispatched fleet ({res['count']} parallel workers)",
+                payload=res,
+            )
+        )
+        return {"project": proj.name, **res}
+
+    @fastapi_app.post("/api/orca/workers/{dispatch_id}/send")
+    async def orca_send_api(dispatch_id: str, req: OrcaFollowupRequest) -> dict[str, Any]:
+        from leafgit.orca_pool import OrcaPoolClient, OrcaPoolError
+
+        proj = _active_project()
+        try:
+            res = OrcaPoolClient(proj.path).send_followup(
+                dispatch_id=dispatch_id, message=req.message, interrupt=req.interrupt
+            )
+        except (ValueError, OrcaPoolError) as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        return {"project": proj.name, **res}
+
+    @fastapi_app.post("/api/orca/workers/{dispatch_id}/sync")
+    async def orca_sync_api(dispatch_id: str) -> dict[str, Any]:
+        from leafgit.orca_pool import OrcaPoolClient, OrcaPoolError
+
+        proj = _active_project()
+        try:
+            res = OrcaPoolClient(proj.path).sync_worker(
+                dispatch_id=dispatch_id, session_store=session_store, project=proj.name
+            )
+        except OrcaPoolError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        await bus.publish(
+            SyncEvent(
+                event_type="remote_sync_turn",
+                project=proj.name,
+                message=f"[orca] Synced output from {dispatch_id}",
+                payload=res["session"],
+            )
+        )
+        return {"project": proj.name, **res}
+
+    @fastapi_app.delete("/api/orca/workers/{dispatch_id}")
+    async def orca_stop_api(
+        dispatch_id: str,
+        release: bool = Query(False),
+    ) -> dict[str, Any]:
+        from leafgit.orca_pool import OrcaPoolClient, OrcaPoolError
+
+        proj = _active_project()
+        try:
+            res = OrcaPoolClient(proj.path).stop_worker(dispatch_id=dispatch_id, release=release)
+        except OrcaPoolError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        await bus.publish(
+            SyncEvent(
+                event_type="orca_pool_updated",
+                project=proj.name,
+                message=f"[orca] Worker {dispatch_id} -> {res['status']}",
+                payload=res,
+            )
+        )
+        return {"project": proj.name, **res}
 
     @fastapi_app.get("/api/events")
     def get_events(limit: int = Query(50, ge=1, le=200)) -> dict[str, Any]:
