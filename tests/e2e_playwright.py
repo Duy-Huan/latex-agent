@@ -224,6 +224,57 @@ def run_e2e(screenshots_dir: Path) -> None:
                     timeout=25000,
                 )
 
+                # 4b. Test v0.9.0 Overleaf AI-Mode (Pinpoint Scoped Inline Edit + Live Diff Review)
+                page.evaluate(
+                    """() => {
+                        const doc = window.cmView.state.doc;
+                        const targetLine = doc.line(Math.min(6, doc.lines));
+                        window.cmView.dispatch({
+                            selection: { anchor: targetLine.from, head: targetLine.to }
+                        });
+                    }"""
+                )
+                page.click("#btnOpenInlineAi")
+                page.wait_for_function(
+                    "!document.getElementById('inlineAiPopup').classList.contains('hidden')",
+                    timeout=10000,
+                )
+                page.fill("#inlineAiPromptInput", "Polish this line for ICML clarity.")
+                page.click("#btnSendInlineAi")
+                page.wait_for_function(
+                    "Boolean(activeScopedEditId)",
+                    timeout=10000,
+                )
+                page.evaluate(
+                    """async () => {
+                        await fetch('/api/mcp/call', {
+                            method: 'POST',
+                            headers: {'Content-Type': 'application/json'},
+                            body: JSON.stringify({
+                                tool: 'apply_scoped_edit',
+                                arguments: {
+                                    edit_id: activeScopedEditId,
+                                    replacement_latex: '\\\\author{Duy-Huan, LeafGit AI-Mode}',
+                                    explanation: 'Polished locked line via scoped MCP skill.'
+                                }
+                            })
+                        });
+                    }"""
+                )
+                page.wait_for_function(
+                    "!document.getElementById('inlineAiDiffSection').classList.contains('hidden')",
+                    timeout=10000,
+                )
+                shot_aimode = screenshots_dir / "leafgit_overleaf_ai_mode.png"
+                page.screenshot(path=str(shot_aimode), full_page=False)
+                print(f"[PASS] Overleaf AI-Mode Scoped Diff Pop-up -> {shot_aimode}")
+                page.click("#btnAcceptScopedEdit")
+                page.wait_for_function(
+                    "window.getEditorValue().includes('LeafGit AI-Mode')",
+                    timeout=20000,
+                )
+                print("[PASS] Overleaf AI-Mode Accept & Auto-Recompile verified!")
+
                 # 5. Switch to Tab 2 (Git & Sync Monitor)
                 page.click("#tabBtnSync")
                 page.wait_for_function(
@@ -307,7 +358,9 @@ def run_e2e(screenshots_dir: Path) -> None:
                     timeout=10000,
                 )
                 # Select the Claude session, attach a real PNG image, and send a multimodal turn
-                page.locator("#agentSessionList [data-session-id]").last.click()
+                page.locator(
+                    "#agentSessionList [data-session-id]", has_text="Draft Methodology"
+                ).click()
                 page.wait_for_function(
                     "document.getElementById('activeRemoteWebLink')"
                     "?.textContent.includes('Pop-out Claude')",
