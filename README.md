@@ -5,8 +5,14 @@
 1. **CLI (`lgit`)**: Manage multiple local GitHub LaTeX paper repos, auto-backup Git commits before Overleaf pulls, compile locally with TeX Live, and sync bidirectionally with Overleaf Free (powered by [`dylantmoore/overleaf-cli`](https://github.com/dylantmoore/overleaf-cli)).
 2. **MCP Server (`FastMCP` over `stdio`)**: Lets AI Agents (Claude Code, Antigravity) read/write `.tex`/`.bib` files, compile locally and inspect structured TeX diagnostics, commit/push to GitHub, and pull/push Overleaf.
 3. **Web IDE & Sync Dashboard (`FastAPI` + `WebSocket`)**:
-   - **Tab 1 — LaTeX IDE & PDF**: Overleaf-style split pane (file tree + CodeMirror 6 editor + live PDF preview + `Ctrl+S` save & compile + error/warning diagnostics).
-   - **Tab 2 — Git & Sync Monitor**: Branch status, working-tree diff, commit/push form, commit log, Overleaf session cookie manager, and real-time WebSocket event feed synced with CLI and MCP.
+   - **Tab 1 — LaTeX IDE & PDF**: Overleaf-style split pane (file tree + CodeMirror 6 editor + live PDF preview + `Ctrl+S` save & compile + Find/Grep/Replace + error diagnostics).
+   - **Tab 2 — Git & Sync Monitor**: 3-Way Git <-> Overleaf sync, worktree parity, GitTree graph, commit/push form, and real-time WebSocket event feed.
+   - **Tab 3 — MCP Server Playground**: 30 official Dual-Mode MCP tools (`stdio` + `/mcp/sse`).
+   - **Tab 4 — Visual Reference Manager**: Google Scholar BibTeX sync/normalizer, Semantic Scholar / Crossref enrichment, `pypdf` paper reader & citation verifier.
+   - **Tab 5 — AI Sessions & Live Model Pool**: Claude Web / Antigravity-style multimodal chat (paste images, drag-drop files, live Model Pool for Claude / Antigravity / Codex, Remote Web Sessions & interactive PTY terminal).
+   - **Tab 6 — PaperOrchestra, Skills & Reviewer Revision Matrix**: 5-stage scientific writing pipeline, `.paper_materials/` & `skills/` Overleaf isolation, standalone TikZ `images/` generator, and 4-column Point-by-Point Revision Matrix.
+
+> **📖 Tài liệu hướng dẫn sử dụng đầy đủ (kèm 9 ảnh chụp màn hình & sổ tay CLI `lgit`):** xem tại **[`docs/USER_GUIDE.md`](docs/USER_GUIDE.md)**.
 
 ---
 
