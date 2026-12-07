@@ -83,6 +83,23 @@ class ReplaceRequest(BaseModel):
     file_path: str | None = None
 
 
+class BibSearchRequest(BaseModel):
+    query: str
+    proxy: str | None = None
+
+
+class BibAddRequest(BaseModel):
+    bib_file: str = "refs.bib"
+    raw_bibtex: str
+
+
+class BibNormalizeRequest(BaseModel):
+    bib_file: str = "refs.bib"
+    sync_scholar: bool = True
+    cite_key: str | None = None
+    proxy: str | None = None
+
+
 def _safe_path(root: Path, rel_path: str) -> Path:
     resolved_root = root.resolve()
     target = (resolved_root / rel_path).resolve()
@@ -446,6 +463,93 @@ def create_app(config_dir: Path | None = None, auth_token: str | None = None) ->
     async def daemon_stop() -> dict[str, Any]:
         await daemon.stop()
         return daemon.status()
+
+    @fastapi_app.get("/api/bib")
+    def bib_list_api(bib_file: str = Query("refs.bib")) -> dict[str, Any]:
+        from leafgit.bib_manager import BibManager
+
+        proj = _active_project()
+        bib_files = [
+            p.relative_to(proj.path).as_posix()
+            for p in sorted(proj.path.rglob("*.bib"))
+            if not any(part in IGNORED_DIRS for part in p.relative_to(proj.path).parts)
+        ]
+        target = _safe_path(proj.path, bib_file)
+        entries = BibManager().list_entries(target)
+        return {
+            "project": proj.name,
+            "bib_file": bib_file,
+            "bib_files": bib_files or [bib_file],
+            "entries": [e.model_dump() for e in entries],
+        }
+
+    @fastapi_app.post("/api/bib/search")
+    def bib_search_api(req: BibSearchRequest) -> dict[str, Any]:
+        from leafgit.bib_manager import ScholarBibClient, ScholarRateLimitError
+
+        client = ScholarBibClient(proxy=req.proxy)
+        try:
+            res = client.search_and_fetch_bibtex(req.query)
+        except ScholarRateLimitError as exc:
+            raise HTTPException(status_code=429, detail=str(exc)) from exc
+        if res is None:
+            raise HTTPException(
+                status_code=404, detail="No matching paper found on Google Scholar."
+            )
+        return res.model_dump()
+
+    @fastapi_app.post("/api/bib/add")
+    def bib_add_api(req: BibAddRequest) -> dict[str, Any]:
+        from leafgit.bib_manager import BibManager
+
+        proj = _active_project()
+        target = _safe_path(proj.path, req.bib_file)
+        try:
+            entry = BibManager().add_entry(target, req.raw_bibtex)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        bus.publish_sync(
+            SyncEvent(
+                event_type="bib_updated",
+                project=proj.name,
+                message=f"Added reference '{entry.cite_key}' to {req.bib_file}",
+                payload={"cite_key": entry.cite_key},
+            )
+        )
+        return entry.model_dump()
+
+    @fastapi_app.post("/api/bib/normalize")
+    def bib_normalize_api(req: BibNormalizeRequest) -> dict[str, Any]:
+        from leafgit.bib_manager import BibManager, ScholarBibClient, ScholarRateLimitError
+
+        proj = _active_project()
+        target = _safe_path(proj.path, req.bib_file)
+        mgr = BibManager(scholar_client=ScholarBibClient(proxy=req.proxy))
+        try:
+            report = mgr.normalize_file(
+                target, sync_scholar=req.sync_scholar, cite_key=req.cite_key
+            )
+        except ScholarRateLimitError as exc:
+            raise HTTPException(status_code=429, detail=str(exc)) from exc
+        bus.publish_sync(
+            SyncEvent(
+                event_type="bib_updated",
+                project=proj.name,
+                message=f"Normalized {report['total']} reference(s) in {req.bib_file}",
+                payload=report,
+            )
+        )
+        return report
+
+    @fastapi_app.delete("/api/bib/{cite_key}")
+    def bib_delete_api(cite_key: str, bib_file: str = Query("refs.bib")) -> dict[str, str]:
+        from leafgit.bib_manager import BibManager
+
+        proj = _active_project()
+        target = _safe_path(proj.path, bib_file)
+        if not BibManager().delete_entry(target, cite_key):
+            raise HTTPException(status_code=404, detail=f"Reference '{cite_key}' not found.")
+        return {"deleted": cite_key}
 
     @fastapi_app.get("/api/mcp/tools")
     def mcp_tools() -> dict[str, Any]:

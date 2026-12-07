@@ -272,3 +272,52 @@ def test_sync_3way_dry_run_and_daemon_cli(
     monkeypatch.setattr(time, "sleep", MagicMock(side_effect=KeyboardInterrupt))
     res_loop = runner.invoke(cli.app, ["daemon", "--interval", "10", "--no-github"])
     assert res_loop.exit_code != 0
+
+
+def test_bib_cli_commands(
+    config_dir: Path, sample_git_repo: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from leafgit import bib_manager
+
+    runner.invoke(
+        cli.app,
+        ["project", "add", "paper1", str(sample_git_repo), "--overleaf-id", "ol_123"],
+    )
+
+    # list existing & empty
+    res_list = runner.invoke(cli.app, ["bib", "list"])
+    assert res_list.exit_code == 0
+    assert "smith2025" in res_list.output
+
+    res_empty = runner.invoke(cli.app, ["bib", "list", "--bib", "empty.bib"])
+    assert res_empty.exit_code == 0
+    assert "No references" in res_empty.output
+
+    # search + --add
+    fake_client = MagicMock()
+    fake_client.search_and_fetch_bibtex.return_value = bib_manager.ScholarResult(
+        title="Attention Is All You Need",
+        bibtex=(
+            "@inproceedings{vaswani2017,\n  title={Attention Is All You Need},\n  year={2017}\n}"
+        ),
+        scholar_url="https://scholar.google.com/scholar?q=Attention",
+        paper_url="https://arxiv.org/abs/1706.03762",
+    )
+    monkeypatch.setattr(bib_manager, "ScholarBibClient", lambda **kw: fake_client)
+
+    res_search = runner.invoke(cli.app, ["bib", "search", "Attention", "--add"])
+    assert res_search.exit_code == 0
+    assert "vaswani2017" in res_search.output
+
+    # search not found & rate limit error
+    fake_client.search_and_fetch_bibtex.return_value = None
+    assert runner.invoke(cli.app, ["bib", "search", "missing"]).exit_code == 1
+
+    fake_client.search_and_fetch_bibtex.side_effect = bib_manager.ScholarRateLimitError("429")
+    assert runner.invoke(cli.app, ["bib", "search", "blocked"]).exit_code == 1
+    assert runner.invoke(cli.app, ["bib", "normalize"]).exit_code == 1
+
+    # normalize local (--no-scholar)
+    res_norm = runner.invoke(cli.app, ["bib", "normalize", "--no-scholar"])
+    assert res_norm.exit_code == 0
+    assert "Normalized" in res_norm.output

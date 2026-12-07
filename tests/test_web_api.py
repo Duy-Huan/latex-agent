@@ -365,3 +365,67 @@ def test_search_grep_and_replace_api(config_dir: Path, sample_git_repo: Path) ->
         ).status_code
         == 400
     )
+
+
+def test_bib_reference_manager_api(
+    config_dir: Path, sample_git_repo: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from leafgit import bib_manager
+
+    app = web_app_module.create_app(config_dir=config_dir)
+    client = TestClient(app)
+    client.post(
+        "/api/projects",
+        json={
+            "name": "paper1",
+            "local_path": str(sample_git_repo),
+            "overleaf_id": "ol_123",
+        },
+    )
+
+    # List references
+    res_list = client.get("/api/bib")
+    assert res_list.status_code == 200
+    assert len(res_list.json()["entries"]) == 1
+    assert res_list.json()["entries"][0]["cite_key"] == "smith2025"
+
+    # Search Google Scholar (mocked)
+    fake_scholar = MagicMock()
+    fake_scholar.search_and_fetch_bibtex.return_value = bib_manager.ScholarResult(
+        title="Attention Is All You Need",
+        bibtex=(
+            "@inproceedings{vaswani2017,\n  title={Attention Is All You Need},\n  year={2017}\n}"
+        ),
+        scholar_url="https://scholar.google.com/scholar?q=Attention",
+        paper_url="https://arxiv.org/abs/1706.03762",
+    )
+    monkeypatch.setattr(bib_manager, "ScholarBibClient", lambda **kw: fake_scholar)
+
+    res_search = client.post("/api/bib/search", json={"query": "Attention"})
+    assert res_search.status_code == 200
+    assert "vaswani2017" in res_search.json()["bibtex"]
+
+    # Add & invalid BibTeX
+    res_add = client.post(
+        "/api/bib/add",
+        json={"bib_file": "refs.bib", "raw_bibtex": res_search.json()["bibtex"]},
+    )
+    assert res_add.status_code == 200
+    assert res_add.json()["cite_key"] == "vaswani2017"
+    assert client.post("/api/bib/add", json={"raw_bibtex": "bad"}).status_code == 400
+
+    # Normalize local & Scholar rate-limit 429
+    res_norm = client.post("/api/bib/normalize", json={"sync_scholar": False})
+    assert res_norm.status_code == 200
+    assert res_norm.json()["total"] == 2
+
+    fake_scholar.search_and_fetch_bibtex.return_value = None
+    assert client.post("/api/bib/search", json={"query": "missing"}).status_code == 404
+
+    fake_scholar.search_and_fetch_bibtex.side_effect = bib_manager.ScholarRateLimitError("429")
+    assert client.post("/api/bib/search", json={"query": "rate"}).status_code == 429
+    assert client.post("/api/bib/normalize", json={"sync_scholar": True}).status_code == 429
+
+    # Delete existing & missing
+    assert client.delete("/api/bib/vaswani2017").status_code == 200
+    assert client.delete("/api/bib/vaswani2017").status_code == 404

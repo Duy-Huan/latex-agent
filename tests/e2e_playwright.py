@@ -263,6 +263,17 @@ def run_e2e(screenshots_dir: Path) -> None:
                 page.screenshot(path=str(shot_mcp), full_page=False)
                 print(f"[PASS] Tab 3 MCP Server Playground verified -> {shot_mcp}")
 
+                # 8. Switch to Tab 4 (Visual Reference Manager)
+                page.click("#tabBtnBib")
+                page.wait_for_function(
+                    "document.querySelectorAll('#bibCardList [data-bib-key]').length >= 1",
+                    timeout=10000,
+                )
+                assert page.locator("#bibDetailLinks a[href*='scholar.google.com']").is_visible()
+                shot_bib = screenshots_dir / "leafgit_references_bib.png"
+                page.screenshot(path=str(shot_bib), full_page=False)
+                print(f"[PASS] Tab 4 Reference Manager verified -> {shot_bib}")
+
                 browser.close()
         finally:
             server.should_exit = True

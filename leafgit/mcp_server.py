@@ -242,6 +242,38 @@ def grep_project(
     return {"project": proj.name, "total_matches": len(matches), "matches": matches}
 
 
+@mcp.tool()
+def list_references(bib_file: str = "refs.bib", project: str | None = None) -> dict[str, Any]:
+    """List parsed BibTeX references with Google Scholar links from a .bib file."""
+    from leafgit.bib_manager import BibManager
+
+    proj = _resolve_project(project)
+    bib_path = _safe_project_path(proj.path, bib_file)
+    entries = BibManager().list_entries(bib_path)
+    return {
+        "project": proj.name,
+        "bib_file": bib_file,
+        "count": len(entries),
+        "entries": [e.model_dump() for e in entries],
+    }
+
+
+@mcp.tool()
+def normalize_references(
+    bib_file: str = "refs.bib",
+    sync_scholar: bool = False,
+    cite_key: str | None = None,
+    project: str | None = None,
+) -> dict[str, Any]:
+    """Normalize BibTeX formatting and optionally sync entries from Google Scholar."""
+    from leafgit.bib_manager import BibManager
+
+    proj = _resolve_project(project)
+    bib_path = _safe_project_path(proj.path, bib_file)
+    report = BibManager().normalize_file(bib_path, sync_scholar=sync_scholar, cite_key=cite_key)
+    return {"project": proj.name, "bib_file": bib_file, **report}
+
+
 MCP_TOOL_FUNCTIONS: dict[str, Any] = {
     "list_projects": list_projects,
     "switch_project": switch_project,
@@ -256,6 +288,8 @@ MCP_TOOL_FUNCTIONS: dict[str, Any] = {
     "sync_3way": sync_3way,
     "daemon_sync_once": daemon_sync_once,
     "grep_project": grep_project,
+    "list_references": list_references,
+    "normalize_references": normalize_references,
 }
 
 

@@ -30,6 +30,9 @@ app = typer.Typer(
 project_app = typer.Typer(help="Manage registered local LaTeX paper repositories.")
 app.add_typer(project_app, name="project")
 
+bib_app = typer.Typer(help="Manage and normalize BibTeX references via Google Scholar.")
+app.add_typer(bib_app, name="bib")
+
 console = Console()
 
 
@@ -100,6 +103,86 @@ def project_remove(name: str = typer.Argument(..., help="Project name to remove.
         console.print(f"[red]Error:[/red] {exc}")
         raise typer.Exit(code=1) from exc
     console.print(f"[yellow]Removed project '{name}'[/yellow]")
+
+
+@bib_app.command("list")
+def bib_list(
+    bib_file: str = typer.Option("refs.bib", "--bib", "-b", help="Relative path to .bib file."),
+    project: str | None = typer.Option(None, "--project", "-p", help="Target project name."),
+) -> None:
+    """List parsed BibTeX references with Google Scholar links."""
+    from leafgit.bib_manager import BibManager
+
+    proj = ProjectRegistry().get_project(project)
+    entries = BibManager().list_entries(proj.path / bib_file)
+    if not entries:
+        console.print(f"No references found in '{bib_file}'.")
+        return
+    table = Table(title=f"References ({bib_file})")
+    table.add_column("Cite Key")
+    table.add_column("Year")
+    table.add_column("Title")
+    table.add_column("Venue")
+    table.add_column("Google Scholar")
+    for e in entries:
+        table.add_row(e.cite_key, e.year, e.title, e.venue, e.scholar_url)
+    console.print(table)
+
+
+@bib_app.command("search")
+def bib_search(
+    query: str = typer.Argument(..., help="Paper title, author, or DOI to look up."),
+    add: bool = typer.Option(False, "--add", help="Append fetched BibTeX to the .bib file."),
+    bib_file: str = typer.Option("refs.bib", "--bib", "-b", help="Target .bib file."),
+    project: str | None = typer.Option(None, "--project", "-p", help="Target project name."),
+    proxy: str | None = typer.Option(None, "--proxy", help="Optional HTTP/SOCKS proxy URL."),
+) -> None:
+    """Fetch official BibTeX from Google Scholar (Cite -> BibTeX)."""
+    from leafgit.bib_manager import BibManager, ScholarBibClient, ScholarError
+
+    client = ScholarBibClient(proxy=proxy)
+    try:
+        res = client.search_and_fetch_bibtex(query)
+    except ScholarError as exc:
+        console.print(f"[red]Google Scholar error:[/red] {exc}")
+        raise typer.Exit(code=1) from exc
+    if res is None:
+        console.print("[yellow]No matching paper found on Google Scholar.[/yellow]")
+        raise typer.Exit(code=1)
+    console.print(res.bibtex)
+    console.print(f"[cyan]Scholar URL:[/cyan] {res.scholar_url}")
+    if add:
+        proj = ProjectRegistry().get_project(project)
+        entry = BibManager(scholar_client=client).add_entry(proj.path / bib_file, res.bibtex)
+        console.print(f"[green]Added '{entry.cite_key}' to {bib_file}[/green]")
+
+
+@bib_app.command("normalize")
+def bib_normalize(
+    bib_file: str = typer.Option("refs.bib", "--bib", "-b", help="Target .bib file."),
+    no_scholar: bool = typer.Option(False, "--no-scholar", help="Format locally without Scholar."),
+    cite_key: str | None = typer.Option(None, "--key", "-k", help="Only normalize this cite key."),
+    project: str | None = typer.Option(None, "--project", "-p", help="Target project name."),
+    proxy: str | None = typer.Option(None, "--proxy", help="Optional HTTP/SOCKS proxy URL."),
+) -> None:
+    """Normalize and synchronize .bib references against Google Scholar."""
+    from leafgit.bib_manager import BibManager, ScholarBibClient, ScholarError
+
+    proj = ProjectRegistry().get_project(project)
+    mgr = BibManager(scholar_client=ScholarBibClient(proxy=proxy))
+    try:
+        report = mgr.normalize_file(
+            proj.path / bib_file,
+            sync_scholar=not no_scholar,
+            cite_key=cite_key,
+        )
+    except ScholarError as exc:
+        console.print(f"[red]Google Scholar error:[/red] {exc}")
+        raise typer.Exit(code=1) from exc
+    console.print(
+        f"[green]Normalized {report['total']} reference(s)[/green] "
+        f"(Scholar-synced: {len(report['updated'])})"
+    )
 
 
 @app.command("login")

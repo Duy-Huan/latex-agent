@@ -149,3 +149,10 @@ def test_mcp_parity_manifest_and_invoke_tool(
     grep_res = mcp_server.grep_project("LeafGit")
     assert grep_res["total_matches"] >= 1
     assert grep_res["matches"][0]["path"] == "main.tex"
+
+    refs = mcp_server.list_references()
+    assert refs["count"] == 1
+    assert refs["entries"][0]["cite_key"] == "smith2025"
+
+    norm = mcp_server.normalize_references(sync_scholar=False)
+    assert norm["total"] == 1
