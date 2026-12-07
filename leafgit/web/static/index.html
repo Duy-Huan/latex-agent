@@ -502,18 +502,24 @@
           <input id="activeChatAgentSelect" type="hidden" value="claude" />
           <input id="activeChatModelId" type="hidden" value="claude-opus-4-6" />
 
-          <!-- Floating Model Pool Popover (Claude + Antigravity/Gemini + OpenAI Codex) -->
-          <div id="modelPoolPopover" class="hidden absolute left-0 top-11 w-[400px] max-w-[90vw] bg-[#18181c] border border-zinc-700/90 rounded-2xl shadow-2xl p-3 space-y-2.5 z-40">
-            <div class="flex items-center justify-between px-1">
-              <span class="text-[11px] font-semibold uppercase tracking-wider text-zinc-400">Model Pool · Pick Best Fit</span>
-              <div class="flex items-center gap-1 text-[10px]">
-                <button type="button" onclick="filterModelPool('all')" data-pool-tab="all" class="px-2 py-0.5 rounded-lg bg-zinc-700 text-zinc-100 font-medium">All</button>
-                <button type="button" onclick="filterModelPool('claude')" data-pool-tab="claude" class="px-2 py-0.5 rounded-lg bg-zinc-900 hover:bg-zinc-800 text-[#f2a68d]">✦ Claude</button>
-                <button type="button" onclick="filterModelPool('agy')" data-pool-tab="agy" class="px-2 py-0.5 rounded-lg bg-zinc-900 hover:bg-zinc-800 text-sky-300">◈ Agy</button>
-                <button type="button" onclick="filterModelPool('codex')" data-pool-tab="codex" class="px-2 py-0.5 rounded-lg bg-zinc-900 hover:bg-zinc-800 text-emerald-300">⬡ Codex</button>
-              </div>
+          <!-- Floating Model Pool Popover (Live Claude + Antigravity + OpenAI Codex) -->
+          <div id="modelPoolPopover" class="hidden absolute left-0 top-11 w-[420px] max-w-[92vw] bg-[#18181c] border border-zinc-700/90 rounded-2xl shadow-2xl p-3 space-y-2.5 z-40">
+            <div class="flex items-center justify-between gap-2 px-1">
+              <span class="text-[11px] font-semibold uppercase tracking-wider text-zinc-400">Live Model Pool</span>
+              <button id="btnSyncModelPool" type="button" onclick="loadModelPool(true)" class="px-2 py-0.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-[10px] text-emerald-300 font-medium transition" title="Fetch latest models directly from Claude, Antigravity & Codex providers">
+                ↻ Sync Live
+              </button>
             </div>
-            <div id="modelPoolList" class="max-h-80 overflow-y-auto space-y-1 pr-0.5"></div>
+            <div class="flex items-center gap-1 text-[10px] px-1">
+              <button type="button" onclick="filterModelPool('all')" data-pool-tab="all" class="px-2.5 py-1 rounded-lg bg-zinc-700 text-zinc-100 font-medium">All</button>
+              <button type="button" onclick="filterModelPool('claude')" data-pool-tab="claude" class="px-2.5 py-1 rounded-lg bg-zinc-900 hover:bg-zinc-800 text-[#f2a68d]">✦ Claude</button>
+              <button type="button" onclick="filterModelPool('agy')" data-pool-tab="agy" class="px-2.5 py-1 rounded-lg bg-zinc-900 hover:bg-zinc-800 text-sky-300">◈ Antigravity</button>
+              <button type="button" onclick="filterModelPool('codex')" data-pool-tab="codex" class="px-2.5 py-1 rounded-lg bg-zinc-900 hover:bg-zinc-800 text-emerald-300">⬡ Codex</button>
+            </div>
+            <div id="modelPoolList" class="max-h-72 overflow-y-auto space-y-1 pr-0.5"></div>
+            <div id="modelPoolSources" class="pt-1.5 border-t border-zinc-800/80 flex items-center justify-between text-[10px] text-zinc-500 px-1">
+              <span>Sources: syncing...</span>
+            </div>
           </div>
 
           <h2 id="agentDetailTitle" class="text-sm font-medium text-zinc-200 truncate">New Research Chat</h2>
@@ -1525,20 +1531,34 @@
       return { icon: '✦', name: 'Claude', text: 'text-[#f2a68d]', dot: 'bg-[#d97757]', pill: 'bg-[#2a1f1a] border-[#d97757]/50 text-[#f2a68d]' };
     }
 
-    async function loadModelPool() {
-      if (modelPool.length) return;
-      const res = await fetch('/api/agent/models');
+    async function loadModelPool(forceRefresh = false) {
+      if (!forceRefresh && modelPool.length) return;
+      const btn = document.getElementById('btnSyncModelPool');
+      if (btn && forceRefresh) btn.textContent = '↻ Syncing...';
+      const res = await fetch(`/api/agent/models${forceRefresh ? '?refresh=true' : ''}`);
+      if (btn) btn.textContent = '↻ Sync Live';
       if (!res.ok) return;
       const data = await res.json();
       modelPool = data.models || [];
       renderModelPool();
+      const srcEl = document.getElementById('modelPoolSources');
+      if (srcEl && data.providers) {
+        const p = data.providers;
+        const badge = (label, info) => {
+          const live = info && info.source !== 'offline_default';
+          return `<span class="${live ? 'text-emerald-400' : 'text-zinc-500'}">${label}: ${escHtml(info?.source || 'offline')}</span>`;
+        };
+        const ts = (data.fetched_at || '').slice(11, 19);
+        srcEl.innerHTML = `<span class="flex flex-wrap gap-2">${badge('Claude', p.claude)}${badge('Agy', p.agy)}${badge('Codex', p.codex)}</span><span class="font-mono text-zinc-500">${ts}Z</span>`;
+      }
+      if (forceRefresh) showToast(`Synced ${modelPool.length} models from providers`);
     }
 
     function toggleModelPoolPopover() {
       const pop = document.getElementById('modelPoolPopover');
       pop.classList.toggle('hidden');
       if (!pop.classList.contains('hidden')) {
-        loadModelPool().then(() => renderModelPool());
+        loadModelPool(false).then(() => renderModelPool());
       }
     }
 
