@@ -170,7 +170,7 @@ def create_app(config_dir: Path | None = None, auth_token: str | None = None) ->
     from leafgit.sync_engine import AutoSyncDaemon, SyncEngine
     from leafgit.web.pty_manager import PtyManager
 
-    fastapi_app = FastAPI(title="LeafGit Web IDE & Sync Dashboard", version="0.5.0")
+    fastapi_app = FastAPI(title="LeafGit Web IDE & Sync Dashboard", version="0.6.0")
     bus = EventBus(config_dir=config_dir)
     session_store = AgentSessionStore(config_dir=config_dir)
     pty_manager = PtyManager()
@@ -981,6 +981,40 @@ def create_app(config_dir: Path | None = None, auth_token: str | None = None) ->
         if ctx is None:
             raise HTTPException(status_code=404, detail=f"Session {session_id} not found.")
         return {"session_id": session_id, "handoff_context": ctx}
+
+    @fastapi_app.get("/api/agent/sessions/{session_id}/context")
+    def get_agent_session_context_api(session_id: int) -> dict[str, Any]:
+        ctx = session_store.get_session_context(session_id)
+        if ctx is None:
+            raise HTTPException(status_code=404, detail=f"Session {session_id} not found.")
+        return ctx
+
+    @fastapi_app.post("/api/agent/sessions/{session_id}/compact")
+    def compact_agent_session_api(session_id: int, payload: dict[str, Any]) -> dict[str, Any]:
+        active = _registry().get_active()
+        ctx = session_store.compact_session(
+            session_id=session_id,
+            summary=payload.get("summary"),
+            key_decisions=payload.get("key_decisions"),
+            open_tasks=payload.get("open_tasks"),
+            pinned_files=payload.get("pinned_files"),
+            repo_path=active.path if active else None,
+        )
+        if ctx is None:
+            raise HTTPException(status_code=404, detail=f"Session {session_id} not found.")
+        return ctx
+
+    @fastapi_app.put("/api/agent/sessions/{session_id}/pins")
+    def update_agent_session_pins_api(session_id: int, payload: dict[str, Any]) -> dict[str, Any]:
+        active = _registry().get_active()
+        updated = session_store.update_pins(
+            session_id=session_id,
+            pinned_files=list(payload.get("pinned_files") or []),
+            repo_path=active.path if active else None,
+        )
+        if updated is None:
+            raise HTTPException(status_code=404, detail=f"Session {session_id} not found.")
+        return updated.model_dump()
 
     @fastapi_app.post("/api/agent/sessions/{session_id}/messages", status_code=201)
     def post_agent_message(session_id: int, req: AgentMessageCreateRequest) -> dict[str, Any]:

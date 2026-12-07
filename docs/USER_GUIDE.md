@@ -108,6 +108,14 @@ Bấm vào nút tên model trên thanh tiêu đề để mở **Live Model Pool*
 
 ![Live Model Pool thời gian thực cho Claude, Antigravity và OpenAI Codex](screenshots/leafgit_model_pool.png)
 
+#### 5.2. Kiến trúc 1-Session dài hạn chuẩn Claude (Living Context Summary, `/compact` & Pinned Files)
+Mở tab **Context** ở ngăn kéo bên phải (hoặc bấm `Ctrl+K` -> *Compact Active AI Session Context*) để làm việc trên **1 phiên duy nhất xuyên suốt quá trình viết bài báo**:
+- **Context Window Meter:** hiển thị dung lượng ngữ cảnh đang dùng (`k / 200k`) và số lần nén.
+- **⚡ Compact Context:** nén lịch sử cũ thành thẻ thu gọn **`⚡ Context Compacted · Summary preserved`** ngay trong dòng hội thoại, giúp tiết kiệm 70–85% token mà vẫn giữ nguyên toàn bộ quyết định quan trọng.
+- **Pinned Context Files (`@file`):** ghim cố định `main.tex`, `skills/ieee_conference.md`, `.paper_materials/01_idea_summary.md` vào ngữ cảnh sống (đồng bộ qua 3 MCP tools: `get_session_context`, `compact_session_context`, `update_session_pins`).
+
+![Giao diện Claude Session Context Summary, Pinned Files và Compaction Divider](screenshots/leafgit_claude_session_context.png)
+
 ---
 
 ### Tab 6: Quy trình PaperOrchestra, Skills & Ma trận Phản biện (`6. Orchestra`)

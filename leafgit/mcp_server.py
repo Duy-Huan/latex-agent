@@ -558,6 +558,85 @@ def get_session_handoff(
     }
 
 
+@mcp.tool()
+def get_session_context(
+    session_uid: str | None = None,
+    project: str | None = None,
+) -> dict[str, Any]:
+    """Return Claude-style living context summary, pinned files, active turns & token meter."""
+    from leafgit.agent_sessions import AgentSessionStore
+
+    proj = _resolve_project(project)
+    store = AgentSessionStore()
+    store.hydrate_from_repo(proj.path, proj.name)
+    sessions = store.list_sessions(project=proj.name, limit=50)
+    target = (
+        next((s for s in sessions if s.session_uid == session_uid), None)
+        if session_uid
+        else (sessions[0] if sessions else None)
+    )
+    if target is None:
+        return {"project": proj.name, "session": None, "context_summary": ""}
+    ctx = store.get_session_context(target.id)
+    return {"project": proj.name, **(ctx or {})}
+
+
+@mcp.tool()
+def compact_session_context(
+    summary: str,
+    session_uid: str | None = None,
+    key_decisions: list[str] | None = None,
+    open_tasks: list[str] | None = None,
+    pinned_files: list[str] | None = None,
+    project: str | None = None,
+) -> dict[str, Any]:
+    """Claude-style /compact: summarize & compact active session context for continuity."""
+    from leafgit.agent_sessions import AgentSessionStore
+
+    proj = _resolve_project(project)
+    store = AgentSessionStore()
+    sessions = store.list_sessions(project=proj.name, limit=50)
+    target = (
+        next((s for s in sessions if s.session_uid == session_uid), None)
+        if session_uid
+        else (sessions[0] if sessions else None)
+    )
+    if target is None:
+        raise ValueError(f"No session found to compact for project '{proj.name}'.")
+    ctx = store.compact_session(
+        session_id=target.id,
+        summary=summary,
+        key_decisions=key_decisions,
+        open_tasks=open_tasks,
+        pinned_files=pinned_files,
+        repo_path=proj.path,
+    )
+    return {"project": proj.name, **(ctx or {})}
+
+
+@mcp.tool()
+def update_session_pins(
+    pinned_files: list[str],
+    session_uid: str | None = None,
+    project: str | None = None,
+) -> dict[str, Any]:
+    """Pin key LaTeX/skill/material files into the active long-running AI session."""
+    from leafgit.agent_sessions import AgentSessionStore
+
+    proj = _resolve_project(project)
+    store = AgentSessionStore()
+    sessions = store.list_sessions(project=proj.name, limit=50)
+    target = (
+        next((s for s in sessions if s.session_uid == session_uid), None)
+        if session_uid
+        else (sessions[0] if sessions else None)
+    )
+    if target is None:
+        raise ValueError(f"No session found to pin files for project '{proj.name}'.")
+    updated = store.update_pins(target.id, pinned_files, repo_path=proj.path)
+    return {"project": proj.name, "session": updated.model_dump() if updated else None}
+
+
 MCP_TOOL_FUNCTIONS: dict[str, Any] = {
     "list_projects": list_projects,
     "switch_project": switch_project,
@@ -576,6 +655,9 @@ MCP_TOOL_FUNCTIONS: dict[str, Any] = {
     "normalize_references": normalize_references,
     "log_agent_session": log_agent_session,
     "get_session_handoff": get_session_handoff,
+    "get_session_context": get_session_context,
+    "compact_session_context": compact_session_context,
+    "update_session_pins": update_session_pins,
     "orchestra_status": orchestra_status,
     "orchestra_get_materials": orchestra_get_materials,
     "orchestra_save_outline": orchestra_save_outline,
