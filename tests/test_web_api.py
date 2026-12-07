@@ -230,3 +230,28 @@ def test_compile_pdf_git_overleaf_and_websocket(
         ).status_code
         == 400
     )
+
+    # GitTree endpoint
+    fake_gm.graph.return_value = [
+        {
+            "graph": "* ",
+            "sha": "abc1234",
+            "parents": [],
+            "refs": "HEAD -> main",
+            "author": "Researcher",
+            "date": "2026-12-06",
+            "message": "Initial paper commit",
+        }
+    ]
+    fake_gm.branches_and_tags.return_value = {
+        "current_branch": "main",
+        "branches": ["main"],
+        "tags": ["v0.1.0"],
+    }
+    fake_gm.worktree_tree.return_value = [{"path": "main.tex", "status": "clean"}]
+    tree_res = client.get("/api/git/tree")
+    assert tree_res.status_code == 200
+    tree_body = tree_res.json()
+    assert tree_body["current_branch"] == "main"
+    assert len(tree_body["graph"]) == 1
+    assert tree_body["worktree_tree"][0]["path"] == "main.tex"

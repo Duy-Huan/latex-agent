@@ -187,3 +187,36 @@ def test_cli_ui_mcp_and_main(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(cli, "app", app_mock)
     cli.main()
     app_mock.assert_called_once()
+
+
+def test_monitor_cli(
+    config_dir: Path, sample_git_repo: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from leafgit.event_bus import EventBus, SyncEvent
+    from leafgit.overleaf_wrapper import WorktreeParity
+
+    runner.invoke(
+        cli.app,
+        ["project", "add", "paper1", str(sample_git_repo), "--overleaf-id", "ol_123"],
+    )
+    EventBus(config_dir=config_dir).publish_sync(
+        SyncEvent(event_type="overleaf_pull", project="paper1", message="Synced 2 files")
+    )
+
+    fake_ol = MagicMock()
+    fake_ol.check_parity.return_value = WorktreeParity(
+        in_sync=True, matched=["main.tex", "refs.bib"], only_local=[], only_remote=[]
+    )
+    monkeypatch.setattr(cli, "OverleafClient", lambda: fake_ol)
+
+    res = runner.invoke(cli.app, ["monitor"])
+    assert res.exit_code == 0, res.output
+    assert "paper1" in res.output
+    assert "In Sync" in res.output
+    assert "Initial paper commit" in res.output
+
+    # Auth error gracefully shown as expired
+    fake_ol.check_parity.side_effect = OverleafAuthError("expired")
+    res_exp = runner.invoke(cli.app, ["monitor", "--events", "5"])
+    assert res_exp.exit_code == 0
+    assert "expired" in res_exp.output.lower()

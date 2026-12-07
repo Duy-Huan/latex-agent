@@ -153,3 +153,66 @@ class GitManager:
         else:
             self._run(["tag", tag])
         return tag
+
+    def graph(self, limit: int = 30) -> list[dict[str, object]]:
+        """Return Git commit graph entries with ASCII topology, refs, and parent SHAs."""
+        marker = "__LGIT__"
+        fmt = f"{marker}%h%x1f%p%x1f%D%x1f%an%x1f%ad%x1f%s"
+        raw = self._run(
+            ["log", "--all", "--graph", f"-n{limit}", "--date=short", f"--format={fmt}"]
+        )
+        entries: list[dict[str, object]] = []
+        for line in raw.splitlines():
+            if marker not in line:
+                continue
+            graph_part, rest = line.split(marker, 1)
+            sha, parents_str, refs, author, date, message = rest.split("\x1f", 5)
+            entries.append(
+                {
+                    "graph": graph_part,
+                    "sha": sha,
+                    "parents": parents_str.split() if parents_str else [],
+                    "refs": refs,
+                    "author": author,
+                    "date": date,
+                    "message": message,
+                }
+            )
+        return entries
+
+    def branches_and_tags(self) -> dict[str, object]:
+        """Return current branch, all local branches, and all Git tags."""
+        current = self._run(["rev-parse", "--abbrev-ref", "HEAD"])
+        branches_raw = self._run(["branch", "--format=%(refname:short)"])
+        tags_raw = self._run(["tag", "--sort=-creatordate"])
+        return {
+            "current_branch": current,
+            "branches": [b for b in branches_raw.splitlines() if b],
+            "tags": [t for t in tags_raw.splitlines() if t],
+        }
+
+    def worktree_tree(self) -> list[dict[str, str]]:
+        """Return all repository files with their Git worktree status."""
+        st = self.status()
+        staged_set = set(st.staged)
+        modified_set = set(st.modified)
+        untracked_set = set(st.untracked)
+
+        items: list[dict[str, str]] = []
+        for path in sorted(self.repo_path.rglob("*")):
+            if not path.is_file():
+                continue
+            rel = path.relative_to(self.repo_path)
+            if ".git" in rel.parts:
+                continue
+            rel_posix = rel.as_posix()
+            if rel_posix in staged_set:
+                file_status = "staged"
+            elif rel_posix in modified_set:
+                file_status = "modified"
+            elif rel_posix in untracked_set:
+                file_status = "untracked"
+            else:
+                file_status = "clean"
+            items.append({"path": rel_posix, "status": file_status})
+        return items

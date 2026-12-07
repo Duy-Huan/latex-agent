@@ -106,3 +106,47 @@ def test_git_error_on_invalid_command(tmp_path: Path) -> None:
     gm = GitManager(non_repo)
     with pytest.raises(GitError):
         gm.status()
+
+
+def test_git_tree_graph_branches_tags_and_worktree_status(sample_git_repo: Path) -> None:
+    gm = GitManager(sample_git_repo)
+    gm.create_tag("v0.1.0")
+    gm.create_branch("feature/fig", checkout=True)
+    (sample_git_repo / "fig.tex").write_text("% figure\n", encoding="utf-8")
+    gm.commit("Add figure section")
+
+    # Diverge on main and merge to produce graph connector lines
+    subprocess.run(["git", "checkout", "main"], cwd=sample_git_repo, check=True)
+    (sample_git_repo / "abstract.tex").write_text("% abstract\n", encoding="utf-8")
+    gm.commit("Add abstract")
+    subprocess.run(
+        ["git", "merge", "--no-ff", "feature/fig", "-m", "Merge feature/fig"],
+        cwd=sample_git_repo,
+        check=True,
+    )
+
+    # Modify tracked, stage another, leave untracked
+    (sample_git_repo / "main.tex").write_text("modified\n", encoding="utf-8")
+    (sample_git_repo / "staged.tex").write_text("staged\n", encoding="utf-8")
+    subprocess.run(["git", "add", "staged.tex"], cwd=sample_git_repo, check=True)
+    (sample_git_repo / "notes.tex").write_text("untracked\n", encoding="utf-8")
+
+    graph = gm.graph(limit=10)
+    assert len(graph) == 4
+    assert graph[0]["message"] == "Merge feature/fig"
+    assert "HEAD -> main" in str(graph[0]["refs"])
+    assert str(graph[0]["graph"]).startswith("*")
+    assert len(graph[0]["parents"]) == 2
+
+    bt = gm.branches_and_tags()
+    assert bt["current_branch"] == "main"
+    assert "main" in bt["branches"]
+    assert "feature/fig" in bt["branches"]
+    assert "v0.1.0" in bt["tags"]
+
+    tree = gm.worktree_tree()
+    by_path = {item["path"]: item["status"] for item in tree}
+    assert by_path["main.tex"] == "modified"
+    assert by_path["staged.tex"] == "staged"
+    assert by_path["notes.tex"] == "untracked"
+    assert by_path["refs.bib"] == "clean"

@@ -207,6 +207,18 @@ def create_app(config_dir: Path | None = None) -> FastAPI:
             "log": gm.log(limit=15),
         }
 
+    @fastapi_app.get("/api/git/tree")
+    def git_tree() -> dict[str, Any]:
+        proj = _active_project()
+        gm = GitManager(proj.path)
+        bt = gm.branches_and_tags()
+        return {
+            "project": proj.name,
+            **bt,
+            "graph": gm.graph(limit=25),
+            "worktree_tree": gm.worktree_tree(),
+        }
+
     @fastapi_app.post("/api/git/commit")
     def git_commit(req: GitCommitRequest) -> dict[str, Any]:
         proj = _active_project()

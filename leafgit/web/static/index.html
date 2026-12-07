@@ -197,10 +197,27 @@
       </div>
     </div>
 
-    <!-- Commit History -->
-    <div class="bg-slate-900 border border-slate-800 rounded-xl p-4">
-      <h3 class="text-sm font-semibold text-slate-200 mb-2">Recent Git Commits</h3>
-      <ul id="gitLog" class="space-y-1 text-xs font-mono text-slate-300"></ul>
+    <!-- GitTree: Visual Commit Graph + Branches/Tags + Worktree File Tree -->
+    <div class="grid grid-cols-1 lg:grid-cols-12 gap-4">
+      <div class="lg:col-span-8 bg-slate-900 border border-slate-800 rounded-xl p-4 flex flex-col space-y-3">
+        <div class="flex items-center justify-between flex-wrap gap-2">
+          <div class="flex items-center gap-2">
+            <h3 class="text-sm font-semibold text-emerald-400">🌳 GitTree — Commit Graph &amp; Branches</h3>
+            <div id="gitBranchesTags" class="flex flex-wrap gap-1.5 text-[11px]"></div>
+          </div>
+          <button onclick="loadGitTree()" class="text-xs text-emerald-400 hover:underline">↻ Refresh Graph</button>
+        </div>
+        <div id="gitTreeGraph" class="bg-slate-950 border border-slate-800 rounded-lg p-3 space-y-1.5 text-xs font-mono max-h-72 overflow-y-auto"></div>
+        <ul id="gitLog" class="hidden"></ul>
+      </div>
+
+      <div class="lg:col-span-4 bg-slate-900 border border-slate-800 rounded-xl p-4 flex flex-col space-y-3">
+        <div class="flex items-center justify-between">
+          <h3 class="text-sm font-semibold text-sky-400">📂 Worktree File Tree</h3>
+          <span id="worktreeCount" class="text-xs text-slate-400">0 files</span>
+        </div>
+        <ul id="gitWorktreeList" class="bg-slate-950 border border-slate-800 rounded-lg p-2.5 space-y-1 text-xs font-mono max-h-72 overflow-y-auto"></ul>
+      </div>
     </div>
   </main>
 
@@ -511,6 +528,67 @@
       document.getElementById('gitLog').innerHTML = data.log
         .map(c => `<li><span class="text-emerald-400">${c.sha}</span> <span class="text-slate-500">${c.date}</span> ${c.message}</li>`)
         .join('');
+      await loadGitTree();
+    }
+
+    async function loadGitTree() {
+      const res = await fetch('/api/git/tree');
+      if (!res.ok) return;
+      const data = await res.json();
+
+      // Branches & tags badges
+      const btEl = document.getElementById('gitBranchesTags');
+      const branchPills = (data.branches || []).map(b =>
+        `<span class="px-2 py-0.5 rounded ${
+          b === data.current_branch
+            ? 'bg-emerald-900/60 text-emerald-300 border border-emerald-600/60 font-semibold'
+            : 'bg-slate-800 text-slate-300 border border-slate-700'
+        }">⎇ ${b}</span>`
+      );
+      const tagPills = (data.tags || []).map(t =>
+        `<span class="px-2 py-0.5 rounded bg-amber-900/50 text-amber-300 border border-amber-700/50">🏷 ${t}</span>`
+      );
+      btEl.innerHTML = [...branchPills, ...tagPills].join('');
+
+      // Visual GitTree commit graph rows
+      const graphEl = document.getElementById('gitTreeGraph');
+      graphEl.innerHTML = (data.graph || []).map(entry => {
+        const refBadges = (entry.refs || '')
+          .split(',')
+          .map(r => r.trim())
+          .filter(Boolean)
+          .map(r => {
+            const isTag = r.startsWith('tag:');
+            const cls = isTag
+              ? 'bg-amber-900/60 text-amber-300 border-amber-700/60'
+              : 'bg-emerald-900/60 text-emerald-300 border-emerald-700/60';
+            return `<span class="px-1.5 py-0.2 rounded border text-[10px] ${cls}">${r}</span>`;
+          }).join(' ');
+        const topo = (entry.graph || '* ').replace(/\*/g, '●').replace(/\|/g, '│');
+        return `<div class="flex items-center gap-2 py-1 px-1.5 rounded hover:bg-slate-900/80">
+          <span class="text-emerald-400 whitespace-pre select-none font-bold">${topo}</span>
+          <span class="text-amber-300 shrink-0">${entry.sha}</span>
+          ${refBadges}
+          <span class="text-slate-100 truncate flex-1">${entry.message}</span>
+          <span class="text-slate-500 shrink-0">${entry.date}</span>
+        </div>`;
+      }).join('') || '<div class="text-slate-500">No commits yet.</div>';
+
+      // Worktree file status tree
+      const wt = data.worktree_tree || [];
+      document.getElementById('worktreeCount').textContent = `${wt.length} files`;
+      const badgeMap = {
+        clean: '<span class="px-1.5 rounded bg-emerald-950 text-emerald-400 border border-emerald-800/60">✓</span>',
+        modified: '<span class="px-1.5 rounded bg-amber-950 text-amber-300 border border-amber-700/60">M</span>',
+        staged: '<span class="px-1.5 rounded bg-sky-950 text-sky-300 border border-sky-700/60">S</span>',
+        untracked: '<span class="px-1.5 rounded bg-rose-950 text-rose-300 border border-rose-700/60">?</span>',
+      };
+      document.getElementById('gitWorktreeList').innerHTML = wt.map(item =>
+        `<li class="flex items-center justify-between gap-2 py-1 px-1.5 rounded hover:bg-slate-900">
+          <span class="truncate text-slate-200">${item.path}</span>
+          ${badgeMap[item.status] || ''}
+        </li>`
+      ).join('');
     }
 
     async function gitCommit() {

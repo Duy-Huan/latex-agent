@@ -224,6 +224,54 @@ def sync(
         push(project=project, message=message, no_github=False)
 
 
+@app.command("monitor")
+def monitor(
+    project: str | None = typer.Option(None, "--project", "-p", help="Target project name."),
+    events: int = typer.Option(10, "--events", "-n", help="Number of recent sync events to show."),
+) -> None:
+    """Display sync status dashboard, Git worktree <-> Overleaf parity, and GitTree graph."""
+    proj = ProjectRegistry().get_project(project)
+    gm = GitManager(proj.path)
+    st = gm.status()
+
+    console.print(f"[bold green]LeafGit Sync Monitor[/bold green] — [bold]{proj.name}[/bold]")
+    console.print(
+        f"Git Branch: [cyan]{st.branch}[/cyan] | "
+        f"Worktree: {'[green]clean[/green]' if st.clean else '[yellow]modified[/yellow]'} "
+        f"(M:{len(st.modified)} S:{len(st.staged)} ?:{len(st.untracked)})"
+    )
+
+    try:
+        parity = OverleafClient().check_parity(proj.overleaf_id, proj.path)
+        parity_label = (
+            "[green]In Sync (1-to-1 Parity)[/green]"
+            if parity.in_sync
+            else f"[yellow]Diverged (local:+{len(parity.only_local)} "
+            f"remote:+{len(parity.only_remote)})[/yellow]"
+        )
+        console.print(f"Overleaf Parity: {parity_label} | matched={len(parity.matched)}")
+    except OverleafError as exc:
+        console.print(f"Overleaf Parity: [red]Session expired / unavailable[/red] ({exc})")
+
+    console.print("\n[bold]GitTree Commit Graph:[/bold]")
+    for entry in gm.graph(limit=10):
+        refs = f" [cyan]({entry['refs']})[/cyan]" if entry["refs"] else ""
+        console.print(
+            f"  [green]{entry['graph']}[/green][yellow]{entry['sha']}[/yellow]"
+            f"{refs} {entry['message']} [dim]({entry['date']})[/dim]"
+        )
+
+    recent = EventBus().recent_events(limit=events)
+    if recent:
+        table = Table(title="Recent Sync Events")
+        table.add_column("Event")
+        table.add_column("Project")
+        table.add_column("Message")
+        for ev in reversed(recent):
+            table.add_row(ev.event_type, ev.project or "-", ev.message)
+        console.print(table)
+
+
 @app.command("ui")
 def ui(
     host: str = typer.Option("0.0.0.0", "--host", help="Bind host."),
