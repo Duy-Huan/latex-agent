@@ -879,11 +879,13 @@ def create_app(config_dir: Path | None = None, auth_token: str | None = None) ->
         )
         return {"tool": req.tool, "result": result}
 
-    @fastapi_app.get("/api/agent/models")
-    def list_agent_models() -> dict[str, Any]:
-        from leafgit.agent_sessions import MODEL_POOL
+    from leafgit.model_pool import LiveModelPool
 
-        return {"models": MODEL_POOL}
+    live_model_pool = LiveModelPool()
+
+    @fastapi_app.get("/api/agent/models")
+    def list_agent_models(refresh: bool = Query(False)) -> dict[str, Any]:
+        return live_model_pool.get_models(refresh=refresh)
 
     @fastapi_app.get("/api/agent/sessions")
     def list_agent_sessions(
