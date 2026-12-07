@@ -33,6 +33,20 @@ app.add_typer(project_app, name="project")
 bib_app = typer.Typer(help="Manage and normalize BibTeX references via Google Scholar.")
 app.add_typer(bib_app, name="bib")
 
+materials_app = typer.Typer(help="Import and manage .paper_materials/ raw research materials.")
+app.add_typer(materials_app, name="materials")
+
+orchestra_app = typer.Typer(help="Manage the 5-stage PaperOrchestra writing workflow.")
+app.add_typer(orchestra_app, name="orchestra")
+
+skills_app = typer.Typer(help="Manage per-repo mandatory paper writing & TikZ skills (skills/).")
+app.add_typer(skills_app, name="skills")
+
+review_app = typer.Typer(
+    help="Manage reviewer feedback & 4-column Point-by-Point Revision Matrices."
+)
+app.add_typer(review_app, name="review")
+
 console = Console()
 
 
@@ -183,6 +197,240 @@ def bib_normalize(
         f"[green]Normalized {report['total']} reference(s)[/green] "
         f"(Scholar-synced: {len(report['updated'])})"
     )
+
+
+@bib_app.command("enrich")
+def bib_enrich(
+    bib_file: str = typer.Option("refs.bib", "--bib", "-b", help="Target .bib file."),
+    cite_key: str | None = typer.Option(None, "--key", "-k", help="Only enrich this cite key."),
+    project: str | None = typer.Option(None, "--project", "-p", help="Target project name."),
+) -> None:
+    """Enrich .bib entries via Official Semantic Scholar Graph API."""
+    from leafgit.bib_manager import PaperReader
+
+    proj = ProjectRegistry().get_project(project)
+    report = PaperReader(proj.path).enrich_bib(proj.path / bib_file, cite_key=cite_key)
+    console.print(
+        f"[green]Enriched {len(report['enriched'])}/{report['total']} entry(ies).[/green]"
+    )
+
+
+@bib_app.command("read")
+def bib_read(
+    cite_key: str = typer.Argument(..., help="BibTeX cite key to read."),
+    bib_file: str = typer.Option("refs.bib", "--bib", "-b", help="Target .bib file."),
+    project: str | None = typer.Option(None, "--project", "-p", help="Target project name."),
+) -> None:
+    """Read verified abstract, TLDR, and open-access PDF text of a cited paper."""
+    from leafgit.bib_manager import PaperReader
+
+    proj = ProjectRegistry().get_project(project)
+    info = PaperReader(proj.path).read_paper(cite_key, proj.path / bib_file)
+    console.print(f"[bold green]{info['title'] or cite_key}[/bold green] ({info['year']})")
+    console.print(f"Citations: {info['citation_count']} | PDF cached: {info['pdf_cached']}")
+    if info["tldr"]:
+        console.print(f"[cyan]TLDR:[/cyan] {info['tldr']}")
+    if info["abstract"]:
+        console.print(f"[bold]Abstract:[/bold] {info['abstract']}")
+
+
+@bib_app.command("verify")
+def bib_verify(
+    bib_file: str = typer.Option("refs.bib", "--bib", "-b", help="Target .bib file."),
+    project: str | None = typer.Option(None, "--project", "-p", help="Target project name."),
+) -> None:
+    """Verify all \\cite{...} keys across .tex files against .bib."""
+    from leafgit.bib_manager import verify_citations
+
+    proj = ProjectRegistry().get_project(project)
+    report = verify_citations(proj.path, proj.path / bib_file)
+    console.print(
+        f"Valid: {len(report['valid_keys'])} | Missing: {len(report['missing_in_bib'])} | "
+        f"Verified Metadata: {len(report['verified_metadata'])}"
+    )
+    if not report["all_valid"]:
+        console.print(f"[red]Missing keys:[/red] {', '.join(report['missing_in_bib'])}")
+        raise typer.Exit(code=1)
+
+
+@materials_app.command("import")
+def materials_import(
+    src_path: Path = typer.Argument(..., help="Local file to import into .paper_materials/."),
+    kind: str = typer.Option(
+        "experiment", "--kind", "-k", help="idea|experiment|template|guideline"
+    ),
+    project: str | None = typer.Option(None, "--project", "-p", help="Target project name."),
+) -> None:
+    """Import an experiment log, idea, template, or guideline into .paper_materials/."""
+    from leafgit.materials import MaterialsManager
+
+    proj = ProjectRegistry().get_project(project)
+    try:
+        item = MaterialsManager(proj.path).import_file(src_path, kind=kind)
+    except ValueError as exc:
+        console.print(f"[red]Error:[/red] {exc}")
+        raise typer.Exit(code=1) from exc
+    console.print(f"[green]Imported {item.kind}[/green] -> {item.rel_path}")
+
+
+@materials_app.command("list")
+def materials_list(
+    kind: str | None = typer.Option(None, "--kind", "-k", help="Filter by kind."),
+    project: str | None = typer.Option(None, "--project", "-p", help="Target project name."),
+) -> None:
+    """List raw research materials in .paper_materials/."""
+    from leafgit.materials import MaterialsManager
+
+    proj = ProjectRegistry().get_project(project)
+    items = MaterialsManager(proj.path).list_materials(kind=kind)
+    table = Table(title=f"Paper Materials ({proj.name})")
+    table.add_column("Kind")
+    table.add_column("Name")
+    table.add_column("Path")
+    table.add_column("Bytes")
+    for m in items:
+        table.add_row(m.kind, m.name, m.rel_path, str(m.size))
+    console.print(table)
+
+
+@materials_app.command("remove")
+def materials_remove(
+    kind: str = typer.Argument(..., help="idea|experiment|template|guideline"),
+    name: str = typer.Argument(..., help="Filename to delete."),
+    project: str | None = typer.Option(None, "--project", "-p", help="Target project name."),
+) -> None:
+    """Remove a material file from .paper_materials/."""
+    from leafgit.materials import MaterialsManager
+
+    proj = ProjectRegistry().get_project(project)
+    if not MaterialsManager(proj.path).delete_material(kind, name):
+        console.print(f"[red]Material '{kind}/{name}' not found.[/red]")
+        raise typer.Exit(code=1)
+    console.print(f"[yellow]Removed material '{kind}/{name}'[/yellow]")
+
+
+@orchestra_app.command("status")
+def orchestra_status_cmd(
+    project: str | None = typer.Option(None, "--project", "-p", help="Target project name."),
+) -> None:
+    """Show PaperOrchestra 5-stage progress for the active project."""
+    from leafgit.orchestra import PaperOrchestra
+
+    proj = ProjectRegistry().get_project(project)
+    st = PaperOrchestra(proj.path).status()
+    console.print(f"[bold green]PaperOrchestra[/bold green] ({proj.name})")
+    console.print(
+        f"Stage: [cyan]{st.current_stage}[/cyan] | Figures: {len(st.figures)} | "
+        f"Reviews: {len(st.review_history)}"
+    )
+
+
+@orchestra_app.command("prompt")
+def orchestra_prompt_cmd(
+    stage: str = typer.Argument(..., help="outline|plotting|literature|writing|refinement"),
+    project: str | None = typer.Option(None, "--project", "-p", help="Target project name."),
+) -> None:
+    """Print the official PaperOrchestra prompt for a workflow stage."""
+    from leafgit.orchestra import PaperOrchestra
+
+    proj = ProjectRegistry().get_project(project)
+    try:
+        console.print(PaperOrchestra(proj.path).get_stage_prompt(stage))
+    except ValueError as exc:
+        console.print(f"[red]Error:[/red] {exc}")
+        raise typer.Exit(code=1) from exc
+
+
+@orchestra_app.command("reset")
+def orchestra_reset_cmd(
+    project: str | None = typer.Option(None, "--project", "-p", help="Target project name."),
+) -> None:
+    """Reset PaperOrchestra workflow state back to materials stage."""
+    from leafgit.orchestra import PaperOrchestra
+
+    proj = ProjectRegistry().get_project(project)
+    PaperOrchestra(proj.path).reset()
+    console.print(f"[yellow]Reset PaperOrchestra state for '{proj.name}'.[/yellow]")
+
+
+@skills_app.command("init")
+def skills_init_cmd(
+    project: str | None = typer.Option(None, "--project", "-p", help="Target project name."),
+) -> None:
+    """Initialize default paper writing & TikZ skills inside <repo>/skills/."""
+    from leafgit.skills_manager import SkillsManager
+
+    proj = ProjectRegistry().get_project(project)
+    created = SkillsManager(proj.path).init_default_skills()
+    console.print(f"[green]Initialized {len(created)} skill(s) in skills/[/green]")
+
+
+@skills_app.command("list")
+def skills_list_cmd(
+    project: str | None = typer.Option(None, "--project", "-p", help="Target project name."),
+) -> None:
+    """List mandatory paper writing & TikZ skills in <repo>/skills/."""
+    from leafgit.skills_manager import SkillsManager
+
+    proj = ProjectRegistry().get_project(project)
+    table = Table(title=f"Paper Skills ({proj.name})")
+    table.add_column("Name")
+    table.add_column("Title")
+    table.add_column("Path")
+    for s in SkillsManager(proj.path).list_skills():
+        table.add_row(str(s["name"]), str(s["title"]), str(s["rel_path"]))
+    console.print(table)
+
+
+@skills_app.command("show")
+def skills_show_cmd(
+    skill_name: str = typer.Argument(..., help="Skill name (e.g. tikz_diagram, ieee_conference)."),
+    project: str | None = typer.Option(None, "--project", "-p", help="Target project name."),
+) -> None:
+    """Display full markdown instructions of a paper skill."""
+    from leafgit.skills_manager import SkillsManager
+
+    proj = ProjectRegistry().get_project(project)
+    try:
+        console.print(SkillsManager(proj.path).get_skill(skill_name))
+    except (FileNotFoundError, ValueError) as exc:
+        console.print(f"[red]Error:[/red] {exc}")
+        raise typer.Exit(code=1) from exc
+
+
+@review_app.command("import")
+def review_import_cmd(
+    src_path: Path = typer.Argument(..., help="Markdown file with reviewer comments."),
+    name: str | None = typer.Option(None, "--name", "-n", help="Target filename in reviews/."),
+    project: str | None = typer.Option(None, "--project", "-p", help="Target project name."),
+) -> None:
+    """Import a Stanford Agentic / IEEE / Scopus review into .paper_materials/reviews/."""
+    from leafgit.reviews_manager import ReviewsManager
+
+    proj = ProjectRegistry().get_project(project)
+    content = src_path.expanduser().resolve().read_text(encoding="utf-8")
+    saved = ReviewsManager(proj.path).save_review(name or src_path.name, content)
+    console.print(f"[green]Imported review[/green] -> {saved['rel_path']}")
+
+
+@review_app.command("list")
+def review_list_cmd(
+    project: str | None = typer.Option(None, "--project", "-p", help="Target project name."),
+) -> None:
+    """List stored review rounds and Point-by-Point Revision Matrix status."""
+    from leafgit.reviews_manager import ReviewsManager
+
+    proj = ProjectRegistry().get_project(project)
+    items = ReviewsManager(proj.path).list_reviews()
+    if not items:
+        console.print("No review rounds stored in .paper_materials/reviews/.")
+        return
+    table = Table(title=f"Review Rounds ({proj.name})")
+    table.add_column("File")
+    table.add_column("Revision Matrix")
+    for r in items:
+        table.add_row(str(r["name"]), "Saved ✓" if r["has_matrix"] else "Pending")
+    console.print(table)
 
 
 @app.command("login")

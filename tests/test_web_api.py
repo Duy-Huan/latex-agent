@@ -429,3 +429,96 @@ def test_bib_reference_manager_api(
     # Delete existing & missing
     assert client.delete("/api/bib/vaswani2017").status_code == 200
     assert client.delete("/api/bib/vaswani2017").status_code == 404
+
+
+def test_materials_orchestra_and_bib_reader_api(
+    config_dir: Path, sample_git_repo: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from leafgit import bib_manager
+
+    app = web_app_module.create_app(config_dir=config_dir)
+    client = TestClient(app)
+    client.post(
+        "/api/projects",
+        json={
+            "name": "paper1",
+            "local_path": str(sample_git_repo),
+            "overleaf_id": "ol_123",
+        },
+    )
+
+    # Materials list, text save, upload, read, delete, error handling
+    assert client.get("/api/materials").status_code == 200
+    assert client.get("/api/materials", params={"kind": "bad"}).status_code == 400
+    assert (
+        client.post(
+            "/api/materials/text",
+            json={"kind": "idea", "name": "01_idea_summary.md", "content": "# My Idea"},
+        ).status_code
+        == 200
+    )
+    assert (
+        client.post(
+            "/api/materials/text",
+            json={"kind": "bad", "name": "x.md", "content": "x"},
+        ).status_code
+        == 400
+    )
+    up_res = client.post(
+        "/api/materials/upload",
+        params={"kind": "experiment"},
+        files={"file": ("exp1.csv", b"a,b\n1,2\n", "text/csv")},
+    )
+    assert up_res.status_code == 200
+    assert (
+        client.post(
+            "/api/materials/upload",
+            params={"kind": "bad"},
+            files={"file": ("x.csv", b"1", "text/csv")},
+        ).status_code
+        == 400
+    )
+    read_m = client.get("/api/materials/content", params={"kind": "experiment", "name": "exp1.csv"})
+    assert read_m.status_code == 200 and "1,2" in read_m.json()["content"]
+    assert (
+        client.get(
+            "/api/materials/content", params={"kind": "experiment", "name": "nope.csv"}
+        ).status_code
+        == 404
+    )
+    assert (
+        client.get("/api/materials/content", params={"kind": "bad", "name": "x.csv"}).status_code
+        == 400
+    )
+    assert client.delete("/api/materials/experiment/exp1.csv").status_code == 200
+    assert client.delete("/api/materials/experiment/exp1.csv").status_code == 404
+    assert client.delete("/api/materials/bad/exp1.csv").status_code == 400
+
+    # PaperOrchestra REST APIs
+    assert client.get("/api/orchestra/status").json()["state"]["current_stage"] == "materials"
+    assert client.post("/api/orchestra/outline", json={"title": "Test Paper"}).status_code == 200
+    assert (
+        client.post(
+            "/api/orchestra/review",
+            json={"verdict": "improvement", "feedback": "Great", "score": 9.0},
+        ).status_code
+        == 200
+    )
+    assert (
+        client.post(
+            "/api/orchestra/review", json={"verdict": "invalid", "feedback": "x"}
+        ).status_code
+        == 400
+    )
+    assert client.post("/api/orchestra/reset").json()["state"]["current_stage"] == "materials"
+
+    # Official Bib enrich, read, verify
+    fake_reader = MagicMock()
+    fake_reader.enrich_bib.return_value = {"total": 1, "enriched": ["smith2025"]}
+    fake_reader.read_paper.return_value = {"cite_key": "smith2025", "abstract": "Hello"}
+    fake_reader.load_knowledge.return_value = {"smith2025": {"citation_count": 10, "tldr": "T"}}
+    monkeypatch.setattr(bib_manager, "PaperReader", lambda _p: fake_reader)
+
+    assert client.post("/api/bib/enrich").json()["enriched"] == ["smith2025"]
+    assert client.get("/api/bib/smith2025/read").json()["abstract"] == "Hello"
+    assert client.get("/api/bib/verify").json()["all_valid"] is True

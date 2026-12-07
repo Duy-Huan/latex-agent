@@ -5,7 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
-from fastapi import FastAPI, HTTPException, Query, WebSocket
+from fastapi import FastAPI, File, HTTPException, Query, UploadFile, WebSocket
 from fastapi.responses import FileResponse, HTMLResponse
 from pydantic import BaseModel
 
@@ -100,6 +100,15 @@ class BibNormalizeRequest(BaseModel):
     proxy: str | None = None
 
 
+class AgentSessionCreateRequest(BaseModel):
+    agent_name: str
+    session_title: str
+    user_intent: str
+    agent_response_summary: str
+    commit_sha: str | None = None
+    remote_url: str | None = None
+
+
 def _safe_path(root: Path, rel_path: str) -> Path:
     resolved_root = root.resolve()
     target = (resolved_root / rel_path).resolve()
@@ -144,10 +153,15 @@ def create_app(config_dir: Path | None = None, auth_token: str | None = None) ->
     from fastapi import Request
     from fastapi.responses import JSONResponse
 
+    from leafgit.agent_sessions import AgentSessionStore
+    from leafgit.mcp_server import create_mcp_sse_app
     from leafgit.sync_engine import AutoSyncDaemon, SyncEngine
+    from leafgit.web.pty_manager import PtyManager
 
-    fastapi_app = FastAPI(title="LeafGit Web IDE & Sync Dashboard", version="0.3.0")
+    fastapi_app = FastAPI(title="LeafGit Web IDE & Sync Dashboard", version="0.4.0")
     bus = EventBus(config_dir=config_dir)
+    session_store = AgentSessionStore(config_dir=config_dir)
+    pty_manager = PtyManager()
     daemon = AutoSyncDaemon(
         config_dir=config_dir,
         event_bus=bus,
@@ -157,7 +171,8 @@ def create_app(config_dir: Path | None = None, auth_token: str | None = None) ->
 
     @fastapi_app.middleware("http")
     async def auth_middleware(request: Request, call_next: Any) -> Any:
-        if resolved_token and request.url.path.startswith("/api/"):
+        protected = request.url.path.startswith("/api/") or request.url.path.startswith("/mcp/")
+        if resolved_token and protected:
             bearer = request.headers.get("authorization", "")
             header_tok = request.headers.get("x-leafgit-token", "")
             query_tok = request.query_params.get("token", "")
@@ -169,6 +184,9 @@ def create_app(config_dir: Path | None = None, auth_token: str | None = None) ->
             if not valid:
                 return JSONResponse(status_code=401, content={"detail": "Unauthorized"})
         return await call_next(request)
+
+    # Dual-Mode MCP SSE/HTTP mount at /mcp/sse
+    fastapi_app.mount("/mcp", create_mcp_sse_app(mount_path="/mcp"))
 
     def _registry() -> ProjectRegistry:
         return ProjectRegistry(config_dir=config_dir)
@@ -466,7 +484,7 @@ def create_app(config_dir: Path | None = None, auth_token: str | None = None) ->
 
     @fastapi_app.get("/api/bib")
     def bib_list_api(bib_file: str = Query("refs.bib")) -> dict[str, Any]:
-        from leafgit.bib_manager import BibManager
+        from leafgit.bib_manager import BibManager, PaperReader
 
         proj = _active_project()
         bib_files = [
@@ -476,12 +494,218 @@ def create_app(config_dir: Path | None = None, auth_token: str | None = None) ->
         ]
         target = _safe_path(proj.path, bib_file)
         entries = BibManager().list_entries(target)
+        knowledge = PaperReader(proj.path).load_knowledge()
+        enriched_entries = []
+        for e in entries:
+            d = e.model_dump()
+            meta = knowledge.get(e.cite_key, {})
+            d["verified"] = e.cite_key in knowledge
+            d["citation_count"] = meta.get("citation_count", 0)
+            d["tldr"] = meta.get("tldr", "")
+            d["abstract"] = meta.get("abstract", "")
+            enriched_entries.append(d)
         return {
             "project": proj.name,
             "bib_file": bib_file,
             "bib_files": bib_files or [bib_file],
-            "entries": [e.model_dump() for e in entries],
+            "entries": enriched_entries,
         }
+
+    @fastapi_app.post("/api/bib/enrich")
+    def bib_enrich_api(
+        bib_file: str = Query("refs.bib"), cite_key: str | None = Query(None)
+    ) -> dict[str, Any]:
+        from leafgit.bib_manager import PaperReader
+
+        proj = _active_project()
+        target = _safe_path(proj.path, bib_file)
+        return PaperReader(proj.path).enrich_bib(target, cite_key=cite_key)
+
+    @fastapi_app.get("/api/bib/{cite_key}/read")
+    def bib_read_paper_api(
+        cite_key: str, bib_file: str = Query("refs.bib"), max_chars: int = Query(8000)
+    ) -> dict[str, Any]:
+        from leafgit.bib_manager import PaperReader
+
+        proj = _active_project()
+        target = _safe_path(proj.path, bib_file)
+        return PaperReader(proj.path).read_paper(cite_key, target, max_chars=max_chars)
+
+    @fastapi_app.get("/api/bib/verify")
+    def bib_verify_api(bib_file: str = Query("refs.bib")) -> dict[str, Any]:
+        from leafgit.bib_manager import verify_citations
+
+        proj = _active_project()
+        target = _safe_path(proj.path, bib_file)
+        return verify_citations(proj.path, target)
+
+    @fastapi_app.get("/api/materials")
+    def list_materials_api(kind: str | None = Query(None)) -> dict[str, Any]:
+        from leafgit.materials import MaterialsManager
+
+        proj = _active_project()
+        try:
+            items = MaterialsManager(proj.path).list_materials(kind=kind)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        return {"project": proj.name, "materials": [m.model_dump() for m in items]}
+
+    @fastapi_app.get("/api/materials/content")
+    def read_material_api(kind: str = Query(...), name: str = Query(...)) -> dict[str, str]:
+        from leafgit.materials import MaterialsManager
+
+        proj = _active_project()
+        try:
+            content = MaterialsManager(proj.path).read_material(kind, name)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        except FileNotFoundError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        return {"kind": kind, "name": name, "content": content}
+
+    @fastapi_app.post("/api/materials/text")
+    def save_material_text_api(payload: dict[str, str]) -> dict[str, Any]:
+        from leafgit.materials import MaterialsManager
+
+        proj = _active_project()
+        try:
+            item = MaterialsManager(proj.path).import_text(
+                payload.get("kind", "idea"),
+                payload.get("name", "01_idea_summary.md"),
+                payload.get("content", ""),
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        return item.model_dump()
+
+    @fastapi_app.post("/api/materials/upload")
+    async def upload_material_api(
+        kind: str = Query("experiment"),
+        file: UploadFile = File(...),
+    ) -> dict[str, Any]:
+        from leafgit.materials import MaterialsManager
+
+        proj = _active_project()
+        data = await file.read()
+        filename = file.filename or "upload.txt"
+        try:
+            item = MaterialsManager(proj.path).import_bytes(kind, filename, data)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        return item.model_dump()
+
+    @fastapi_app.delete("/api/materials/{kind}/{name}")
+    def delete_material_api(kind: str, name: str) -> dict[str, str]:
+        from leafgit.materials import MaterialsManager
+
+        proj = _active_project()
+        try:
+            deleted = MaterialsManager(proj.path).delete_material(kind, name)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        if not deleted:
+            raise HTTPException(status_code=404, detail=f"Material {kind}/{name} not found.")
+        return {"deleted": f"{kind}/{name}"}
+
+    @fastapi_app.get("/api/orchestra/status")
+    def orchestra_status_api() -> dict[str, Any]:
+        from leafgit.orchestra import PaperOrchestra
+
+        proj = _active_project()
+        return {"project": proj.name, "state": PaperOrchestra(proj.path).status().model_dump()}
+
+    @fastapi_app.post("/api/orchestra/outline")
+    def orchestra_outline_api(outline: dict[str, Any]) -> dict[str, Any]:
+        from leafgit.orchestra import PaperOrchestra
+
+        proj = _active_project()
+        return {
+            "project": proj.name,
+            "state": PaperOrchestra(proj.path).save_outline(outline).model_dump(),
+        }
+
+    @fastapi_app.post("/api/orchestra/review")
+    def orchestra_review_api(payload: dict[str, Any]) -> dict[str, Any]:
+        from leafgit.orchestra import PaperOrchestra
+
+        proj = _active_project()
+        try:
+            entry = PaperOrchestra(proj.path).record_review(
+                verdict=str(payload.get("verdict", "")),
+                feedback=str(payload.get("feedback", "")),
+                score=payload.get("score"),
+                auto_rollback=bool(payload.get("auto_rollback", True)),
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        return {"project": proj.name, **entry}
+
+    @fastapi_app.post("/api/orchestra/reset")
+    def orchestra_reset_api() -> dict[str, Any]:
+        from leafgit.orchestra import PaperOrchestra
+
+        proj = _active_project()
+        return {"project": proj.name, "state": PaperOrchestra(proj.path).reset().model_dump()}
+
+    @fastapi_app.get("/api/skills")
+    def list_skills_api() -> dict[str, Any]:
+        from leafgit.skills_manager import SkillsManager
+
+        proj = _active_project()
+        return {"project": proj.name, "skills": SkillsManager(proj.path).list_skills()}
+
+    @fastapi_app.get("/api/skills/{skill_name}")
+    def get_skill_api(skill_name: str) -> dict[str, str]:
+        from leafgit.skills_manager import SkillsManager
+
+        proj = _active_project()
+        try:
+            content = SkillsManager(proj.path).get_skill(skill_name)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        except FileNotFoundError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        return {"name": skill_name, "content": content}
+
+    @fastapi_app.put("/api/skills/{skill_name}")
+    def save_skill_api(skill_name: str, payload: dict[str, str]) -> dict[str, Any]:
+        from leafgit.skills_manager import SkillsManager
+
+        proj = _active_project()
+        try:
+            return SkillsManager(proj.path).save_skill(skill_name, payload.get("content", ""))
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @fastapi_app.get("/api/reviews")
+    def list_reviews_api() -> dict[str, Any]:
+        from leafgit.reviews_manager import ReviewsManager
+
+        proj = _active_project()
+        return {"project": proj.name, "reviews": ReviewsManager(proj.path).list_reviews()}
+
+    @fastapi_app.post("/api/reviews")
+    def save_review_api(payload: dict[str, str]) -> dict[str, Any]:
+        from leafgit.reviews_manager import ReviewsManager
+
+        proj = _active_project()
+        try:
+            return ReviewsManager(proj.path).save_review(
+                payload.get("name", "round_1.md"), payload.get("content", "")
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @fastapi_app.get("/api/reviews/{review_file}/matrix")
+    def get_review_matrix_api(review_file: str) -> dict[str, Any]:
+        from leafgit.reviews_manager import ReviewsManager
+
+        proj = _active_project()
+        try:
+            rows = ReviewsManager(proj.path).get_matrix(review_file)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        return {"review_file": review_file, "rows": rows}
 
     @fastapi_app.post("/api/bib/search")
     def bib_search_api(req: BibSearchRequest) -> dict[str, Any]:
@@ -573,25 +797,43 @@ def create_app(config_dir: Path | None = None, auth_token: str | None = None) ->
                 }
             }
         }
+        sse_claude_cfg = {
+            "mcpServers": {
+                "leafgit": {
+                    "type": "sse",
+                    "url": "http://localhost:8765/mcp/sse?agent=claude",
+                }
+            }
+        }
+        sse_agy_cfg = {
+            "mcpServers": {
+                "leafgit": {
+                    "type": "sse",
+                    "url": "http://localhost:8765/mcp/sse?agent=agy",
+                }
+            }
+        }
         return {
             "server_name": "leafgit",
-            "transport": "stdio",
+            "transport": "stdio + sse (/mcp/sse)",
             "tools": get_mcp_tools_manifest(),
             "configs": {
                 "podman": json.dumps(podman_cfg, indent=2),
                 "local": json.dumps(local_cfg, indent=2),
+                "sse_claude": json.dumps(sse_claude_cfg, indent=2),
+                "sse_agy": json.dumps(sse_agy_cfg, indent=2),
             },
         }
 
     @fastapi_app.post("/api/mcp/call")
     def mcp_call(req: McpCallRequest) -> dict[str, Any]:
-        import os
-
+        from leafgit.agent_sessions import current_agent_source
         from leafgit.mcp_server import invoke_mcp_tool
 
         prev_cfg = os.environ.get("LEAFGIT_CONFIG_DIR")
         if config_dir is not None:
             os.environ["LEAFGIT_CONFIG_DIR"] = str(config_dir)
+        tok = current_agent_source.set("web_ui")
         try:
             result = invoke_mcp_tool(req.tool, req.arguments)
         except KeyError as exc:
@@ -599,6 +841,7 @@ def create_app(config_dir: Path | None = None, auth_token: str | None = None) ->
         except (TypeError, ValueError, FileNotFoundError) as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
         finally:
+            current_agent_source.reset(tok)
             if config_dir is not None:
                 if prev_cfg is None:
                     os.environ.pop("LEAFGIT_CONFIG_DIR", None)
@@ -614,6 +857,143 @@ def create_app(config_dir: Path | None = None, auth_token: str | None = None) ->
             )
         )
         return {"tool": req.tool, "result": result}
+
+    @fastapi_app.get("/api/agent/sessions")
+    def list_agent_sessions(
+        agent_name: str | None = Query(None),
+        date: str | None = Query(None),
+        has_commit: bool | None = Query(None),
+        limit: int = Query(50, ge=1, le=200),
+    ) -> dict[str, Any]:
+        active = _registry().get_active()
+        sessions = session_store.list_sessions(
+            project=active.name if active else None,
+            agent_name=agent_name,
+            date=date,
+            has_commit=has_commit,
+            limit=limit,
+        )
+        return {"sessions": [s.model_dump() for s in sessions]}
+
+    @fastapi_app.post("/api/agent/sessions", status_code=201)
+    def create_agent_session(req: AgentSessionCreateRequest) -> dict[str, Any]:
+        proj = _active_project()
+        session = session_store.log_session(
+            project=proj.name,
+            agent_name=req.agent_name,
+            session_title=req.session_title,
+            user_intent=req.user_intent,
+            agent_response_summary=req.agent_response_summary,
+            commit_sha=req.commit_sha,
+            remote_url=req.remote_url,
+            repo_path=proj.path,
+        )
+        bus.publish_sync(
+            SyncEvent(
+                event_type="agent_session_logged",
+                project=proj.name,
+                message=f"[{req.agent_name}] {req.session_title}",
+                payload=session.model_dump(),
+            )
+        )
+        return session.model_dump()
+
+    @fastapi_app.get("/api/agent/sessions/{session_id}")
+    def get_agent_session(session_id: int) -> dict[str, Any]:
+        detail = session_store.get_session_detail(session_id)
+        if detail is None:
+            raise HTTPException(status_code=404, detail=f"Session {session_id} not found.")
+        return detail
+
+    @fastapi_app.get("/api/agent/actions")
+    def list_agent_actions(
+        agent_source: str | None = Query(None),
+        limit: int = Query(50, ge=1, le=200),
+    ) -> dict[str, Any]:
+        active = _registry().get_active()
+        actions = session_store.list_actions(
+            project=active.name if active else None,
+            agent_source=agent_source,
+            limit=limit,
+        )
+        return {"actions": [a.model_dump() for a in actions]}
+
+    @fastapi_app.get("/api/git/commit/{sha}/diff")
+    def git_commit_diff(sha: str) -> dict[str, str]:
+        from leafgit.git_ops import GitError
+
+        proj = _active_project()
+        gm = GitManager(proj.path)
+        try:
+            diff_text = gm._run(["show", "--stat", "--patch", sha])
+        except GitError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        return {"sha": sha, "diff": diff_text}
+
+    @fastapi_app.get("/api/pty/sessions")
+    def list_pty_sessions() -> dict[str, Any]:
+        return {"sessions": pty_manager.list_sessions()}
+
+    @fastapi_app.delete("/api/pty/sessions/{session_id}")
+    def kill_pty_session(session_id: str) -> dict[str, str]:
+        if not pty_manager.kill(session_id):
+            raise HTTPException(status_code=404, detail=f"PTY session '{session_id}' not found.")
+        return {"killed": session_id}
+
+    @fastapi_app.websocket("/ws/pty")
+    async def ws_pty(
+        websocket: WebSocket,
+        cmd: str = Query("bash"),
+        session_id: str = Query("default"),
+        persist: bool = Query(True),
+        token: str | None = Query(None),
+    ) -> None:
+        import asyncio
+        import contextlib
+        import json
+
+        if resolved_token and token != resolved_token:
+            await websocket.close(code=1008)
+            return
+
+        active = _registry().get_active()
+        cwd = active.path if active else Path.cwd()
+        try:
+            session = pty_manager.get_or_create(session_id=session_id, command=cmd, cwd=cwd)
+        except ValueError:
+            await websocket.close(code=1008)
+            return
+
+        await websocket.accept()
+        stop_event = asyncio.Event()
+
+        async def _pump_output() -> None:
+            while not stop_event.is_set() and session.alive:
+                chunk = await asyncio.to_thread(session.read_chunk, 4096)
+                if chunk:
+                    await websocket.send_text(chunk.decode("utf-8", errors="replace"))
+
+        reader_task = asyncio.create_task(_pump_output())
+        try:
+            while True:
+                msg = await websocket.receive_text()
+                try:
+                    ctrl = json.loads(msg)
+                    if isinstance(ctrl, dict) and ctrl.get("type") == "resize":
+                        session.resize(int(ctrl.get("cols", 120)), int(ctrl.get("rows", 32)))
+                        continue
+                except json.JSONDecodeError:
+                    pass
+                session.write(msg)
+        except Exception:
+            pass
+        finally:
+            stop_event.set()
+            reader_task.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await reader_task
+            if not persist:
+                pty_manager.kill(session_id)
 
     @fastapi_app.get("/api/events")
     def get_events(limit: int = Query(50, ge=1, le=200)) -> dict[str, Any]:

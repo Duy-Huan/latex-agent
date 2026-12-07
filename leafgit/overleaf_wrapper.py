@@ -20,7 +20,15 @@ AUTH_ERROR_MARKERS = (
     "login required",
 )
 
-IGNORED_DIRS = {".git", ".leafgit", "__pycache__", ".venv", "node_modules"}
+IGNORED_DIRS = {
+    ".git",
+    ".leafgit",
+    ".paper_materials",
+    "skills",
+    "__pycache__",
+    ".venv",
+    "node_modules",
+}
 IGNORED_SUFFIXES = {
     ".aux",
     ".bbl",
@@ -175,7 +183,12 @@ class OverleafClient:
                     if info.is_dir():
                         continue
                     rel_parts = Path(info.filename).parts
-                    if rel_parts and rel_parts[0] in {".git", ".leafgit"}:
+                    if rel_parts and rel_parts[0] in {
+                        ".git",
+                        ".leafgit",
+                        ".paper_materials",
+                        "skills",
+                    }:
                         continue
                     target = (dest_root / info.filename).resolve()
                     if not target.is_relative_to(dest_root):

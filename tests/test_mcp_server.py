@@ -156,3 +156,29 @@ def test_mcp_parity_manifest_and_invoke_tool(
 
     norm = mcp_server.normalize_references(sync_scholar=False)
     assert norm["total"] == 1
+
+    # PaperOrchestra MCP tools
+    st0 = mcp_server.orchestra_status()
+    assert st0["state"]["current_stage"] == "materials"
+    mats = mcp_server.orchestra_get_materials()
+    assert len(mats["materials"]) >= 2
+    saved = mcp_server.orchestra_save_outline({"title": "Paper"})
+    assert saved["state"]["current_stage"] == "plotting_and_lit"
+    fig = mcp_server.orchestra_register_figure("figures/f1.pdf", "Fig 1")
+    assert len(fig["state"]["figures"]) == 1
+    pr = mcp_server.orchestra_get_stage_prompt("writing")
+    assert "Step 4" in pr["prompt"]
+    rev = mcp_server.orchestra_record_review("improvement", "Strong paper", score=9.0)
+    assert rev["verdict"] == "improvement"
+
+    # Official Bib Reader & Citation Verifier MCP tools
+    from leafgit import bib_manager
+
+    fake_reader = MagicMock()
+    fake_reader.enrich_bib.return_value = {"total": 1, "enriched": ["smith2025"]}
+    fake_reader.read_paper.return_value = {"cite_key": "smith2025", "abstract": "Abs"}
+    monkeypatch.setattr(bib_manager, "PaperReader", lambda _p: fake_reader)
+
+    assert mcp_server.enrich_bib_metadata()["enriched"] == ["smith2025"]
+    assert mcp_server.read_cited_paper("smith2025")["abstract"] == "Abs"
+    assert mcp_server.verify_citations()["all_valid"] is True
