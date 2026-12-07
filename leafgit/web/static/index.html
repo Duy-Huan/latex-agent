@@ -152,6 +152,11 @@
           </button>
         </div>
       </div>
+      <button id="btnOpenAuthModal" type="button" onclick="openAuthModal()" class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#1b1b21] hover:bg-[#24242c] border border-zinc-800 text-xs font-medium text-zinc-200 transition" title="Configure GitHub & Overleaf Accounts for Auto-Sync">
+        <span>🔐</span><span class="hidden md:inline">Accounts</span>
+        <span id="authDotGh" class="w-1.5 h-1.5 rounded-full bg-zinc-600" title="GitHub status"></span>
+        <span id="authDotOl" class="w-1.5 h-1.5 rounded-full bg-zinc-600" title="Overleaf status"></span>
+      </button>
       <button id="btnCommandPalette" type="button" onclick="openCommandPalette()" class="hidden sm:flex items-center gap-1 px-2 py-1.5 rounded-lg bg-[#1b1b21] hover:bg-[#24242c] border border-zinc-800 text-[11px] font-mono text-zinc-400 hover:text-zinc-100 transition" title="Command Palette (Ctrl+K)">
         <span>⌘K</span>
       </button>
@@ -160,6 +165,54 @@
       </button>
     </div>
   </header>
+
+  <!-- Unified GitHub & Overleaf Accounts Modal -->
+  <div id="authModal" onclick="if(event.target===this) closeAuthModal()" class="hidden fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="w-full max-w-lg bg-[#16161b] border border-zinc-700 rounded-2xl shadow-2xl p-5 space-y-4 text-xs text-zinc-100">
+      <div class="flex items-center justify-between">
+        <div>
+          <h3 class="text-sm font-semibold text-zinc-100">🔐 GitHub &amp; Overleaf Accounts</h3>
+          <p class="text-[11px] text-zinc-400">Saved locally (0600) so 3-way auto-sync runs seamlessly without permission prompts.</p>
+        </div>
+        <button type="button" onclick="closeAuthModal()" class="px-2 py-1 rounded hover:bg-zinc-800 text-zinc-400">✕</button>
+      </div>
+
+      <!-- GitHub Section -->
+      <div class="p-3.5 rounded-xl bg-[#101014] border border-zinc-800 space-y-2.5">
+        <div class="flex items-center justify-between">
+          <span class="font-semibold text-zinc-200">GitHub (Git Push / Pull Auto-Sync)</span>
+          <span id="authGithubBadge" class="text-[10px] px-2 py-0.5 rounded-full bg-zinc-800 text-zinc-400">Not connected</span>
+        </div>
+        <input id="authGhTokenInput" type="password" placeholder="GitHub Personal Access Token (ghp_... or github_pat_...)" class="w-full bg-[#16161b] border border-zinc-700 rounded-lg px-2.5 py-1.5 text-xs font-mono text-zinc-100 focus:outline-none focus:border-emerald-500" />
+        <div class="grid grid-cols-2 gap-2">
+          <input id="authGhUserInput" type="text" placeholder="GitHub Username" class="bg-[#16161b] border border-zinc-700 rounded-lg px-2.5 py-1.5 text-xs text-zinc-100 focus:outline-none focus:border-emerald-500" />
+          <input id="authGhEmailInput" type="email" placeholder="Git Commit Email" class="bg-[#16161b] border border-zinc-700 rounded-lg px-2.5 py-1.5 text-xs text-zinc-100 focus:outline-none focus:border-emerald-500" />
+        </div>
+        <div class="flex items-center justify-end gap-2">
+          <button type="button" onclick="disconnectGithubAuth()" class="px-2.5 py-1 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-300">Disconnect</button>
+          <button id="btnSaveGithubAuth" type="button" onclick="saveGithubAuth()" class="px-3 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-semibold">Save GitHub Auth</button>
+        </div>
+      </div>
+
+      <!-- Overleaf Section -->
+      <div class="p-3.5 rounded-xl bg-[#101014] border border-zinc-800 space-y-2.5">
+        <div class="flex items-center justify-between">
+          <span class="font-semibold text-zinc-200">Overleaf Free (2-Way Sync)</span>
+          <span id="authOverleafBadge" class="text-[10px] px-2 py-0.5 rounded-full bg-zinc-800 text-zinc-400">Not connected</span>
+        </div>
+        <input id="authOlCookieInput" type="password" placeholder="Paste overleaf_session2 cookie from Browser DevTools..." class="w-full bg-[#16161b] border border-zinc-700 rounded-lg px-2.5 py-1.5 text-xs font-mono text-zinc-100 focus:outline-none focus:border-emerald-500" />
+        <div class="flex items-center justify-between gap-2">
+          <span class="text-[10px] text-zinc-500">DevTools -> Application -> Cookies -> overleaf_session2</span>
+          <button id="btnSaveOverleafAuth" type="button" onclick="saveOverleafAuth()" class="px-3 py-1 rounded-lg bg-sky-600 hover:bg-sky-500 text-white font-semibold">Save Overleaf Cookie</button>
+        </div>
+      </div>
+
+      <div class="flex items-center justify-between pt-1">
+        <span id="authTestResult" class="text-[11px] text-zinc-400"></span>
+        <button id="btnTestAuth" type="button" onclick="testAuthConnections()" class="px-3 py-1.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-zinc-100 font-medium">⚡ Test Connections</button>
+      </div>
+    </div>
+  </div>
 
   <!-- Global Command Palette (Ctrl+K / Cmd+K) -->
   <div id="commandPaletteModal" onclick="if(event.target===this) closeCommandPalette()" class="hidden fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-start justify-center pt-20 p-4">
@@ -201,6 +254,9 @@
           <button id="btnOpenInlineAi" onclick="openInlineAiFromEditorSelection()" class="px-2 py-0.5 rounded bg-[#2a1f1a] hover:bg-[#382720] border border-[#d97757]/50 text-[11px] text-[#f2a68d] font-medium transition" title="Edit ONLY the highlighted LaTeX lines with AI (Ctrl+I)">
             ✨ AI Edit Selection
           </button>
+          <button id="btnToggleLiveDiff" onclick="toggleLiveDiff()" class="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 border border-slate-700 text-[11px] text-amber-300 font-medium transition" title="Show real-time minor-segment Git diff vs HEAD with per-hunk Revert">
+            ± Live Diff (<span id="liveDiffCount">0</span>)
+          </button>
         </div>
         <span id="compileStatusLabel" class="text-slate-400">Ready</span>
       </div>
@@ -230,6 +286,21 @@
 
       <div id="editorHost" class="flex-1 min-h-0 relative">
         <textarea id="fallbackEditor" class="w-full h-full bg-slate-950 text-slate-100 font-mono text-sm p-4 resize-none focus:outline-none" spellcheck="false" placeholder="Select a .tex file from the sidebar..."></textarea>
+      </div>
+
+      <!-- Real-Time Minor-Segment Git Diff Drawer (VS Code / Overleaf Track Changes Style) -->
+      <div id="ideLiveDiffPanel" class="hidden h-56 shrink-0 bg-[#121216] border-t border-zinc-800 flex flex-col text-xs">
+        <div class="px-3 py-1.5 bg-[#17171c] border-b border-zinc-800 flex items-center justify-between">
+          <div class="flex items-center gap-2">
+            <span class="font-semibold text-amber-300">± Minor Diff vs. Git HEAD</span>
+            <span id="ideLiveDiffHeadBadge" class="text-[10px] font-mono text-zinc-500"></span>
+          </div>
+          <div class="flex items-center gap-2">
+            <button type="button" onclick="loadIdeLiveDiff()" class="text-[11px] text-zinc-400 hover:text-zinc-100">↻ Refresh</button>
+            <button type="button" onclick="toggleLiveDiff(false)" class="text-zinc-400 hover:text-zinc-100 px-1">✕</button>
+          </div>
+        </div>
+        <div id="ideLiveDiffList" class="flex-1 overflow-y-auto p-2.5 space-y-2 font-mono text-[11px]"></div>
       </div>
     </section>
 
@@ -916,38 +987,68 @@
       </div>
     </div>
 
-    <!-- Per-Repo Paper Skills (skills/) & Reviewer Point-by-Point Revision Matrix (.paper_materials/reviews/) -->
+    <!-- Two-Tier Skills Manager (Locked Core MCP vs. Repo Custom skills/) & Deep /leafgit-revise Workbench -->
     <div class="grid grid-cols-1 lg:grid-cols-12 gap-4">
       <div class="lg:col-span-5 bg-slate-900 border border-slate-800 rounded-xl p-4 space-y-3">
-        <div class="flex items-center justify-between">
-          <h3 class="text-sm font-semibold text-purple-400">🧩 Mandatory Paper &amp; TikZ Skills (skills/)</h3>
-          <span id="skillsCountBadge" class="text-xs text-slate-400">0 skills</span>
+        <div class="flex items-center justify-between gap-2">
+          <h3 class="text-sm font-semibold text-purple-400">🧩 Core MCP vs. Repo Skills</h3>
+          <div class="flex items-center gap-2">
+            <span id="skillsCountBadge" class="text-xs text-slate-400">0 skills</span>
+            <button id="btnToggleAddSkill" type="button" onclick="toggleAddRepoSkillForm()" class="px-2 py-0.5 rounded bg-purple-700 hover:bg-purple-600 text-[11px] font-semibold text-white">+ Add Repo Skill</button>
+          </div>
         </div>
-        <div id="skillsPillList" class="flex flex-wrap gap-1.5 text-xs"></div>
-        <textarea id="skillEditorText" rows="6" class="w-full bg-slate-950 border border-slate-700 rounded p-2.5 text-xs font-mono text-slate-200" placeholder="Click a skill above (e.g. tikz_diagram, ieee_conference)..."></textarea>
-        <button onclick="saveSelectedSkill()" class="px-3 py-1 rounded bg-purple-700 hover:bg-purple-600 text-xs font-semibold text-white">💾 Save Skill</button>
+        <!-- Inline Add Repo Skill Form -->
+        <div id="addRepoSkillBox" class="hidden p-2.5 rounded-lg bg-slate-950 border border-purple-700/50 space-y-2 text-xs">
+          <input id="newRepoSkillName" type="text" placeholder="Skill name (e.g. icml_notation, custom_ablation)" class="w-full bg-slate-900 border border-slate-700 rounded px-2 py-1 text-xs font-mono text-slate-100" />
+          <textarea id="newRepoSkillContent" rows="3" placeholder="# Custom Repo Skill&#10;- Rule 1..." class="w-full bg-slate-900 border border-slate-700 rounded p-2 text-xs font-mono text-slate-200"></textarea>
+          <div class="flex justify-end gap-1.5">
+            <button type="button" onclick="toggleAddRepoSkillForm(false)" class="px-2 py-1 rounded bg-slate-800 text-slate-300">Cancel</button>
+            <button id="btnCreateRepoSkill" type="button" onclick="createRepoCustomSkill()" class="px-2.5 py-1 rounded bg-emerald-600 hover:bg-emerald-500 text-white font-semibold">Create Skill</button>
+          </div>
+        </div>
+        <div class="space-y-1.5">
+          <div class="text-[10px] uppercase tracking-wider text-zinc-500 font-semibold">🔒 Core MCP Skills (Locked)</div>
+          <div id="coreSkillsPillList" class="flex flex-wrap gap-1.5 text-xs"></div>
+          <div class="text-[10px] uppercase tracking-wider text-purple-300/80 font-semibold pt-1">🧩 Repo Custom Skills (skills/)</div>
+          <div id="skillsPillList" class="flex flex-wrap gap-1.5 text-xs"></div>
+        </div>
+        <textarea id="skillEditorText" rows="5" class="w-full bg-slate-950 border border-slate-700 rounded p-2.5 text-xs font-mono text-slate-200" placeholder="Select a Core or Repo skill above..."></textarea>
+        <div class="flex items-center justify-between gap-2">
+          <span id="skillLockNotice" class="text-[11px] text-slate-400"></span>
+          <div class="flex items-center gap-1.5">
+            <button id="btnDeleteRepoSkill" type="button" onclick="deleteSelectedSkill()" class="hidden px-2.5 py-1 rounded bg-rose-900/80 hover:bg-rose-800 text-xs text-rose-200">🗑 Delete</button>
+            <button id="btnSaveRepoSkill" type="button" onclick="saveSelectedSkill()" class="px-3 py-1 rounded bg-purple-700 hover:bg-purple-600 text-xs font-semibold text-white">💾 Save Repo Skill</button>
+          </div>
+        </div>
       </div>
 
       <div class="lg:col-span-7 bg-slate-900 border border-slate-800 rounded-xl p-4 space-y-3">
         <div class="flex items-center justify-between flex-wrap gap-2">
-          <h3 class="text-sm font-semibold text-amber-400">📋 Reviewer Feedback &amp; 4-Column Revision Matrix</h3>
-          <div id="reviewRoundList" class="flex flex-wrap gap-1.5 text-xs"></div>
+          <h3 class="text-sm font-semibold text-amber-400">📋 Deep Reviewer Revision Workbench (/leafgit-revise)</h3>
+          <div class="flex items-center gap-1.5 flex-wrap">
+            <input id="reviewUploadInput" type="file" accept=".md,.txt" multiple class="hidden" onchange="uploadReviewFiles(event)" />
+            <button id="btnUploadReviews" type="button" onclick="document.getElementById('reviewUploadInput').click()" class="px-2.5 py-1 rounded bg-slate-800 hover:bg-slate-700 border border-slate-700 text-[11px] text-slate-200">📤 Upload .md</button>
+            <button id="btnParseActiveReview" type="button" onclick="parseActiveReview()" class="px-2.5 py-1 rounded bg-amber-700 hover:bg-amber-600 text-[11px] font-semibold text-white">⚡ Parse &amp; Triage</button>
+            <button id="btnExportRebuttal" type="button" onclick="exportRebuttalLetter()" class="px-2.5 py-1 rounded bg-emerald-700 hover:bg-emerald-600 text-[11px] font-semibold text-white">📝 Export Rebuttal</button>
+          </div>
         </div>
+        <div id="reviewRoundList" class="flex flex-wrap gap-1.5 text-xs"></div>
         <div class="overflow-x-auto bg-slate-950 border border-slate-800 rounded-lg">
           <table class="w-full text-left text-xs">
             <thead class="bg-slate-900 text-slate-300 border-b border-slate-800">
               <tr>
-                <th class="p-2">Ý kiến Reviewer</th>
-                <th class="p-2">Mức độ</th>
-                <th class="p-2">File/Dòng sửa</th>
-                <th class="p-2">Nội dung giải trình</th>
+                <th class="p-2">Reviewer Item</th>
+                <th class="p-2">Type / Status</th>
+                <th class="p-2">Target Span</th>
+                <th class="p-2">Plan &amp; Action</th>
               </tr>
             </thead>
             <tbody id="revisionMatrixBody" class="divide-y divide-slate-800 text-slate-200">
-              <tr><td colspan="4" class="p-3 text-slate-500">Select a review round (e.g. round_1_stanford.md) to view its Point-by-Point Revision Matrix.</td></tr>
+              <tr><td colspan="4" class="p-3 text-slate-500">Upload reviewer .md files or select a review round above.</td></tr>
             </tbody>
           </table>
         </div>
+        <pre id="rebuttalExportPreview" class="hidden max-h-40 overflow-auto bg-slate-950 border border-emerald-800/60 rounded-lg p-2.5 text-[11px] font-mono text-emerald-200 whitespace-pre-wrap"></pre>
       </div>
     </div>
   </main>
@@ -1157,6 +1258,7 @@
       document.getElementById('currentFileLabel').textContent = path;
       window.setEditorValue(data.content);
       loadFiles();
+      loadIdeLiveDiff();
     }
 
     async function saveAndCompile() {
@@ -1167,6 +1269,7 @@
           body: JSON.stringify({ path: currentFile, content: window.getEditorValue() }),
         });
         if (!saveRes.ok) return showToast('Failed to save file', true);
+        loadIdeLiveDiff();
       }
       document.getElementById('compileStatusLabel').textContent = 'Compiling...';
       const res = await fetch('/api/compile', {
@@ -3265,64 +3368,334 @@
     }
 
     let selectedSkillName = null;
+    let selectedSkillLocked = false;
+    let activeReviewFile = null;
 
     async function loadSkillsAndReviews() {
       const [sRes, rRes] = await Promise.all([fetch('/api/skills'), fetch('/api/reviews')]);
       if (sRes.ok) {
         const sd = await sRes.json();
         const skills = sd.skills || [];
-        document.getElementById('skillsCountBadge').textContent = `${skills.length} skills`;
-        document.getElementById('skillsPillList').innerHTML = skills.map(s =>
-          `<button onclick="openSkill('${s.name}')" class="px-2 py-1 rounded bg-slate-950 hover:bg-slate-800 border border-purple-700/60 text-purple-200 font-mono">${s.name}</button>`
+        const coreSkills = skills.filter(s => s.locked || s.source === 'core');
+        const repoSkills = skills.filter(s => !s.locked && s.source !== 'core');
+        document.getElementById('skillsCountBadge').textContent = `${coreSkills.length} core · ${repoSkills.length} repo`;
+        document.getElementById('coreSkillsPillList').innerHTML = coreSkills.map(s =>
+          `<button onclick="openSkill('${escHtml(s.name)}', true)" class="px-2 py-1 rounded bg-slate-950 hover:bg-slate-800 border border-zinc-700 text-zinc-300 font-mono">🔒 ${escHtml(s.name)}</button>`
         ).join('');
-        if (!selectedSkillName && skills.length) openSkill(skills[0].name);
+        document.getElementById('skillsPillList').innerHTML = repoSkills.length
+          ? repoSkills.map(s =>
+              `<button onclick="openSkill('${escHtml(s.name)}', false)" class="px-2 py-1 rounded bg-slate-950 hover:bg-slate-800 border border-purple-700/70 text-purple-200 font-mono">${escHtml(s.name)}</button>`
+            ).join('')
+          : '<span class="text-slate-500 text-[11px]">No custom repo skills yet — click + Add Repo Skill or let AI save one.</span>';
+        if (!selectedSkillName && skills.length) {
+          const first = repoSkills[0] || coreSkills[0];
+          openSkill(first.name, Boolean(first.locked));
+        }
       }
       if (rRes.ok) {
         const rd = await rRes.json();
         const reviews = rd.reviews || [];
         document.getElementById('reviewRoundList').innerHTML = reviews.map(r =>
-          `<button onclick="openReviewMatrix('${r.name}')" class="px-2 py-0.5 rounded bg-slate-950 hover:bg-slate-800 border border-amber-700/60 text-amber-200 font-mono">${r.name}${r.has_matrix ? ' ✓' : ''}</button>`
+          `<button onclick="openReviewMatrix('${escHtml(r.name)}')" class="px-2 py-0.5 rounded bg-slate-950 hover:bg-slate-800 border border-amber-700/60 text-amber-200 font-mono">${escHtml(r.name)}${r.has_matrix ? ' ✓' : ''}</button>`
         ).join('') || '<span class="text-slate-500">No reviews imported</span>';
-        if (reviews.length) openReviewMatrix(reviews[0].name);
+        if (reviews.length) {
+          openReviewMatrix(activeReviewFile && reviews.some(r => r.name === activeReviewFile) ? activeReviewFile : reviews[0].name);
+        }
       }
     }
 
-    async function openSkill(name) {
+    function toggleAddRepoSkillForm(forceState = null) {
+      const box = document.getElementById('addRepoSkillBox');
+      if (!box) return;
+      const show = forceState !== null ? forceState : box.classList.contains('hidden');
+      box.classList.toggle('hidden', !show);
+      if (show) document.getElementById('newRepoSkillName').focus();
+    }
+
+    async function createRepoCustomSkill() {
+      const name = (document.getElementById('newRepoSkillName').value || '').trim();
+      const content = document.getElementById('newRepoSkillContent').value || `# ${name}\n`;
+      if (!name) return showToast('Enter a custom skill name', true);
+      const res = await fetch(`/api/skills/${encodeURIComponent(name)}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ content }),
+      });
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        return showToast(err.detail || 'Could not create repo skill', true);
+      }
+      document.getElementById('newRepoSkillName').value = '';
+      document.getElementById('newRepoSkillContent').value = '';
+      toggleAddRepoSkillForm(false);
+      selectedSkillName = name;
+      await loadSkillsAndReviews();
+      await openSkill(name, false);
+      showToast(`Created repo custom skill: skills/${name}.md`);
+    }
+
+    async function openSkill(name, isLocked = false) {
       const res = await fetch(`/api/skills/${encodeURIComponent(name)}`);
       if (!res.ok) return;
       const d = await res.json();
       selectedSkillName = name;
-      document.getElementById('skillEditorText').value = d.content;
+      selectedSkillLocked = Boolean(isLocked);
+      const editor = document.getElementById('skillEditorText');
+      editor.value = d.content;
+      editor.readOnly = selectedSkillLocked;
+      document.getElementById('skillLockNotice').textContent = selectedSkillLocked
+        ? `🔒 Core MCP skill '${name}' is read-only (locked).`
+        : `🧩 Editing repo skill: skills/${name}.md`;
+      document.getElementById('btnSaveRepoSkill').classList.toggle('hidden', selectedSkillLocked);
+      document.getElementById('btnDeleteRepoSkill').classList.toggle('hidden', selectedSkillLocked);
     }
 
     async function saveSelectedSkill() {
-      if (!selectedSkillName) return showToast('Select a skill first', true);
+      if (!selectedSkillName || selectedSkillLocked) return showToast('Core MCP skills are locked', true);
       const res = await fetch(`/api/skills/${encodeURIComponent(selectedSkillName)}`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ content: document.getElementById('skillEditorText').value }),
       });
-      if (!res.ok) return showToast('Save skill failed', true);
-      showToast(`Saved skill: ${selectedSkillName}`);
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        return showToast(err.detail || 'Save skill failed', true);
+      }
+      showToast(`Saved repo skill: ${selectedSkillName}`);
+    }
+
+    async function deleteSelectedSkill() {
+      if (!selectedSkillName || selectedSkillLocked) return;
+      const res = await fetch(`/api/skills/${encodeURIComponent(selectedSkillName)}`, { method: 'DELETE' });
+      if (!res.ok) return showToast('Delete skill failed', true);
+      showToast(`Deleted repo skill: ${selectedSkillName}`);
+      selectedSkillName = null;
+      await loadSkillsAndReviews();
+    }
+
+    async function uploadReviewFiles(ev) {
+      const files = ev.target?.files;
+      if (!files || !files.length) return;
+      const fd = new FormData();
+      for (const f of files) fd.append('files', f);
+      const res = await fetch('/api/reviews/upload', { method: 'POST', body: fd });
+      ev.target.value = '';
+      if (!res.ok) return showToast('Failed to upload reviewer .md files', true);
+      const data = await res.json();
+      if (data.uploaded && data.uploaded.length) {
+        activeReviewFile = data.uploaded[0].name;
+      }
+      showToast(`Uploaded & parsed ${data.uploaded?.length || 0} reviewer file(s)!`);
+      await loadSkillsAndReviews();
+    }
+
+    async function parseActiveReview() {
+      if (!activeReviewFile) return showToast('Select or upload a reviewer .md file first', true);
+      const res = await fetch(`/api/reviews/${encodeURIComponent(activeReviewFile)}/parse`, { method: 'POST' });
+      if (!res.ok) return showToast('Could not parse review file', true);
+      const d = await res.json();
+      showToast(`Parsed ${d.item_count} item(s) (${d.needs_experiment_count} need experiments)`);
+      await openReviewMatrix(activeReviewFile);
+    }
+
+    async function autoFixReviewItem(itemId) {
+      if (!activeReviewFile) return;
+      const provider = document.getElementById('activeChatAgentSelect')?.value || 'claude';
+      const res = await fetch(`/api/reviews/${encodeURIComponent(activeReviewFile)}/auto-fix`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ item_id: itemId || null, provider }),
+      });
+      if (!res.ok) return showToast('Failed to dispatch /leafgit-revise', true);
+      showToast(`Dispatched ${itemId || activeReviewFile} to ${provider} via /leafgit-revise!`);
+    }
+
+    async function exportRebuttalLetter() {
+      const res = await fetch('/api/reviews/export-rebuttal', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ review_files: null }),
+      });
+      if (!res.ok) return showToast('Failed to export rebuttal letter', true);
+      const d = await res.json();
+      const box = document.getElementById('rebuttalExportPreview');
+      box.textContent = d.markdown || '';
+      box.classList.remove('hidden');
+      showToast(`Exported ${d.markdown_path} & ${d.latex_path}!`);
     }
 
     async function openReviewMatrix(reviewFile) {
+      activeReviewFile = reviewFile;
       const res = await fetch(`/api/reviews/${encodeURIComponent(reviewFile)}/matrix`);
       if (!res.ok) return;
       const d = await res.json();
       const rows = d.rows || [];
       const tbody = document.getElementById('revisionMatrixBody');
-      tbody.innerHTML = rows.length ? rows.map(r =>
-        `<tr>
-          <td class="p-2">${r.reviewer_comment}</td>
-          <td class="p-2"><span class="px-1.5 py-0.5 rounded text-[10px] font-semibold ${
-            r.severity === 'Major' ? 'bg-rose-950 text-rose-300 border border-rose-700' : 'bg-amber-950 text-amber-300 border border-amber-700'
-          }">${r.severity}</span></td>
-          <td class="p-2 font-mono text-sky-300">${r.target_location}</td>
-          <td class="p-2">${r.response_plan}</td>
-        </tr>`
-      ).join('') : '<tr><td colspan="4" class="p-3 text-slate-500">No Revision Matrix generated yet — call apply_reviewer_revision via MCP.</td></tr>';
+      const typeBadges = {
+        experiment_needed: '<span class="px-1.5 py-0.5 rounded bg-rose-950 text-rose-300 border border-rose-700 text-[10px]">🧪 Needs Exp</span>',
+        figure_table: '<span class="px-1.5 py-0.5 rounded bg-sky-950 text-sky-300 border border-sky-700 text-[10px]">📊 Fig/Table</span>',
+        rebuttal_only: '<span class="px-1.5 py-0.5 rounded bg-zinc-800 text-zinc-300 border border-zinc-700 text-[10px]">💬 Rebuttal</span>',
+        text_edit: '<span class="px-1.5 py-0.5 rounded bg-emerald-950 text-emerald-300 border border-emerald-700 text-[10px]">✍️ Text</span>',
+      };
+      tbody.innerHTML = rows.length ? rows.map(r => {
+        const cid = r.item_id || '';
+        const tBadge = typeBadges[r.action_type] || `<span class="px-1.5 py-0.5 rounded text-[10px] font-semibold ${
+          r.severity === 'Major' ? 'bg-rose-950 text-rose-300 border border-rose-700' : 'bg-amber-950 text-amber-300 border border-amber-700'
+        }">${escHtml(r.severity || 'Minor')}</span>`;
+        return `<tr>
+          <td class="p-2"><span class="font-mono text-[10px] text-amber-300">${escHtml(cid)}</span> ${escHtml(r.reviewer_comment)}</td>
+          <td class="p-2 whitespace-nowrap">${tBadge}</td>
+          <td class="p-2 font-mono text-sky-300">${escHtml(r.target_location || 'TBD')}</td>
+          <td class="p-2 space-y-1">
+            <div>${escHtml(r.response_plan || '')}</div>
+            ${cid ? `<button type="button" onclick="autoFixReviewItem('${escHtml(cid)}')" class="px-2 py-0.5 rounded bg-amber-800/80 hover:bg-amber-700 text-[10px] text-amber-100 font-medium">🤖 Auto-Fix</button>` : ''}
+          </td>
+        </tr>`;
+      }).join('') : '<tr><td colspan="4" class="p-3 text-slate-500">Click ⚡ Parse &amp; Triage to extract reviewer items, or call apply_reviewer_revision via MCP.</td></tr>';
     }
+
+    // ------------------------------------------------------------------
+    // Pillar 1: Real-Time Minor-Segment Git Diff & Per-Hunk Revert (Tab 1)
+    // ------------------------------------------------------------------
+    function toggleLiveDiff(forceState = null) {
+      const panel = document.getElementById('ideLiveDiffPanel');
+      if (!panel) return;
+      const show = forceState !== null ? forceState : panel.classList.contains('hidden');
+      panel.classList.toggle('hidden', !show);
+      if (show) loadIdeLiveDiff();
+    }
+
+    async function loadIdeLiveDiff() {
+      if (!currentFile) return;
+      const res = await fetch(`/api/ide/diff?path=${encodeURIComponent(currentFile)}`);
+      if (!res.ok) return;
+      const data = await res.json();
+      const countEl = document.getElementById('liveDiffCount');
+      if (countEl) countEl.textContent = String(data.hunk_count || 0);
+      const badge = document.getElementById('ideLiveDiffHeadBadge');
+      if (badge) badge.textContent = data.head_sha ? `vs HEAD (${data.head_sha})` : '(new file)';
+      const list = document.getElementById('ideLiveDiffList');
+      if (!list) return;
+      const hunks = data.hunks || [];
+      if (!hunks.length) {
+        list.innerHTML = '<div class="text-zinc-500 py-4 text-center">No uncommitted changes vs. Git HEAD in this file.</div>';
+        return;
+      }
+      list.innerHTML = hunks.map(h => {
+        const range = h.op === 'delete' ? `HEAD L${h.old_start}-L${h.old_end}` : `L${h.new_start}${h.new_end > h.new_start ? '-L' + h.new_end : ''}`;
+        const inlineHtml = (h.word_tokens || []).map(tok => {
+          if (tok.op === 'del') return `<span class="bg-rose-950/90 text-rose-300 line-through px-0.5 rounded">${escHtml(tok.text)}</span>`;
+          if (tok.op === 'ins') return `<span class="bg-emerald-950/90 text-emerald-300 px-0.5 rounded">${escHtml(tok.text)}</span>`;
+          return `<span class="text-zinc-300">${escHtml(tok.text)}</span>`;
+        }).join('');
+        return `
+          <div data-hunk-id="${escHtml(h.hunk_id)}" class="p-2 rounded-xl bg-[#0c0c10] border border-zinc-800 space-y-1.5">
+            <div class="flex items-center justify-between gap-2">
+              <span class="text-[10px] font-semibold text-amber-300">${escHtml(h.op.toUpperCase())} · ${escHtml(range)}</span>
+              <div class="flex items-center gap-1.5">
+                <button type="button" onclick="selectLinesInEditor('${escHtml(currentFile)}', ${Math.max(1, h.new_start)}, ${Math.max(1, h.new_end || h.new_start)})" class="px-1.5 py-0.5 rounded bg-zinc-800 hover:bg-zinc-700 text-[10px] text-zinc-300">↗ Jump</button>
+                <button type="button" data-revert-hunk="${escHtml(h.hunk_id)}" onclick="revertSingleDiffHunk('${escHtml(h.hunk_id)}')" class="px-2 py-0.5 rounded bg-rose-950 hover:bg-rose-900 border border-rose-700/70 text-[10px] text-rose-200 font-semibold">↩ Revert</button>
+              </div>
+            </div>
+            <div class="whitespace-pre-wrap leading-relaxed">${inlineHtml}</div>
+          </div>`;
+      }).join('');
+    }
+
+    async function revertSingleDiffHunk(hunkId) {
+      if (!currentFile) return;
+      const res = await fetch('/api/ide/diff/revert-hunk', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ path: currentFile, hunk_id: hunkId }),
+      });
+      if (!res.ok) return showToast('Failed to revert hunk', true);
+      const data = await res.json();
+      setEditorValue(data.content || '');
+      await loadIdeLiveDiff();
+      showToast('Reverted selected minor hunk back to Git HEAD!');
+    }
+
+    // ------------------------------------------------------------------
+    // Pillar 2: Unified GitHub & Overleaf Accounts Modal
+    // ------------------------------------------------------------------
+    async function loadAuthStatus() {
+      const res = await fetch('/api/auth/status').catch(() => null);
+      if (!res || !res.ok) return;
+      const st = await res.json();
+      const ghOk = Boolean(st.github?.connected);
+      const olOk = Boolean(st.overleaf?.connected);
+      const dotGh = document.getElementById('authDotGh');
+      const dotOl = document.getElementById('authDotOl');
+      if (dotGh) dotGh.className = `w-1.5 h-1.5 rounded-full ${ghOk ? 'bg-emerald-400' : 'bg-zinc-600'}`;
+      if (dotOl) dotOl.className = `w-1.5 h-1.5 rounded-full ${olOk ? 'bg-sky-400' : 'bg-zinc-600'}`;
+      const ghBadge = document.getElementById('authGithubBadge');
+      if (ghBadge) {
+        ghBadge.textContent = ghOk ? `Connected (${st.github.username || st.github.source})` : 'Not connected';
+        ghBadge.className = `text-[10px] px-2 py-0.5 rounded-full ${ghOk ? 'bg-emerald-950 text-emerald-300 border border-emerald-700/60' : 'bg-zinc-800 text-zinc-400'}`;
+      }
+      const olBadge = document.getElementById('authOverleafBadge');
+      if (olBadge) {
+        olBadge.textContent = olOk ? `Connected (${st.overleaf.source})` : 'Not connected';
+        olBadge.className = `text-[10px] px-2 py-0.5 rounded-full ${olOk ? 'bg-sky-950 text-sky-300 border border-sky-700/60' : 'bg-zinc-800 text-zinc-400'}`;
+      }
+    }
+
+    function openAuthModal() {
+      document.getElementById('authModal').classList.remove('hidden');
+      loadAuthStatus();
+    }
+
+    function closeAuthModal() {
+      document.getElementById('authModal').classList.add('hidden');
+    }
+
+    async function saveGithubAuth() {
+      const token = (document.getElementById('authGhTokenInput').value || '').trim();
+      const username = (document.getElementById('authGhUserInput').value || '').trim();
+      const email = (document.getElementById('authGhEmailInput').value || '').trim();
+      if (!token) return showToast('Enter a GitHub PAT first', true);
+      const res = await fetch('/api/auth/github', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ token, username, email }),
+      });
+      if (!res.ok) return showToast('Failed to save GitHub PAT', true);
+      document.getElementById('authGhTokenInput').value = '';
+      await loadAuthStatus();
+      showToast('GitHub PAT saved securely (0600) for auto-sync!');
+    }
+
+    async function disconnectGithubAuth() {
+      await fetch('/api/auth/github', { method: 'DELETE' });
+      await loadAuthStatus();
+      showToast('Disconnected GitHub PAT');
+    }
+
+    async function saveOverleafAuth() {
+      const cookie = (document.getElementById('authOlCookieInput').value || '').trim();
+      if (!cookie) return showToast('Paste your Overleaf session cookie first', true);
+      const res = await fetch('/api/auth/overleaf', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ cookie }),
+      });
+      if (!res.ok) return showToast('Failed to save Overleaf cookie', true);
+      document.getElementById('authOlCookieInput').value = '';
+      await loadAuthStatus();
+      showToast('Overleaf cookie saved for 2-way auto-sync!');
+    }
+
+    async function testAuthConnections() {
+      const el = document.getElementById('authTestResult');
+      el.textContent = 'Testing GitHub & Overleaf...';
+      const res = await fetch('/api/auth/test', { method: 'POST' });
+      if (!res.ok) return (el.textContent = 'Test failed');
+      const d = await res.json();
+      el.textContent = `GitHub: ${d.github.ok ? '✓' : '✗'} (${d.github.detail}) · Overleaf: ${d.overleaf.ok ? '✓' : '✗'}`;
+    }
+
+    loadAuthStatus();
 
     function connectWs() {
       const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';

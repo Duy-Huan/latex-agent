@@ -780,6 +780,109 @@ def apply_scoped_edit(
     return {"project": proj.name, "task": task.model_dump()}
 
 
+@mcp.prompt(name="leafgit-revise")
+def leafgit_revise_prompt(review_file: str = "", item_id: str = "") -> str:
+    """Execute zero-hallucination, pinpoint reviewer revision using hard-locked scoped edits."""
+    scope = (
+        f"item `{item_id}` in `{review_file}`" if item_id else f"`{review_file or 'all reviews'}`"
+    )
+    return (
+        f"# /leafgit-revise — Pinpoint Reviewer Revision ({scope})\n\n"
+        "1. Call `ingest_and_parse_review(review_file)` to inspect triaged reviewer items.\n"
+        "2. For `text_edit` items: locate exact lines, call `create_review_scoped_edit(...)`, "
+        "and submit ONLY the locked slice via `apply_scoped_edit(...)`.\n"
+        "3. For `experiment_needed` items: NEVER fabricate results. Check "
+        "`.paper_materials/02_experimental_logs/` via `orchestra_get_materials()`; if missing, "
+        "mark `status='needs_experiment'` with an exact `experiment_spec`.\n"
+        "4. Update `rebuttal_response` for each item and call `export_rebuttal_letter()`.\n"
+    )
+
+
+@mcp.tool()
+def ingest_and_parse_review(review_file: str, project: str | None = None) -> dict[str, Any]:
+    """Parse a reviewer .md file into triaged items (text_edit, experiment_needed, figure_table)."""
+    from leafgit.reviews_manager import ReviewsManager
+
+    proj = _resolve_project(project)
+    res = ReviewsManager(proj.path).parse_review_markdown(review_file)
+    return {"project": proj.name, **res}
+
+
+@mcp.tool()
+def update_review_item(
+    review_file: str,
+    item_id: str,
+    status: str | None = None,
+    target_location: str | None = None,
+    response_plan: str | None = None,
+    linked_edit_id: str | None = None,
+    experiment_spec: str | None = None,
+    experiment_evidence: str | None = None,
+    rebuttal_response: str | None = None,
+    project: str | None = None,
+) -> dict[str, Any]:
+    """Update status, target lines, experiment gap/evidence, or rebuttal for a reviewer item."""
+    from leafgit.reviews_manager import ReviewsManager
+
+    proj = _resolve_project(project)
+    row = ReviewsManager(proj.path).update_item(
+        review_file=review_file,
+        item_id=item_id,
+        status=status,
+        target_location=target_location,
+        response_plan=response_plan,
+        linked_edit_id=linked_edit_id,
+        experiment_spec=experiment_spec,
+        experiment_evidence=experiment_evidence,
+        rebuttal_response=rebuttal_response,
+    )
+    return {"project": proj.name, "item": row}
+
+
+@mcp.tool()
+def create_review_scoped_edit(
+    review_file: str,
+    item_id: str,
+    file_path: str,
+    start_line: int,
+    end_line: int,
+    instruction: str,
+    project: str | None = None,
+) -> dict[str, Any]:
+    """Create a hard-locked ScopedEditTask bound to a specific reviewer item_id."""
+    from leafgit.reviews_manager import ReviewsManager
+    from leafgit.scoped_edit import ScopedEditStore
+
+    proj = _resolve_project(project)
+    task = ScopedEditStore(proj.path).create_task(
+        project=proj.name,
+        file_path=file_path,
+        start_line=start_line,
+        end_line=end_line,
+        instruction=f"[{item_id}] {instruction}",
+    )
+    ReviewsManager(proj.path).update_item(
+        review_file=review_file,
+        item_id=item_id,
+        status="in_progress",
+        target_location=f"{task.file_path}:L{start_line}-L{end_line}",
+        linked_edit_id=task.edit_id,
+    )
+    return {"project": proj.name, "task": task.model_dump()}
+
+
+@mcp.tool()
+def export_rebuttal_letter(
+    review_files: list[str] | None = None, project: str | None = None
+) -> dict[str, Any]:
+    """Generate publication-ready Point-by-Point Rebuttal Letters (.md and .tex)."""
+    from leafgit.reviews_manager import ReviewsManager
+
+    proj = _resolve_project(project)
+    res = ReviewsManager(proj.path).export_rebuttal_letter(review_files=review_files)
+    return {"project": proj.name, **res}
+
+
 MCP_TOOL_FUNCTIONS: dict[str, Any] = {
     "list_projects": list_projects,
     "switch_project": switch_project,
@@ -806,6 +909,10 @@ MCP_TOOL_FUNCTIONS: dict[str, Any] = {
     "poll_pending_prompts": poll_pending_prompts,
     "get_scoped_edit_task": get_scoped_edit_task,
     "apply_scoped_edit": apply_scoped_edit,
+    "ingest_and_parse_review": ingest_and_parse_review,
+    "update_review_item": update_review_item,
+    "create_review_scoped_edit": create_review_scoped_edit,
+    "export_rebuttal_letter": export_rebuttal_letter,
     "orchestra_status": orchestra_status,
     "orchestra_get_materials": orchestra_get_materials,
     "orchestra_save_outline": orchestra_save_outline,

@@ -275,6 +275,33 @@ def run_e2e(screenshots_dir: Path) -> None:
                 )
                 print("[PASS] Overleaf AI-Mode Accept & Auto-Recompile verified!")
 
+                # 4c. Test v1.0.0 Pillar 1 (Real-Time Minor Diff + Per-Hunk Revert) & Pillar 2 Auth
+                page.click("#btnToggleLiveDiff")
+                page.wait_for_function(
+                    "document.querySelectorAll('#ideLiveDiffList [data-hunk-id]').length >= 1",
+                    timeout=10000,
+                )
+                shot_diff = screenshots_dir / "leafgit_live_minor_diff.png"
+                page.screenshot(path=str(shot_diff), full_page=False)
+                print(f"[PASS] Real-Time Minor Diff & Per-Hunk Revert Drawer -> {shot_diff}")
+                before_hunks = page.locator("#ideLiveDiffList [data-hunk-id]").count()
+                page.locator("#ideLiveDiffList [data-revert-hunk]").first.click()
+                page.wait_for_function(
+                    "document.querySelectorAll('#ideLiveDiffList [data-hunk-id]').length "
+                    f"< {before_hunks}",
+                    timeout=10000,
+                )
+                page.click("#btnToggleLiveDiff")
+                print("[PASS] Single Minor Hunk Revert verified!")
+
+                page.click("#btnOpenAuthModal")
+                page.wait_for_function(
+                    "!document.getElementById('authModal').classList.contains('hidden')",
+                    timeout=10000,
+                )
+                page.evaluate("closeAuthModal()")
+                print("[PASS] Unified GitHub & Overleaf Accounts Modal verified!")
+
                 # 5. Switch to Tab 2 (Git & Sync Monitor)
                 page.click("#tabBtnSync")
                 page.wait_for_function(
@@ -557,8 +584,17 @@ def run_e2e(screenshots_dir: Path) -> None:
                     timeout=10000,
                 )
                 page.wait_for_function(
-                    "document.getElementById('skillsPillList')"
+                    "document.getElementById('coreSkillsPillList')"
                     ".textContent.includes('tikz_diagram')",
+                    timeout=10000,
+                )
+                page.click("#btnToggleAddSkill")
+                page.fill("#newRepoSkillName", "icml_custom_style")
+                page.fill("#newRepoSkillContent", "# ICML Custom Style\nUse bold vectors.")
+                page.click("#btnCreateRepoSkill")
+                page.wait_for_function(
+                    "document.getElementById('skillsPillList')"
+                    ".textContent.includes('icml_custom_style')",
                     timeout=10000,
                 )
                 page.wait_for_function(
@@ -566,9 +602,14 @@ def run_e2e(screenshots_dir: Path) -> None:
                     ".textContent.includes('Clarify ablation table')",
                     timeout=10000,
                 )
+                page.click("#btnExportRebuttal")
+                page.wait_for_function(
+                    "!document.getElementById('rebuttalExportPreview').classList.contains('hidden')",
+                    timeout=10000,
+                )
                 shot_orch = screenshots_dir / "leafgit_paper_orchestra.png"
                 page.screenshot(path=str(shot_orch), full_page=False)
-                print(f"[PASS] Tab 6 PaperOrchestra + Skills + Revision Matrix -> {shot_orch}")
+                print(f"[PASS] Tab 6 Orchestra + Core/Repo Skills + Revise -> {shot_orch}")
 
                 browser.close()
         finally:
