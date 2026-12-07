@@ -172,6 +172,26 @@ class ScopedEditAcceptRequest(BaseModel):
     recompile: bool = True
 
 
+class RevertHunkRequest(BaseModel):
+    path: str
+    hunk_id: str
+
+
+class GithubAuthRequest(BaseModel):
+    token: str
+    username: str = ""
+    email: str = ""
+
+
+class ReviewAutoFixRequest(BaseModel):
+    item_id: str | None = None
+    provider: str = "claude"
+
+
+class ExportRebuttalRequest(BaseModel):
+    review_files: list[str] | None = None
+
+
 def _safe_path(root: Path, rel_path: str) -> Path:
     resolved_root = root.resolve()
     target = (resolved_root / rel_path).resolve()
@@ -221,7 +241,7 @@ def create_app(config_dir: Path | None = None, auth_token: str | None = None) ->
     from leafgit.sync_engine import AutoSyncDaemon, SyncEngine
     from leafgit.web.pty_manager import PtyManager
 
-    fastapi_app = FastAPI(title="LeafGit Web IDE & Sync Dashboard", version="0.9.0")
+    fastapi_app = FastAPI(title="LeafGit Web IDE & Sync Dashboard", version="1.0.0")
     bus = EventBus(config_dir=config_dir)
     session_store = AgentSessionStore(config_dir=config_dir)
     pty_manager = PtyManager()
@@ -737,8 +757,25 @@ def create_app(config_dir: Path | None = None, auth_token: str | None = None) ->
         proj = _active_project()
         try:
             return SkillsManager(proj.path).save_skill(skill_name, payload.get("content", ""))
+        except PermissionError as exc:
+            raise HTTPException(status_code=403, detail=str(exc)) from exc
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @fastapi_app.delete("/api/skills/{skill_name}")
+    def delete_skill_api(skill_name: str) -> dict[str, Any]:
+        from leafgit.skills_manager import SkillsManager
+
+        proj = _active_project()
+        try:
+            deleted = SkillsManager(proj.path).delete_skill(skill_name)
+        except PermissionError as exc:
+            raise HTTPException(status_code=403, detail=str(exc)) from exc
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        if not deleted:
+            raise HTTPException(status_code=404, detail=f"Repo skill '{skill_name}' not found.")
+        return {"deleted": skill_name}
 
     @fastapi_app.get("/api/reviews")
     def list_reviews_api() -> dict[str, Any]:
@@ -758,6 +795,86 @@ def create_app(config_dir: Path | None = None, auth_token: str | None = None) ->
             )
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @fastapi_app.post("/api/reviews/upload")
+    async def upload_review_files_api(files: list[UploadFile] = File(...)) -> dict[str, Any]:
+        from leafgit.reviews_manager import ReviewsManager
+
+        proj = _active_project()
+        mgr = ReviewsManager(proj.path)
+        saved: list[dict[str, Any]] = []
+        for uf in files:
+            fname = Path(uf.filename or "reviewer.md").name
+            if not fname.endswith(".md"):
+                fname = f"{fname}.md"
+            raw = (await uf.read()).decode("utf-8", errors="replace")
+            info = mgr.save_review(fname, raw)
+            parsed = mgr.parse_review_markdown(info["name"])
+            saved.append({**info, "item_count": parsed["item_count"]})
+        return {"project": proj.name, "uploaded": saved}
+
+    @fastapi_app.post("/api/reviews/{review_file}/parse")
+    def parse_review_api(review_file: str) -> dict[str, Any]:
+        from leafgit.reviews_manager import ReviewsManager
+
+        proj = _active_project()
+        try:
+            return {
+                "project": proj.name,
+                **ReviewsManager(proj.path).parse_review_markdown(review_file),
+            }
+        except FileNotFoundError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @fastapi_app.post("/api/reviews/{review_file}/auto-fix")
+    async def review_auto_fix_api(review_file: str, req: ReviewAutoFixRequest) -> dict[str, Any]:
+        from leafgit.remote_bridge import enqueue_outbound_prompt
+        from leafgit.reviews_manager import ReviewsManager
+
+        proj = _active_project()
+        mgr = ReviewsManager(proj.path)
+        rows = mgr.get_matrix(review_file)
+        if not rows:
+            parsed = mgr.parse_review_markdown(review_file)
+            rows = parsed["rows"]
+        targets = [r for r in rows if (not req.item_id or r.get("item_id") == req.item_id)]
+        if not targets:
+            raise HTTPException(
+                status_code=404, detail=f"No matching review items in '{review_file}'."
+            )
+
+        prompt = (
+            f"[/leafgit-revise | Review: {review_file} | Skill: core://leafgit_revise.md]\n"
+            f"Target item(s): {', '.join(r.get('item_id', '?') for r in targets)}\n"
+            "Follow strict zero-hallucination protocol: use create_review_scoped_edit + "
+            "apply_scoped_edit for text_edit items; flag missing experimental data as "
+            "status='needs_experiment' without fabricating numbers."
+        )
+        entry = enqueue_outbound_prompt(repo_path=proj.path, provider=req.provider, prompt=prompt)
+        await bus.publish(
+            SyncEvent(
+                event_type="remote_prompt_dispatched",
+                project=proj.name,
+                message=f"[{req.provider}] /leafgit-revise dispatched for {review_file}",
+                payload=entry,
+            )
+        )
+        return {
+            "project": proj.name,
+            "review_file": review_file,
+            "dispatched": entry,
+            "count": len(targets),
+        }
+
+    @fastapi_app.post("/api/reviews/export-rebuttal")
+    def export_rebuttal_api(req: ExportRebuttalRequest) -> dict[str, Any]:
+        from leafgit.reviews_manager import ReviewsManager
+
+        proj = _active_project()
+        res = ReviewsManager(proj.path).export_rebuttal_letter(review_files=req.review_files)
+        return {"project": proj.name, **res}
 
     @fastapi_app.get("/api/reviews/{review_file}/matrix")
     def get_review_matrix_api(review_file: str) -> dict[str, Any]:
@@ -1485,6 +1602,70 @@ def create_app(config_dir: Path | None = None, auth_token: str | None = None) ->
             )
         )
         return {"project": proj.name, "task": task.model_dump()}
+
+    @fastapi_app.get("/api/ide/diff")
+    def ide_live_diff(path: str = Query(...)) -> dict[str, Any]:
+        from leafgit.diff_hunks import compute_minor_hunks
+
+        proj = _active_project()
+        try:
+            res = compute_minor_hunks(proj.path, path)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        return {"project": proj.name, **res}
+
+    @fastapi_app.post("/api/ide/diff/revert-hunk")
+    def ide_revert_hunk(req: RevertHunkRequest) -> dict[str, Any]:
+        from leafgit.diff_hunks import revert_single_hunk
+
+        proj = _active_project()
+        try:
+            res = revert_single_hunk(proj.path, req.path, req.hunk_id)
+        except (ValueError, FileNotFoundError) as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        except KeyError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        return {"project": proj.name, **res}
+
+    @fastapi_app.get("/api/auth/status")
+    def auth_status_api() -> dict[str, Any]:
+        from leafgit.auth_manager import AuthManager
+
+        return AuthManager(config_dir=config_dir).get_status()
+
+    @fastapi_app.post("/api/auth/github")
+    def auth_github_save_api(req: GithubAuthRequest) -> dict[str, Any]:
+        from leafgit.auth_manager import AuthManager
+
+        try:
+            res = AuthManager(config_dir=config_dir).save_github_auth(
+                token=req.token, username=req.username, email=req.email
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        return {"github": res}
+
+    @fastapi_app.delete("/api/auth/github")
+    def auth_github_clear_api() -> dict[str, Any]:
+        from leafgit.auth_manager import AuthManager
+
+        return {"github": AuthManager(config_dir=config_dir).clear_github_auth()}
+
+    @fastapi_app.post("/api/auth/overleaf")
+    def auth_overleaf_save_api(req: OverleafLoginRequest) -> dict[str, Any]:
+        from leafgit.auth_manager import AuthManager
+
+        try:
+            res = AuthManager(config_dir=config_dir).save_overleaf_auth(cookie=req.cookie)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        return {"overleaf": res}
+
+    @fastapi_app.post("/api/auth/test")
+    def auth_test_api() -> dict[str, Any]:
+        from leafgit.auth_manager import AuthManager
+
+        return AuthManager(config_dir=config_dir).verify_connections()
 
     @fastapi_app.get("/api/events")
     def get_events(limit: int = Query(50, ge=1, le=200)) -> dict[str, Any]:

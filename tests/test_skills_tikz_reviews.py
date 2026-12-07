@@ -26,7 +26,8 @@ def test_skills_manager_init_list_read_create_delete(sample_git_repo: Path) -> N
     assert "ieee_conference" in names
     assert "thesis_monograph" in names
     assert "acm_sigconf" in names
-    # Re-calling init_default_skills() is idempotent
+    # Calling init_default_skills() populates once and is idempotent on repeat
+    assert len(mgr.init_default_skills()) == len(DEFAULT_SKILLS)
     assert mgr.init_default_skills() == []
 
     tikz_doc = mgr.get_skill("tikz_diagram")

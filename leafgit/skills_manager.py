@@ -72,7 +72,26 @@ DEFAULT_SKILLS: dict[str, str] = {
         "4. Submit the revision via `apply_scoped_edit(edit_id, replacement_latex, explanation)` "
         "— LeafGit enforces a hard line-slice lock so lines outside the highlight cannot change.\n"
     ),
+    "leafgit_revise": (
+        "# LeafGit Deep Reviewer Revision Skill (`/leafgit-revise`)\n\n"
+        "## Strict Zero-Hallucination & Pinpoint Revision Protocol\n"
+        "1. Call `ingest_and_parse_review(review_file)` to parse every reviewer comment into "
+        "structured items (`R1-C1`, `R1-C2`, ...) classified as `text_edit`, `experiment_needed`, "
+        "`figure_table`, or `rebuttal_only`.\n"
+        "2. For `text_edit` items: locate exact lines via `grep_project`/`read_latex_file`, "
+        "call `create_review_scoped_edit(review_file, item_id, file_path, start_line, end_line, "
+        "instruction)`, then submit ONLY the locked slice via `apply_scoped_edit`.\n"
+        "3. For `experiment_needed` items: NEVER fabricate numbers. Check "
+        "`.paper_materials/02_experimental_logs/` via `orchestra_get_materials()`. If data is "
+        "missing, call `update_review_item(..., status='needs_experiment', experiment_spec=...)`.\n"
+        "4. For `figure_table` items: generate standalone TikZ via "
+        "`create_and_compile_tikz_figure` and insert via `apply_scoped_edit`.\n"
+        "5. After addressing items, call `export_rebuttal_letter()` to generate point-by-point "
+        "Markdown and LaTeX rebuttal letters.\n"
+    ),
 }
+
+CORE_MCP_SKILLS: dict[str, str] = dict(DEFAULT_SKILLS)
 
 _STANDALONE_TEMPLATE = r"""\documentclass[tikz,border=2pt]{standalone}
 \usepackage{amsmath,amssymb}
@@ -87,7 +106,7 @@ __TIKZ_BODY__
 
 
 class SkillsManager:
-    """Manages per-repository paper writing skills inside <repo>/skills/."""
+    """Manages locked Core MCP skills and per-repository custom skills inside <repo>/skills/."""
 
     def __init__(self, repo_path: Path) -> None:
         self.repo_path = repo_path.resolve()
@@ -100,10 +119,10 @@ class SkillsManager:
         return self.skills_dir / f"{clean}.md"
 
     def init_default_skills(self) -> list[str]:
-        """Populate default paper & TikZ skills into <repo>/skills/ if missing."""
+        """Populate default core skill references into <repo>/skills/ if missing."""
         self.skills_dir.mkdir(parents=True, exist_ok=True)
         created: list[str] = []
-        for name, content in DEFAULT_SKILLS.items():
+        for name, content in CORE_MCP_SKILLS.items():
             target = self.skills_dir / f"{name}.md"
             if not target.exists():
                 target.write_text(content, encoding="utf-8")
@@ -111,44 +130,76 @@ class SkillsManager:
         return sorted(created)
 
     def list_skills(self) -> list[dict[str, Any]]:
-        """List all skills available in <repo>/skills/."""
-        if not self.skills_dir.exists():
-            self.init_default_skills()
+        """List locked Core MCP skills alongside per-repo custom skills in <repo>/skills/."""
         items: list[dict[str, Any]] = []
-        for path in sorted(self.skills_dir.glob("*.md")):
-            first_line = path.read_text(encoding="utf-8", errors="replace").splitlines()
-            title = first_line[0].lstrip("# ").strip() if first_line else path.stem
+        seen: set[str] = set()
+        for name, content in sorted(CORE_MCP_SKILLS.items()):
+            first_line = content.splitlines()
+            title = first_line[0].lstrip("# ").strip() if first_line else name
             items.append(
                 {
-                    "name": path.stem,
+                    "name": name,
                     "title": title,
-                    "rel_path": path.relative_to(self.repo_path).as_posix(),
-                    "size": path.stat().st_size,
+                    "rel_path": f"core://{name}.md",
+                    "size": len(content.encode("utf-8")),
+                    "source": "core",
+                    "locked": True,
                 }
             )
+            seen.add(name)
+
+        if self.skills_dir.exists():
+            for path in sorted(self.skills_dir.glob("*.md")):
+                if path.stem in seen:
+                    continue
+                first_line = path.read_text(encoding="utf-8", errors="replace").splitlines()
+                title = first_line[0].lstrip("# ").strip() if first_line else path.stem
+                items.append(
+                    {
+                        "name": path.stem,
+                        "title": title,
+                        "rel_path": path.relative_to(self.repo_path).as_posix(),
+                        "size": path.stat().st_size,
+                        "source": "repo",
+                        "locked": False,
+                    }
+                )
         return items
 
     def get_skill(self, skill_name: str) -> str:
-        """Read full markdown instructions of a named skill."""
+        """Read full markdown instructions of a locked Core MCP skill or repo custom skill."""
+        clean = skill_name.removesuffix(".md").strip()
+        if clean in CORE_MCP_SKILLS:
+            return CORE_MCP_SKILLS[clean]
         target = self._safe_skill_path(skill_name)
         if not target.is_file():
             raise FileNotFoundError(f"Skill not found: {skill_name}")
         return target.read_text(encoding="utf-8")
 
     def save_skill(self, skill_name: str, content: str) -> dict[str, Any]:
-        """Create or update a paper skill markdown file."""
+        """Create or update a per-repo custom skill (locked Core MCP skills cannot be modified)."""
         target = self._safe_skill_path(skill_name)
+        if target.stem in CORE_MCP_SKILLS:
+            raise PermissionError(
+                f"Core MCP skill '{target.stem}' is locked. Save a custom repo skill name instead."
+            )
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_text(content, encoding="utf-8")
         return {
             "name": target.stem,
             "rel_path": target.relative_to(self.repo_path).as_posix(),
             "bytes": len(content.encode("utf-8")),
+            "source": "repo",
+            "locked": False,
         }
 
     def delete_skill(self, skill_name: str) -> bool:
-        """Delete a skill file by name."""
+        """Delete a per-repo custom skill by name (locked Core MCP skills cannot be deleted)."""
         target = self._safe_skill_path(skill_name)
+        if target.stem in CORE_MCP_SKILLS:
+            raise PermissionError(
+                f"Core MCP skill '{target.stem}' is locked and cannot be deleted."
+            )
         if not target.is_file():
             return False
         target.unlink()

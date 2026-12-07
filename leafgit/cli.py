@@ -55,6 +55,9 @@ app.add_typer(remote_app, name="remote")
 repo_app = typer.Typer(help="Paper repository utilities (Git LFS for attachments & logs).")
 app.add_typer(repo_app, name="repo")
 
+auth_app = typer.Typer(help="Manage unified GitHub & Overleaf credentials for zero-friction sync.")
+app.add_typer(auth_app, name="auth")
+
 console = Console()
 
 
@@ -404,6 +407,88 @@ def skills_show_cmd(
     except (FileNotFoundError, ValueError) as exc:
         console.print(f"[red]Error:[/red] {exc}")
         raise typer.Exit(code=1) from exc
+
+
+@skills_app.command("add")
+def skills_add_cmd(
+    skill_name: str = typer.Argument(
+        ..., help="Custom repo skill name (saved in skills/<name>.md)."
+    ),
+    file: Path | None = typer.Option(None, "--file", "-f", help="Path to Markdown skill file."),
+    content: str | None = typer.Option(None, "--content", "-c", help="Inline Markdown content."),
+    project: str | None = typer.Option(None, "--project", "-p", help="Target project name."),
+) -> None:
+    """Create or update a per-repo custom skill (locked Core MCP skills cannot be overwritten)."""
+    from leafgit.skills_manager import SkillsManager
+
+    proj = ProjectRegistry().get_project(project)
+    body = file.read_text(encoding="utf-8") if file else (content or f"# {skill_name}\n")
+    try:
+        res = SkillsManager(proj.path).save_skill(skill_name, body)
+    except (PermissionError, ValueError) as exc:
+        console.print(f"[red]Error:[/red] {exc}")
+        raise typer.Exit(code=1) from exc
+    console.print(f"[green]Saved repo skill '{res['name']}'[/green] -> {res['rel_path']}")
+
+
+@skills_app.command("remove")
+def skills_remove_cmd(
+    skill_name: str = typer.Argument(..., help="Custom repo skill name to delete."),
+    project: str | None = typer.Option(None, "--project", "-p", help="Target project name."),
+) -> None:
+    """Delete a per-repo custom skill (locked Core MCP skills cannot be deleted)."""
+    from leafgit.skills_manager import SkillsManager
+
+    proj = ProjectRegistry().get_project(project)
+    try:
+        deleted = SkillsManager(proj.path).delete_skill(skill_name)
+    except (PermissionError, ValueError) as exc:
+        console.print(f"[red]Error:[/red] {exc}")
+        raise typer.Exit(code=1) from exc
+    if not deleted:
+        console.print(f"[yellow]Repo skill '{skill_name}' not found.[/yellow]")
+        raise typer.Exit(code=1)
+    console.print(f"[green]Deleted repo skill '{skill_name}'.[/green]")
+
+
+@auth_app.command("status")
+def auth_status_cmd() -> None:
+    """Display masked GitHub & Overleaf connection status."""
+    from leafgit.auth_manager import AuthManager
+
+    st = AuthManager().get_status()
+    gh = st["github"]
+    ol = st["overleaf"]
+    gh_state = "[green]connected[/green]" if gh["connected"] else "[yellow]disconnected[/yellow]"
+    ol_state = "[green]connected[/green]" if ol["connected"] else "[yellow]disconnected[/yellow]"
+    console.print(f"GitHub:   {gh_state} ({gh['username'] or '-'} / {gh['source'] or 'none'})")
+    console.print(f"Overleaf: {ol_state} ({ol['source'] or 'none'})")
+
+
+@auth_app.command("github")
+def auth_github_cmd(
+    token: str = typer.Option(..., "--token", "-t", help="GitHub Personal Access Token (PAT)."),
+    username: str = typer.Option("", "--user", "-u", help="GitHub username."),
+    email: str = typer.Option("", "--email", "-e", help="Git commit email."),
+) -> None:
+    """Save GitHub PAT securely (0600) and configure git credential-store for auto-sync."""
+    from leafgit.auth_manager import AuthManager
+
+    res = AuthManager().save_github_auth(token=token, username=username, email=email)
+    console.print(
+        f"[green]GitHub credentials saved[/green] ({res['username']} / {res['token_masked']})"
+    )
+
+
+@auth_app.command("overleaf")
+def auth_overleaf_cmd(
+    cookie: str = typer.Option(..., "--cookie", "-c", help="Overleaf session cookie string."),
+) -> None:
+    """Save Overleaf session cookie for 2-way auto-sync."""
+    from leafgit.auth_manager import AuthManager
+
+    res = AuthManager().save_overleaf_auth(cookie=cookie)
+    console.print(f"[green]Overleaf cookie saved[/green] ({res['cookie_masked']})")
 
 
 @review_app.command("import")
