@@ -498,15 +498,20 @@
   <main id="tabAgents" class="hidden flex-1 flex overflow-hidden bg-[#111113] text-zinc-100">
     <!-- Left Sidebar: New Chat, History, MCP SSE & Remote Web Connectors -->
     <aside class="w-72 shrink-0 bg-[#17171a] border-r border-zinc-800/80 flex flex-col">
-      <!-- Top Action: + New Chat -->
+      <!-- Top Action: Separate Native Provider Switcher + New Mapped Session -->
       <div class="p-3.5 space-y-2.5 border-b border-zinc-800/70">
-        <button id="btnNewAgentChat" onclick="startNewAgentChat()" class="w-full flex items-center justify-center gap-2 px-3.5 py-2.5 rounded-xl bg-zinc-100 hover:bg-white text-zinc-950 text-xs font-semibold transition shadow-sm">
+        <div class="grid grid-cols-3 gap-1 bg-[#111113] p-1 rounded-xl border border-zinc-800/90 text-[11px] font-medium">
+          <button id="btnProviderTabClaude" type="button" onclick="selectProviderWorkspace('claude')" class="py-1 rounded-lg bg-[#2a1f1a] text-[#f2a68d] transition">✦ Claude</button>
+          <button id="btnProviderTabAgy" type="button" onclick="selectProviderWorkspace('agy')" class="py-1 rounded-lg text-zinc-400 hover:text-sky-300 transition">◈ Agy</button>
+          <button id="btnProviderTabCodex" type="button" onclick="selectProviderWorkspace('codex')" class="py-1 rounded-lg text-zinc-400 hover:text-emerald-300 transition">⬡ Codex</button>
+        </div>
+        <button id="btnNewAgentChat" onclick="startNewAgentChat()" class="w-full flex items-center justify-center gap-2 px-3.5 py-2 rounded-xl bg-zinc-100 hover:bg-white text-zinc-950 text-xs font-semibold transition shadow-sm">
           <span>＋</span>
-          <span>New Chat Session</span>
+          <span>New Mapped Session</span>
         </button>
         <div class="flex items-center gap-1.5">
           <select id="agentFilterSelect" onchange="loadAgentSessions()" class="flex-1 bg-[#111113] border border-zinc-800 rounded-lg px-2 py-1.5 text-[11px] text-zinc-300 focus:outline-none focus:border-zinc-600">
-            <option value="">All Agents</option>
+            <option value="">All Providers</option>
             <option value="claude">Claude CLI</option>
             <option value="agy">Antigravity (agy)</option>
             <option value="codex">OpenAI Codex</option>
@@ -693,21 +698,21 @@
         </div>
       </div>
 
-      <!-- Inspector Tab A: Claude-Style Living Context Summary, Token Meter & Pinned Files -->
+      <!-- Inspector Tab A: Native Session Bridge (Mapped Summary, Pinned Files & Modified Files) -->
       <div id="sessionContextPanel" class="hidden flex-1 overflow-y-auto space-y-3.5 pr-0.5 text-xs">
-        <!-- Context Window Token Meter -->
+        <!-- Native Provider Bridge Status (No fake token bar — uses vendor's native session!) -->
         <div class="p-3 rounded-xl bg-[#101014] border border-zinc-800/90 space-y-2">
           <div class="flex items-center justify-between">
-            <span class="text-[10px] font-semibold uppercase tracking-wider text-zinc-400">Context Window</span>
-            <span id="ctxTokenStats" class="text-[11px] font-mono text-zinc-300">0.3k / 200k</span>
+            <span class="text-[10px] font-semibold uppercase tracking-wider text-zinc-400">Mapped Native Session</span>
+            <span id="ctxTokenStats" class="text-[10px] font-mono text-emerald-400">Vendor Native</span>
           </div>
-          <div class="w-full h-1.5 rounded-full bg-zinc-800 overflow-hidden">
-            <div id="ctxProgressBar" class="h-full bg-emerald-500 rounded-full transition-all" style="width: 2%"></div>
+          <div class="text-[11px] text-zinc-400 leading-snug">
+            Context window &amp; reasoning run natively inside your official <strong class="text-zinc-200">Claude / Antigravity / Codex</strong> session. LeafGit maps the repo files, Git Diff &amp; handoff summary.
           </div>
-          <div class="flex items-center justify-between text-[10px] text-zinc-500">
-            <span id="ctxCompactionCount">0 compactions</span>
+          <div class="flex items-center justify-between text-[10px] text-zinc-500 pt-0.5">
+            <span id="ctxCompactionCount">0 checkpoints</span>
             <button id="btnCompactSession" type="button" onclick="compactCurrentSession()" class="px-2 py-0.5 rounded-md bg-zinc-800 hover:bg-zinc-700 text-amber-300 font-medium transition">
-              ⚡ Compact Context
+              ⚡ Save Summary Checkpoint
             </button>
           </div>
         </div>
@@ -2130,19 +2135,34 @@
       if (isCtx && selectedAgentSessionId) loadSessionContext(selectedAgentSessionId);
     }
 
+    function selectProviderWorkspace(provider) {
+      const styles = {
+        claude: { id: 'btnProviderTabClaude', active: 'py-1 rounded-lg bg-[#2a1f1a] text-[#f2a68d] transition', idle: 'py-1 rounded-lg text-zinc-400 hover:text-[#f2a68d] transition' },
+        agy: { id: 'btnProviderTabAgy', active: 'py-1 rounded-lg bg-[#132430] text-sky-300 transition', idle: 'py-1 rounded-lg text-zinc-400 hover:text-sky-300 transition' },
+        codex: { id: 'btnProviderTabCodex', active: 'py-1 rounded-lg bg-[#122620] text-emerald-300 transition', idle: 'py-1 rounded-lg text-zinc-400 hover:text-emerald-300 transition' },
+      };
+      for (const [k, cfg] of Object.entries(styles)) {
+        const el = document.getElementById(cfg.id);
+        if (el) el.className = k === provider ? cfg.active : cfg.idle;
+      }
+      document.getElementById('agentFilterSelect').value = provider;
+      document.getElementById('activeChatAgentSelect').value = provider;
+      const pm = providerMeta(provider);
+      document.getElementById('activeModelIcon').textContent = pm.icon;
+      document.getElementById('activeModelIcon').className = pm.text;
+      document.getElementById('activeModelLabel').textContent = `${pm.name} Native`;
+      document.getElementById('activeModelTier').textContent = `${provider} CLI`;
+      selectedAgentSessionId = null;
+      loadAgentSessions(true);
+    }
+
     async function loadSessionContext(id) {
       const res = await fetch(`/api/agent/sessions/${id}/context`);
       if (!res.ok) return;
       const ctx = await res.json();
-      const tokens = ctx.estimated_tokens || 0;
-      const limit = ctx.context_limit || 200000;
-      const pct = Math.min(100, Math.max(2, Math.round((tokens / limit) * 100)));
-      const kStr = (tokens / 1000).toFixed(1);
-      document.getElementById('ctxTokenStats').textContent = `${kStr}k / ${Math.round(limit / 1000)}k (${pct}%)`;
-      const bar = document.getElementById('ctxProgressBar');
-      bar.style.width = `${pct}%`;
-      bar.className = `h-full rounded-full transition-all ${pct > 75 ? 'bg-amber-500' : 'bg-emerald-500'}`;
-      document.getElementById('ctxCompactionCount').textContent = `${ctx.compaction_count || 0} compaction${ctx.compaction_count === 1 ? '' : 's'}`;
+      const agent = ctx.session?.agent_name || 'claude';
+      document.getElementById('ctxTokenStats').textContent = `${providerMeta(agent).name} Native`;
+      document.getElementById('ctxCompactionCount').textContent = `${ctx.compaction_count || 0} checkpoint${ctx.compaction_count === 1 ? '' : 's'}`;
       document.getElementById('ctxSummaryInput').value = ctx.context_summary || '';
 
       currentPinnedFiles = ctx.pinned_files || [];
