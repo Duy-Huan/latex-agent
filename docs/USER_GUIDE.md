@@ -1,6 +1,6 @@
-# LeafGit v0.7.0 — Tài Liệu Hướng Dẫn Sử Dụng Toàn Tập (Web UI & CLI)
+# LeafGit v0.8.0 — Tài Liệu Hướng Dẫn Sử Dụng Toàn Tập (Web UI & CLI)
 
-Tài liệu này hướng dẫn chi tiết cách sử dụng **LeafGit v0.7.0** — hệ thống viết bài báo khoa học LaTeX local-first tích hợp đồng bộ 2 chiều với Overleaf Free, quản lý phiên bản GitHub, Dual-Mode MCP Server (36 tools + `/leafgit-remote` MCP Prompt & Real-Time Hook Bridge cho kiến trúc 2 container `ai-agents` -> `leafgit`), quy trình chuẩn **Google Research PaperOrchestra**, quản lý BibTeX & đọc paper gốc, bộ kỹ năng viết báo/vẽ hình TikZ (`skills/` + `images/`), và bảng giải trình phản biện 4 cột (`.paper_materials/reviews/`).
+Tài liệu này hướng dẫn chi tiết cách sử dụng **LeafGit v0.8.0** — hệ thống viết bài báo khoa học LaTeX local-first tích hợp đồng bộ 2 chiều với Overleaf Free, quản lý phiên bản GitHub, Dual-Mode MCP Server (37 tools + `/leafgit-remote` MCP Prompt, Real-Time Hook Bridge & 2-way `leafgit_agent_bridge.py` cho kiến trúc 2 container `ai-agents` -> `leafgit`), giao diện **Thin CLI Chatbot Shell** giữ nguyên 100% lệnh `/` native + bảng **⚡ Live Agent Processes** theo dõi tiến trình Claude/Antigravity/Codex thời gian thực, quy trình chuẩn **Google Research PaperOrchestra**, quản lý BibTeX & đọc paper gốc, bộ kỹ năng viết báo/vẽ hình TikZ (`skills/` + `images/`), và bảng giải trình phản biện 4 cột (`.paper_materials/reviews/`).
 
 ---
 

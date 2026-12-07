@@ -721,6 +721,19 @@ def push_remote_turn(
     return {"project": proj.name, **result}
 
 
+@mcp.tool()
+def poll_pending_prompts(
+    provider: str | None = None,
+    project: str | None = None,
+) -> dict[str, Any]:
+    """Claim queued prompts sent from LeafGit Tab 5 Chatbot Shell for native CLI execution."""
+    from leafgit.remote_bridge import pop_pending_prompts
+
+    proj = _resolve_project(project)
+    prompts = pop_pending_prompts(proj.path, provider=provider)
+    return {"project": proj.name, "count": len(prompts), "prompts": prompts}
+
+
 MCP_TOOL_FUNCTIONS: dict[str, Any] = {
     "list_projects": list_projects,
     "switch_project": switch_project,
@@ -744,6 +757,7 @@ MCP_TOOL_FUNCTIONS: dict[str, Any] = {
     "update_session_pins": update_session_pins,
     "bind_remote_session": bind_remote_session,
     "push_remote_turn": push_remote_turn,
+    "poll_pending_prompts": poll_pending_prompts,
     "orchestra_status": orchestra_status,
     "orchestra_get_materials": orchestra_get_materials,
     "orchestra_save_outline": orchestra_save_outline,

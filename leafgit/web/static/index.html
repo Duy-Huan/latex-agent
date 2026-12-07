@@ -496,8 +496,8 @@
 
   <!-- TAB 5: Claude Web & Gemini Web–Style AI Agent Chat Sessions + Remote Control + PTY -->
   <main id="tabAgents" class="hidden flex-1 flex overflow-hidden bg-[#111113] text-zinc-100">
-    <!-- Left Sidebar: New Chat, History, MCP SSE & Remote Web Connectors -->
-    <aside class="w-72 shrink-0 bg-[#17171a] border-r border-zinc-800/80 flex flex-col">
+    <!-- Left Sidebar: Collapsible History, MCP SSE & Remote Web Connectors -->
+    <aside id="agentSidebarPanel" class="w-72 shrink-0 bg-[#17171a] border-r border-zinc-800/80 flex flex-col transition-all">
       <!-- Top Action: Separate Native Provider Switcher + New Mapped Session -->
       <div class="p-3.5 space-y-2.5 border-b border-zinc-800/70">
         <div class="grid grid-cols-3 gap-1 bg-[#111113] p-1 rounded-xl border border-zinc-800/90 text-[11px] font-medium">
@@ -569,7 +569,7 @@
       </div>
     </aside>
 
-    <!-- Center Canvas: Claude Web / Gemini Web Conversational Experience -->
+    <!-- Center Canvas: Thin Native-CLI AI Chatbot Shell -->
     <section id="agentChatDropZone" class="flex-1 flex flex-col min-w-0 relative bg-[#111113]">
       <!-- Drag & Drop Overlay -->
       <div id="chatDropOverlay" class="hidden absolute inset-0 z-30 bg-[#111113]/90 backdrop-blur-sm border-2 border-dashed border-sky-400/70 m-3 rounded-2xl flex flex-col items-center justify-center gap-2 pointer-events-none">
@@ -578,39 +578,16 @@
         <div class="text-xs text-zinc-400">Saved cleanly to .paper_materials/chat_attachments/ (excluded from Overleaf)</div>
       </div>
 
-      <!-- Minimal Top Bar: Interactive Model Pool Picker + Session Title + Remote Pill + Terminal Toggle -->
-      <header class="h-13 shrink-0 px-5 py-2.5 border-b border-zinc-800/70 flex items-center justify-between gap-3 bg-[#111113]/95 backdrop-blur relative z-20">
-        <div class="flex items-center gap-2.5 min-w-0 relative">
-          <!-- Model Pool Trigger Button -->
-          <button id="btnModelPoolPicker" type="button" onclick="toggleModelPoolPopover()" class="flex items-center gap-2 bg-[#1c1c21] hover:bg-[#25252d] border border-zinc-700/80 rounded-xl px-3 py-1.5 text-xs font-semibold text-zinc-100 transition shrink-0">
+      <!-- Minimal Chatbot Top Bar: Sidebar Focus Toggle + Native Provider Badge + Session Title + Pop-out Native + CLI Terminal -->
+      <header class="h-13 shrink-0 px-4 py-2.5 border-b border-zinc-800/70 flex items-center justify-between gap-3 bg-[#111113]/95 backdrop-blur relative z-20">
+        <div class="flex items-center gap-2.5 min-w-0">
+          <button id="btnToggleChatSidebar" type="button" onclick="toggleChatSidebar()" class="w-8 h-8 rounded-xl bg-[#1c1c21] hover:bg-[#27272e] border border-zinc-800 text-zinc-300 flex items-center justify-center text-xs shrink-0 transition" title="Toggle Single-Session Focus Mode (hide/show sidebar)">☰</button>
+          <span id="activeProviderBadge" class="inline-flex items-center gap-1.5 bg-[#1c1c21] border border-zinc-800 rounded-xl px-2.5 py-1 text-xs font-semibold text-zinc-200 shrink-0">
             <span id="activeModelIcon" class="text-[#f2a68d]">✦</span>
-            <span id="activeModelLabel">Claude Opus 4.6</span>
-            <span id="activeModelTier" class="hidden sm:inline text-[10px] font-normal px-1.5 py-0.5 rounded bg-zinc-800 text-zinc-400">Deep Reasoning</span>
-            <span class="text-zinc-500 text-[10px]">▾</span>
-          </button>
-          <!-- Hidden select for compatibility -->
+            <span id="activeModelLabel">Claude CLI</span>
+          </span>
           <input id="activeChatAgentSelect" type="hidden" value="claude" />
-          <input id="activeChatModelId" type="hidden" value="claude-opus-4-6" />
-
-          <!-- Floating Model Pool Popover (Live Claude + Antigravity + OpenAI Codex) -->
-          <div id="modelPoolPopover" class="hidden absolute left-0 top-11 w-[420px] max-w-[92vw] bg-[#18181c] border border-zinc-700/90 rounded-2xl shadow-2xl p-3 space-y-2.5 z-40">
-            <div class="flex items-center justify-between gap-2 px-1">
-              <span class="text-[11px] font-semibold uppercase tracking-wider text-zinc-400">Live Model Pool</span>
-              <button id="btnSyncModelPool" type="button" onclick="loadModelPool(true)" class="px-2 py-0.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-[10px] text-emerald-300 font-medium transition" title="Fetch latest models directly from Claude, Antigravity & Codex providers">
-                ↻ Sync Live
-              </button>
-            </div>
-            <div class="flex items-center gap-1 text-[10px] px-1">
-              <button type="button" onclick="filterModelPool('all')" data-pool-tab="all" class="px-2.5 py-1 rounded-lg bg-zinc-700 text-zinc-100 font-medium">All</button>
-              <button type="button" onclick="filterModelPool('claude')" data-pool-tab="claude" class="px-2.5 py-1 rounded-lg bg-zinc-900 hover:bg-zinc-800 text-[#f2a68d]">✦ Claude</button>
-              <button type="button" onclick="filterModelPool('agy')" data-pool-tab="agy" class="px-2.5 py-1 rounded-lg bg-zinc-900 hover:bg-zinc-800 text-sky-300">◈ Antigravity</button>
-              <button type="button" onclick="filterModelPool('codex')" data-pool-tab="codex" class="px-2.5 py-1 rounded-lg bg-zinc-900 hover:bg-zinc-800 text-emerald-300">⬡ Codex</button>
-            </div>
-            <div id="modelPoolList" class="max-h-72 overflow-y-auto space-y-1 pr-0.5"></div>
-            <div id="modelPoolSources" class="pt-1.5 border-t border-zinc-800/80 flex items-center justify-between text-[10px] text-zinc-500 px-1">
-              <span>Sources: syncing...</span>
-            </div>
-          </div>
+          <input id="activeChatModelId" type="hidden" value="" />
 
           <h2 id="agentDetailTitle" class="text-sm font-medium text-zinc-200 truncate">New Research Chat</h2>
         </div>
@@ -626,128 +603,109 @@
       <div id="agentChatScrollArea" class="flex-1 overflow-y-auto px-5 py-6">
         <div class="max-w-3xl mx-auto space-y-5">
           <div id="agentChatTimeline" class="space-y-5"></div>
+          <div id="chatEngineWaiting" class="hidden flex items-center gap-2.5 px-3.5 py-2.5 rounded-2xl bg-[#18181d] border border-zinc-800/90 text-xs text-zinc-400">
+            <span class="w-2 h-2 rounded-full bg-amber-400 animate-pulse"></span>
+            <span id="chatEngineWaitingLabel">Dispatched to native CLI engine — waiting for streamed reply...</span>
+          </div>
           <pre id="agentCommitDiffBox" class="hidden max-h-60 overflow-auto bg-[#18181b] border border-zinc-800 rounded-xl p-3.5 text-[11px] font-mono text-zinc-200"></pre>
         </div>
       </div>
 
-      <!-- Floating Claude / Gemini Multimodal Composer -->
+      <!-- Floating Native-CLI Chatbot Composer (Full / Slash-Command Passthrough!) -->
       <div class="shrink-0 px-5 pb-4 pt-2 bg-gradient-to-t from-[#111113] via-[#111113] to-transparent">
-        <div class="max-w-3xl mx-auto">
+        <div class="max-w-3xl mx-auto relative">
+          <!-- Floating / Slash Command Autocomplete Menu -->
+          <div id="slashCommandMenu" class="hidden absolute left-0 right-0 bottom-full mb-2 bg-[#18181d] border border-zinc-700/90 rounded-2xl shadow-2xl p-2 z-30 max-h-60 overflow-y-auto"></div>
+
           <div class="bg-[#1b1b20] border border-zinc-700/80 focus-within:border-zinc-500 rounded-2xl shadow-2xl transition overflow-hidden">
             <!-- Pending Attachments Preview Strip (Images + Files) -->
             <div id="chatAttachmentStrip" class="hidden px-3.5 pt-3 flex flex-wrap gap-2"></div>
 
-            <!-- Auto-Growing Textarea (supports Ctrl+V image paste!) -->
+            <!-- Auto-Growing Textarea (supports native / commands & Ctrl+V image paste!) -->
             <textarea
               id="chatComposerInput"
               rows="2"
-              placeholder="Ask Claude, Antigravity, or Codex to write LaTeX, draw TikZ, analyze logs... (Paste screenshots with Ctrl+V or drop files)"
+              placeholder="Message Claude, Antigravity, or Codex — type / for native CLI commands (/compact, /model, /remote-control, /leafgit-remote)..."
+              oninput="updateSlashMenu()"
               onkeydown="handleComposerKeydown(event)"
               onpaste="handleComposerPaste(event)"
               class="w-full bg-transparent px-4 pt-3.5 pb-2 text-sm text-zinc-100 placeholder-zinc-500 resize-none focus:outline-none max-h-48 leading-relaxed"
             ></textarea>
 
-            <!-- Composer Action Toolbar -->
-            <div class="px-3 pb-2.5 pt-1 flex items-center justify-between gap-2 flex-wrap">
-              <div class="flex items-center gap-1.5 flex-wrap">
+            <!-- Composer Action Toolbar (Minimal: Multi-format File Attach + Ctrl+V Screenshot Paste + / Commands) -->
+            <div class="px-3 pb-2.5 pt-1 flex items-center justify-between gap-2">
+              <div class="flex items-center gap-1.5">
                 <input id="chatFileInput" type="file" multiple class="hidden" onchange="handleChatFileInput(event)" />
                 <input id="chatImageInput" type="file" accept="image/*" multiple class="hidden" onchange="handleChatFileInput(event)" />
-                <button type="button" id="btnChatAttachFile" onclick="document.getElementById('chatFileInput').click()" class="flex items-center gap-1 px-2.5 py-1.5 rounded-lg hover:bg-zinc-800 text-xs text-zinc-300 transition" title="Import file (PDF, CSV, .tex, .bib, .md)">
-                  <span>＋</span><span>Attach</span>
+                <button type="button" id="btnChatAttachFile" onclick="document.getElementById('chatFileInput').click()" class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg hover:bg-zinc-800 text-xs text-zinc-300 transition" title="Attach files (PDF, images, CSV, .tex, .bib, .md...) or paste screenshot with Ctrl+V">
+                  <span>📎</span><span>Attach</span>
                 </button>
-                <button type="button" id="btnChatAttachImage" onclick="document.getElementById('chatImageInput').click()" class="flex items-center gap-1 px-2.5 py-1.5 rounded-lg hover:bg-zinc-800 text-xs text-zinc-300 transition" title="Upload or paste image (Ctrl+V)">
-                  <span>🖼</span><span>Image</span>
+                <button type="button" id="btnSlashPalette" onclick="openSlashPalette()" class="flex items-center gap-1 px-2 py-1.5 rounded-lg hover:bg-zinc-800 text-xs font-mono text-amber-300 transition" title="Native CLI slash commands (/compact, /model, /cost, /status, /leafgit-remote...)">
+                  <span>/</span>
                 </button>
-                <select id="chatSkillInject" class="bg-[#141418] border border-zinc-800 rounded-lg px-2 py-1 text-[11px] text-zinc-300 focus:outline-none" title="Apply mandatory paper skill">
-                  <option value="">Skill: Auto</option>
-                  <option value="ieee_conference">ieee_conference</option>
-                  <option value="acm_sigconf">acm_sigconf</option>
-                  <option value="thesis_monograph">thesis_monograph</option>
-                  <option value="tikz_diagram">tikz_diagram</option>
-                </select>
-                <button type="button" onclick="openRemoteConnectModal()" class="flex items-center gap-1 px-2.5 py-1.5 rounded-lg hover:bg-zinc-800 text-xs text-zinc-300 transition" title="Connect or open Claude Web / Antigravity / Codex remote-session">
-                  <span>🔗</span><span>Remote</span>
-                </button>
+                <span class="text-[11px] text-zinc-500 hidden sm:inline">Ctrl+V paste screenshot · Drop files</span>
               </div>
               <div class="flex items-center gap-2">
-                <span id="chatForwardPtyHint" class="text-[11px] text-zinc-500 hidden sm:inline">Enter to send</span>
-                <button id="btnSendChatMessage" onclick="sendChatMessage()" class="w-8 h-8 rounded-xl bg-zinc-100 hover:bg-white text-zinc-950 flex items-center justify-center font-bold text-sm transition shadow" title="Send message (Enter)">
+                <span id="chatForwardPtyHint" class="text-[11px] text-zinc-500 hidden sm:inline">Enter</span>
+                <button id="btnSendChatMessage" onclick="sendChatMessage()" class="w-8 h-8 rounded-xl bg-zinc-100 hover:bg-white text-zinc-950 flex items-center justify-center font-bold text-sm transition shadow" title="Send message or /command (Enter)">
                   ↑
                 </button>
               </div>
             </div>
           </div>
           <div class="mt-1.5 text-center text-[10px] text-zinc-500">
-            Attachments are saved in <code class="font-mono text-zinc-400">.paper_materials/chat_attachments/</code> (excluded from Overleaf sync) and forwarded via <code class="font-mono text-zinc-400">@path</code> when PTY is live.
+            Thin CLI Shell — native <code class="font-mono text-zinc-400">/commands</code> pass through verbatim to <code class="font-mono text-zinc-400">claude</code> / <code class="font-mono text-zinc-400">agy</code> / <code class="font-mono text-zinc-400">codex</code>.
           </div>
         </div>
       </div>
     </section>
 
-    <!-- Right Dockable 2-Tab Inspector: Claude-Style Context Summary | CLI Terminal (PTY) -->
+    <!-- Right Dockable 2-Tab Inspector: Live Agent Processes (Claude/Agy/Codex) | CLI Terminal (PTY) -->
     <aside id="ptyDrawerPanel" class="w-[375px] shrink-0 bg-[#141417] border-l border-zinc-800/80 flex flex-col p-3 space-y-2.5">
       <div class="flex items-center justify-between gap-2">
         <div class="flex items-center gap-1 bg-[#0e0e11] rounded-lg p-0.5 border border-zinc-800/80">
-          <button id="btnInspectorContext" type="button" onclick="switchInspectorTab('context')" class="px-2.5 py-1 rounded-md text-[11px] font-medium text-zinc-400 hover:text-zinc-100 transition">
-            Context
+          <button id="btnInspectorProcesses" type="button" onclick="switchInspectorTab('processes')" class="px-2.5 py-1 rounded-md text-[11px] font-medium bg-zinc-800 text-zinc-100 transition">
+            ⚡ Processes
           </button>
-          <button id="btnInspectorTerminal" type="button" onclick="switchInspectorTab('terminal')" class="px-2.5 py-1 rounded-md text-[11px] font-medium bg-zinc-800 text-zinc-100 transition">
+          <button id="btnInspectorTerminal" type="button" onclick="switchInspectorTab('terminal')" class="px-2.5 py-1 rounded-md text-[11px] font-medium text-zinc-400 hover:text-zinc-100 transition">
             Terminal
           </button>
         </div>
         <div class="flex items-center gap-1.5">
-          <span id="ptyStatusBadge" class="text-[10px] px-2 py-0.5 rounded-full bg-zinc-800 text-zinc-400">disconnected</span>
+          <span id="ptyStatusBadge" class="text-[10px] px-2 py-0.5 rounded-full bg-zinc-800 text-zinc-400">live monitor</span>
           <button onclick="togglePtyDrawer()" class="text-xs text-zinc-500 hover:text-zinc-200 px-1" title="Hide inspector drawer">✕</button>
         </div>
       </div>
 
-      <!-- Inspector Tab A: Native Session Bridge (Mapped Summary, Pinned Files & Modified Files) -->
-      <div id="sessionContextPanel" class="hidden flex-1 overflow-y-auto space-y-3.5 pr-0.5 text-xs">
-        <!-- Native Provider Bridge Status (No fake token bar — uses vendor's native session!) -->
-        <div class="p-3 rounded-xl bg-[#101014] border border-zinc-800/90 space-y-2">
-          <div class="flex items-center justify-between">
-            <span class="text-[10px] font-semibold uppercase tracking-wider text-zinc-400">Mapped Native Session</span>
-            <span id="ctxTokenStats" class="text-[10px] font-mono text-emerald-400">Vendor Native</span>
-          </div>
-          <div class="text-[11px] text-zinc-400 leading-snug">
-            Context window &amp; reasoning run natively inside your official <strong class="text-zinc-200">Claude / Antigravity / Codex</strong> session. LeafGit maps the repo files, Git Diff &amp; handoff summary.
-          </div>
-          <div class="flex items-center justify-between text-[10px] text-zinc-500 pt-0.5">
-            <span id="ctxCompactionCount">0 checkpoints</span>
-            <button id="btnCompactSession" type="button" onclick="compactCurrentSession()" class="px-2 py-0.5 rounded-md bg-zinc-800 hover:bg-zinc-700 text-amber-300 font-medium transition">
-              ⚡ Save Summary Checkpoint
-            </button>
-          </div>
-        </div>
-
-        <!-- Living Context Summary (Editable) -->
+      <!-- Inspector Tab A: Live Agent Processes & Real-Time Execution Stream (Claude · Agy · Codex) -->
+      <div id="agentProcessesPanel" class="flex-1 overflow-y-auto space-y-3.5 pr-0.5 text-xs">
+        <!-- Active Native Agents -->
         <div class="space-y-1.5">
           <div class="flex items-center justify-between">
-            <span class="text-[10px] font-semibold uppercase tracking-wider text-zinc-400">Living Context Summary</span>
-            <button id="btnSaveCompactSummary" type="button" onclick="compactCurrentSession(true)" class="text-[11px] text-emerald-400 hover:text-emerald-300 font-medium">Save &amp; Compact</button>
+            <span class="text-[10px] font-semibold uppercase tracking-wider text-zinc-400">Active AI Processes</span>
+            <button type="button" onclick="loadAgentProcesses()" class="text-[10px] text-zinc-400 hover:text-zinc-200">↻ Refresh</button>
           </div>
-          <textarea id="ctxSummaryInput" rows="6" placeholder="Persistent goal, key decisions, notation & open tasks for this 1-session paper workflow..." class="w-full bg-[#101014] border border-zinc-800 rounded-xl p-2.5 text-xs text-zinc-200 placeholder-zinc-600 focus:outline-none focus:border-zinc-600 leading-relaxed"></textarea>
+          <div id="liveAgentProcessesList" class="space-y-1.5"></div>
         </div>
 
-        <!-- Pinned Files (@file) -->
+        <!-- Live Tool / Hook Execution Feed -->
         <div class="space-y-1.5">
-          <span class="text-[10px] font-semibold uppercase tracking-wider text-zinc-400">Pinned Context Files</span>
-          <div id="ctxPinnedList" class="flex flex-wrap gap-1.5"></div>
-          <div class="flex gap-1.5">
-            <input id="ctxPinInput" type="text" placeholder="e.g. main.tex, skills/ieee_conference.md" class="flex-1 bg-[#101014] border border-zinc-800 rounded-lg px-2.5 py-1 text-[11px] font-mono text-zinc-200 focus:outline-none focus:border-zinc-600" />
-            <button id="btnAddPin" type="button" onclick="addPinnedFile()" class="px-2.5 py-1 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-[11px] text-zinc-200 font-medium">+ Pin</button>
+          <div class="flex items-center justify-between">
+            <span class="text-[10px] font-semibold uppercase tracking-wider text-zinc-400">Execution Stream (MCP &amp; Hooks)</span>
+            <span id="liveProcessCount" class="text-[10px] font-mono text-zinc-500">0 steps</span>
           </div>
+          <div id="liveProcessFeed" class="space-y-1.5"></div>
         </div>
 
-        <!-- Modified Files (Auto-tracked from MCP actions) -->
-        <div class="space-y-1">
-          <span class="text-[10px] font-semibold uppercase tracking-wider text-zinc-400">Modified Files in Session</span>
-          <div id="ctxModifiedList" class="space-y-1 text-[11px] font-mono text-zinc-400"></div>
+        <!-- Files Touched by Agents -->
+        <div class="space-y-1.5">
+          <span class="text-[10px] font-semibold uppercase tracking-wider text-zinc-400">Files Touched in Session</span>
+          <div id="processTouchedFiles" class="space-y-1 text-[11px] font-mono text-zinc-400"></div>
         </div>
       </div>
 
       <!-- Inspector Tab B: CLI Terminal (xterm.js PTY) -->
-      <div id="sessionTerminalPanel" class="flex-1 flex flex-col space-y-2 min-h-0">
+      <div id="sessionTerminalPanel" class="hidden flex-1 flex flex-col space-y-2 min-h-0">
         <div class="flex items-center gap-1 flex-wrap">
           <button id="btnPtyClaude" onclick="connectPty('claude')" class="px-2 py-1 rounded-lg bg-[#2a1f1a] hover:bg-[#382720] border border-[#d97757]/40 text-[11px] font-semibold text-[#f2a68d]">claude</button>
           <button id="btnPtyAgy" onclick="connectPty('agy')" class="px-2 py-1 rounded-lg bg-[#132430] hover:bg-[#193040] border border-sky-500/40 text-[11px] font-semibold text-sky-300">agy</button>
@@ -2017,6 +1975,60 @@
       }).join('')}</div>`;
     }
 
+    let currentSessionUid = '';
+
+    function toggleChatSidebar() {
+      const panel = document.getElementById('agentSidebarPanel');
+      if (panel) panel.classList.toggle('hidden');
+    }
+
+    function openNativeSessionPopup(url, provider) {
+      if (!url) return;
+      const winName = `leafgit_native_${provider || 'ai'}_session`;
+      const popup = window.open(url, winName, 'popup=yes,width=560,height=920,noopener,noreferrer');
+      if (!popup) window.open(url, '_blank', 'noopener');
+    }
+
+    function copyCodeBlock(btn) {
+      const codeEl = btn.closest('.chat-code-wrap')?.querySelector('code');
+      if (!codeEl) return;
+      navigator.clipboard?.writeText(codeEl.textContent || '');
+      const prev = btn.textContent;
+      btn.textContent = '✓ Copied';
+      setTimeout(() => { btn.textContent = prev; }, 1200);
+    }
+
+    function renderChatMarkdown(raw) {
+      const text = String(raw || '');
+      const codeBlocks = [];
+      let safe = text.replace(/```([a-zA-Z0-9_-]*)\n([\s\S]*?)```/g, (_, lang, code) => {
+        const idx = codeBlocks.length;
+        const langLabel = lang ? escHtml(lang) : 'text';
+        codeBlocks.push(
+          `<div class="chat-code-wrap my-2.5 rounded-xl overflow-hidden border border-zinc-800 bg-[#0d0d10]">` +
+            `<div class="flex items-center justify-between px-3 py-1.5 bg-[#16161b] border-b border-zinc-800/80 text-[10px] text-zinc-400">` +
+              `<span class="font-mono uppercase">${langLabel}</span>` +
+              `<button type="button" onclick="copyCodeBlock(this)" class="px-1.5 py-0.5 rounded bg-zinc-800 hover:bg-zinc-700 text-zinc-200 transition">Copy</button>` +
+            `</div>` +
+            `<pre class="p-3 overflow-x-auto text-xs font-mono text-zinc-200 leading-relaxed"><code>${escHtml(code.replace(/\n$/, ''))}</code></pre>` +
+          `</div>`
+        );
+        return `@@CODEBLOCK_${idx}@@`;
+      });
+      safe = escHtml(safe);
+      safe = safe.replace(/^### (.+)$/gm, '<h4 class="text-sm font-semibold text-zinc-100 mt-3 mb-1">$1</h4>');
+      safe = safe.replace(/^## (.+)$/gm, '<h3 class="text-base font-semibold text-zinc-100 mt-3 mb-1">$1</h3>');
+      safe = safe.replace(/^# (.+)$/gm, '<h2 class="text-lg font-bold text-zinc-100 mt-3 mb-1.5">$1</h2>');
+      safe = safe.replace(/`([^`\n]+)`/g, '<code class="px-1.5 py-0.5 rounded bg-zinc-800/90 text-amber-200 font-mono text-[12px]">$1</code>');
+      safe = safe.replace(/\*\*([^*\n]+)\*\*/g, '<strong class="font-semibold text-zinc-100">$1</strong>');
+      safe = safe.replace(/^\s*[-*] (.+)$/gm, '<div class="pl-3 flex gap-2"><span class="text-zinc-500">•</span><span>$1</span></div>');
+      safe = safe.replace(/\n/g, '<br/>');
+      codeBlocks.forEach((html, idx) => {
+        safe = safe.replace(`@@CODEBLOCK_${idx}@@`, html);
+      });
+      return safe;
+    }
+
     async function selectAgentSession(id) {
       selectedAgentSessionId = id;
       const res = await fetch(`/api/agent/sessions/${id}`);
@@ -2026,19 +2038,14 @@
       const actions = data.actions || [];
       const messages = data.messages || [];
       currentRemoteUrl = s.remote_url || '';
+      currentSessionUid = s.session_uid || '';
 
       const pm = providerMeta(s.agent_name);
       document.getElementById('activeChatAgentSelect').value = s.agent_name;
-      if (s.model_name) {
-        const matched = modelPool.find(m => m.id === s.model_name);
-        if (matched) {
-          document.getElementById('activeChatModelId').value = matched.id;
-          document.getElementById('activeModelIcon').textContent = pm.icon;
-          document.getElementById('activeModelIcon').className = pm.text;
-          document.getElementById('activeModelLabel').textContent = matched.label;
-          document.getElementById('activeModelTier').textContent = matched.tier;
-        }
-      }
+      document.getElementById('activeChatModelId').value = s.model_name || '';
+      document.getElementById('activeModelIcon').textContent = pm.icon;
+      document.getElementById('activeModelIcon').className = pm.text;
+      document.getElementById('activeModelLabel').textContent = `${pm.name} CLI`;
       document.getElementById('agentDetailTitle').textContent = s.session_title;
 
       const links = [
@@ -2050,16 +2057,18 @@
       if (s.remote_url) {
         const isClaudeWeb = s.remote_url.includes('claude.ai');
         const isCodexWeb = s.remote_url.includes('chatgpt.com') || s.remote_url.includes('codex');
-        const label = isClaudeWeb ? 'Open in Claude Web ↗' : (isCodexWeb ? 'Open in Codex Web ↗' : 'Open in Antigravity Web ↗');
+        const label = isClaudeWeb ? 'Pop-out Claude ↗' : (isCodexWeb ? 'Pop-out Codex ↗' : 'Pop-out Agy ↗');
         const cls = isClaudeWeb
           ? 'bg-[#2a1f1a] hover:bg-[#382720] border-[#d97757]/50 text-[#f2a68d]'
           : (isCodexWeb ? 'bg-[#122620] hover:bg-[#18352c] border-emerald-500/50 text-emerald-300' : 'bg-[#132430] hover:bg-[#193040] border-sky-500/50 text-sky-300');
-        links.push(`<a id="activeRemoteWebLink" href="${escHtml(s.remote_url)}" target="_blank" rel="noopener" class="px-2.5 py-1 rounded-xl border text-[11px] font-medium transition ${cls}">🔗 ${label}</a>`);
+        links.push(`<button id="activeRemoteWebLink" type="button" onclick="openNativeSessionPopup('${escHtml(s.remote_url)}', '${escHtml(s.agent_name)}')" class="px-2.5 py-1 rounded-xl border text-[11px] font-medium transition ${cls}" title="Open ONLY this single session in a side-by-side native popup window">↗ ${label}</button>`);
       } else {
-        links.push(`<button onclick="openRemoteConnectModal('${escHtml(s.agent_name)}')" class="px-2.5 py-1 rounded-xl bg-[#1c1c21] hover:bg-[#27272e] border border-zinc-700/80 text-[11px] text-zinc-300">🔗 Connect Remote</button>`);
+        links.push(`<button onclick="openRemoteConnectModal('${escHtml(s.agent_name)}')" class="px-2.5 py-1 rounded-xl bg-[#1c1c21] hover:bg-[#27272e] border border-zinc-700/80 text-[11px] text-zinc-300">🔗 Bind Remote</button>`);
       }
       document.getElementById('agentDetailLinks').innerHTML = links.join('');
       document.getElementById('agentCommitDiffBox').classList.add('hidden');
+      const waitingEl = document.getElementById('chatEngineWaiting');
+      if (waitingEl) waitingEl.classList.add('hidden');
 
       const avatarBadge = `<div class="w-7 h-7 rounded-full border flex items-center justify-center text-xs shrink-0 ${pm.pill}">${pm.icon}</div>`;
       const speakerLabel = s.model_name ? `${pm.name} · ${s.model_name}` : pm.name;
@@ -2078,9 +2087,10 @@
 
       let turnsHtml = '';
       if (s.user_intent) {
+        const isCmd = s.user_intent.trim().startsWith('/');
         turnsHtml += `
           <div class="flex justify-end">
-            <div class="max-w-[82%] bg-[#24242b] text-zinc-100 rounded-2xl rounded-tr-sm px-4 py-3 text-sm leading-relaxed whitespace-pre-wrap shadow-sm">${escHtml(s.user_intent)}</div>
+            <div class="max-w-[82%] ${isCmd ? 'bg-[#1f1d18] border border-amber-500/30 font-mono text-amber-200' : 'bg-[#24242b] text-zinc-100'} rounded-2xl rounded-tr-sm px-4 py-3 text-sm leading-relaxed whitespace-pre-wrap shadow-sm">${escHtml(s.user_intent)}</div>
           </div>`;
       }
       if (s.agent_response_summary || actions.length) {
@@ -2090,7 +2100,7 @@
             <div class="flex-1 min-w-0 space-y-2.5 pt-0.5">
               <div class="text-xs font-semibold ${pm.text}">${escHtml(speakerLabel)}</div>
               ${toolAccordion}
-              ${s.agent_response_summary ? `<div class="text-sm text-zinc-200 leading-relaxed whitespace-pre-wrap">${escHtml(s.agent_response_summary)}</div>` : ''}
+              ${s.agent_response_summary ? `<div class="text-sm text-zinc-200 leading-relaxed">${renderChatMarkdown(s.agent_response_summary)}</div>` : ''}
             </div>
           </div>`;
       }
@@ -2107,9 +2117,10 @@
               <div class="mt-2.5 pt-2.5 border-t border-zinc-800/80 text-zinc-300 whitespace-pre-wrap leading-relaxed">${escHtml(m.content)}</div>
             </details>`;
         } else if (m.role === 'user') {
+          const isCmd = (m.content || '').trim().startsWith('/');
           turnsHtml += `
             <div class="flex justify-end">
-              <div class="max-w-[82%] bg-[#24242b] text-zinc-100 rounded-2xl rounded-tr-sm px-4 py-3 text-sm leading-relaxed shadow-sm">
+              <div class="max-w-[82%] ${isCmd ? 'bg-[#1f1d18] border border-amber-500/30 font-mono text-amber-200' : 'bg-[#24242b] text-zinc-100'} rounded-2xl rounded-tr-sm px-4 py-3 text-sm leading-relaxed shadow-sm">
                 ${attHtml}
                 <div class="whitespace-pre-wrap">${escHtml(m.content)}</div>
               </div>
@@ -2121,7 +2132,7 @@
               <div class="flex-1 min-w-0 space-y-2 pt-0.5">
                 <div class="text-xs font-semibold ${pm.text}">${escHtml(speakerLabel)}</div>
                 ${attHtml}
-                <div class="text-sm text-zinc-200 leading-relaxed whitespace-pre-wrap">${escHtml(m.content)}</div>
+                <div class="text-sm text-zinc-200 leading-relaxed">${renderChatMarkdown(m.content)}</div>
               </div>
             </div>`;
         }
@@ -2130,23 +2141,31 @@
       document.getElementById('agentChatTimeline').innerHTML = turnsHtml;
       const scrollArea = document.getElementById('agentChatScrollArea');
       scrollArea.scrollTop = scrollArea.scrollHeight;
-      loadSessionContext(id);
+      loadAgentProcesses();
       loadAgentSessions(false);
     }
 
     let currentPinnedFiles = [];
 
     function switchInspectorTab(mode) {
-      const isCtx = mode === 'context';
-      document.getElementById('sessionContextPanel').classList.toggle('hidden', !isCtx);
-      document.getElementById('sessionTerminalPanel').classList.toggle('hidden', isCtx);
-      document.getElementById('btnInspectorContext').className = isCtx
-        ? 'px-2.5 py-1 rounded-md text-[11px] font-medium bg-zinc-800 text-zinc-100 transition'
-        : 'px-2.5 py-1 rounded-md text-[11px] font-medium text-zinc-400 hover:text-zinc-100 transition';
-      document.getElementById('btnInspectorTerminal').className = !isCtx
-        ? 'px-2.5 py-1 rounded-md text-[11px] font-medium bg-zinc-800 text-zinc-100 transition'
-        : 'px-2.5 py-1 rounded-md text-[11px] font-medium text-zinc-400 hover:text-zinc-100 transition';
-      if (isCtx && selectedAgentSessionId) loadSessionContext(selectedAgentSessionId);
+      const isProc = mode === 'processes';
+      const procPanel = document.getElementById('agentProcessesPanel');
+      const termPanel = document.getElementById('sessionTerminalPanel');
+      if (procPanel) procPanel.classList.toggle('hidden', !isProc);
+      if (termPanel) termPanel.classList.toggle('hidden', isProc);
+      const btnProc = document.getElementById('btnInspectorProcesses');
+      const btnTerm = document.getElementById('btnInspectorTerminal');
+      if (btnProc) {
+        btnProc.className = isProc
+          ? 'px-2.5 py-1 rounded-md text-[11px] font-medium bg-zinc-800 text-zinc-100 transition'
+          : 'px-2.5 py-1 rounded-md text-[11px] font-medium text-zinc-400 hover:text-zinc-100 transition';
+      }
+      if (btnTerm) {
+        btnTerm.className = !isProc
+          ? 'px-2.5 py-1 rounded-md text-[11px] font-medium bg-zinc-800 text-zinc-100 transition'
+          : 'px-2.5 py-1 rounded-md text-[11px] font-medium text-zinc-400 hover:text-zinc-100 transition';
+      }
+      if (isProc) loadAgentProcesses();
     }
 
     function selectProviderWorkspace(provider) {
@@ -2164,29 +2183,111 @@
       const pm = providerMeta(provider);
       document.getElementById('activeModelIcon').textContent = pm.icon;
       document.getElementById('activeModelIcon').className = pm.text;
-      document.getElementById('activeModelLabel').textContent = `${pm.name} Native`;
-      document.getElementById('activeModelTier').textContent = `${provider} CLI`;
+      document.getElementById('activeModelLabel').textContent = `${pm.name} CLI`;
       selectedAgentSessionId = null;
       loadAgentSessions(true);
+      loadAgentProcesses();
     }
 
-    async function loadSessionContext(id) {
-      const res = await fetch(`/api/agent/sessions/${id}/context`);
-      if (!res.ok) return;
-      const ctx = await res.json();
-      const agent = ctx.session?.agent_name || 'claude';
-      document.getElementById('ctxTokenStats').textContent = `${providerMeta(agent).name} Native`;
-      document.getElementById('ctxCompactionCount').textContent = `${ctx.compaction_count || 0} checkpoint${ctx.compaction_count === 1 ? '' : 's'}`;
-      document.getElementById('ctxSummaryInput').value = ctx.context_summary || '';
+    async function loadAgentProcesses() {
+      const procBox = document.getElementById('liveAgentProcessesList');
+      const feedBox = document.getElementById('liveProcessFeed');
+      const countEl = document.getElementById('liveProcessCount');
+      const filesBox = document.getElementById('processTouchedFiles');
+      if (!procBox || !feedBox) return;
 
-      currentPinnedFiles = ctx.pinned_files || [];
-      renderPinnedFiles();
+      const [sessRes, remRes, actRes, ptyRes, evRes] = await Promise.all([
+        fetch('/api/agent/sessions?limit=30').catch(() => null),
+        fetch('/api/agent/remotes').catch(() => null),
+        fetch('/api/agent/actions?limit=25').catch(() => null),
+        fetch('/api/pty/sessions').catch(() => null),
+        fetch('/api/events?limit=20').catch(() => null),
+      ]);
 
-      const modEl = document.getElementById('ctxModifiedList');
-      const mods = ctx.modified_files || [];
-      modEl.innerHTML = mods.length
-        ? mods.map(f => `<div class="px-2 py-1 rounded-lg bg-[#101014] border border-zinc-800/80 text-zinc-300 truncate">${escHtml(f)}</div>`).join('')
-        : '<div class="text-zinc-600">No files modified via MCP yet.</div>';
+      const sessions = sessRes && sessRes.ok ? (await sessRes.json()).sessions || [] : [];
+      const remotes = remRes && remRes.ok ? (await remRes.json()).remotes || {} : {};
+      const actions = actRes && actRes.ok ? (await actRes.json()).actions || [] : [];
+      const ptys = ptyRes && ptyRes.ok ? (await ptyRes.json()).sessions || [] : [];
+      const events = evRes && evRes.ok ? (await evRes.json()).events || [] : [];
+
+      // 1. Render real mapped process card per native provider (Claude / Agy / Codex)
+      const providers = ['claude', 'agy', 'codex'];
+      procBox.innerHTML = providers.map(p => {
+        const pm = providerMeta(p);
+        const latest = sessions.find(s => (s.agent_name || '').toLowerCase().includes(p));
+        const remote = remotes[p];
+        const livePty = ptys.find(t => t.alive && (t.command || '').toLowerCase().includes(p));
+        const isLive = Boolean(livePty || remote || (latest && latest.status === 'live'));
+        const statusDot = isLive
+          ? '<span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span><span class="text-emerald-400 font-medium">Active</span>'
+          : '<span class="w-2 h-2 rounded-full bg-zinc-600"></span><span class="text-zinc-500">Idle</span>';
+        const subline = latest
+          ? escHtml(latest.session_title)
+          : (livePty ? `PTY: ${escHtml(livePty.command)}` : 'No active mapped session');
+        const actionBtn = remote
+          ? `<button type="button" onclick="openNativeSessionPopup('${escHtml(remote.url)}', '${p}')" class="px-1.5 py-0.5 rounded bg-zinc-800 hover:bg-zinc-700 text-[10px] text-zinc-200 shrink-0">Pop-out ↗</button>`
+          : (latest ? `<button type="button" onclick="selectAgentSession(${latest.id})" class="px-1.5 py-0.5 rounded bg-zinc-800 hover:bg-zinc-700 text-[10px] text-zinc-300 shrink-0">Focus</button>` : '');
+        return `
+          <div class="p-2.5 rounded-xl bg-[#101014] border border-zinc-800/90 space-y-1">
+            <div class="flex items-center justify-between gap-2">
+              <div class="flex items-center gap-1.5">
+                <span class="${pm.text} font-semibold">${pm.icon} ${pm.name}</span>
+                <span class="inline-flex items-center gap-1 text-[10px]">${statusDot}</span>
+              </div>
+              ${actionBtn}
+            </div>
+            <div class="text-[11px] text-zinc-400 truncate">${subline}</div>
+          </div>`;
+      }).join('');
+
+      // 2. Merge real MCP tool calls & real-time sync/dispatch events into Execution Stream
+      const steps = [];
+      for (const a of actions) {
+        steps.push({
+          ts: a.created_at || '',
+          provider: a.agent_source || 'mcp',
+          name: a.tool_name,
+          ok: a.success,
+          meta: `${a.duration_ms}ms`,
+          detail: a.result_summary || '',
+        });
+      }
+      for (const e of events) {
+        if (['remote_sync_turn', 'remote_prompt_dispatched', 'compile', 'sync'].includes(e.event_type)) {
+          steps.push({
+            ts: e.timestamp || '',
+            provider: (e.payload && e.payload.provider) || e.event_type,
+            name: e.event_type,
+            ok: true,
+            meta: (e.timestamp || '').slice(11, 19),
+            detail: e.message || '',
+          });
+        }
+      }
+      steps.sort((a, b) => String(b.ts).localeCompare(String(a.ts)));
+      const recentSteps = steps.slice(0, 15);
+      if (countEl) countEl.textContent = `${recentSteps.length} step${recentSteps.length === 1 ? '' : 's'}`;
+      feedBox.innerHTML = recentSteps.length
+        ? recentSteps.map(st => `
+            <div class="p-2 rounded-xl bg-[#101014] border border-zinc-800/80 space-y-0.5">
+              <div class="flex items-center justify-between gap-2 text-[11px]">
+                <span class="font-mono font-semibold truncate ${st.ok ? 'text-emerald-300' : 'text-rose-300'}">${st.ok ? '✓' : '✗'} ${escHtml(st.name)}</span>
+                <span class="text-[10px] font-mono text-zinc-500 shrink-0">${escHtml(st.provider)} · ${escHtml(st.meta)}</span>
+              </div>
+              ${st.detail ? `<div class="text-[10px] text-zinc-400 truncate">${escHtml(st.detail)}</div>` : ''}
+            </div>`).join('')
+        : '<div class="text-zinc-600 text-[11px] px-1">Waiting for Claude / Agy / Codex tool calls or hooks...</div>';
+
+      // 3. Files touched in current session (clickable to jump to Tab 1 IDE)
+      if (filesBox && selectedAgentSessionId) {
+        const ctxRes = await fetch(`/api/agent/sessions/${selectedAgentSessionId}/context`).catch(() => null);
+        const mods = ctxRes && ctxRes.ok ? ((await ctxRes.json()).modified_files || []) : [];
+        filesBox.innerHTML = mods.length
+          ? mods.map(f => `<button type="button" onclick="switchTab('ide'); openFile('${escHtml(f)}')" class="w-full text-left px-2 py-1 rounded-lg bg-[#101014] hover:bg-zinc-800 border border-zinc-800/80 text-zinc-300 truncate transition">${escHtml(f)}</button>`).join('')
+          : '<div class="text-zinc-600">No files modified via MCP yet.</div>';
+      } else if (filesBox) {
+        filesBox.innerHTML = '<div class="text-zinc-600">Select a session to inspect touched files.</div>';
+      }
     }
 
     function renderPinnedFiles() {
@@ -2307,9 +2408,99 @@
       }
     }
 
+    const NATIVE_SLASH_COMMANDS = {
+      claude: [
+        { cmd: '/leafgit-remote', desc: 'Bind live Claude session to LeafGit Web UI & /remote-control' },
+        { cmd: '/remote-control', desc: 'Open official Claude Web remote session URL' },
+        { cmd: '/compact', desc: 'Compact conversation context natively in Claude CLI' },
+        { cmd: '/model', desc: 'Switch active Claude model in CLI' },
+        { cmd: '/cost', desc: 'Show live Claude session token & cost usage' },
+        { cmd: '/status', desc: 'Show Claude CLI session status & MCP servers' },
+        { cmd: '/clear', desc: 'Clear current Claude CLI conversation history' },
+        { cmd: '/memory', desc: 'Inspect or edit CLAUDE.md memory' },
+        { cmd: '/review', desc: 'Run Claude code/paper review workflow' },
+        { cmd: '/mcp', desc: 'Manage connected MCP servers in Claude CLI' },
+        { cmd: '/help', desc: 'Show all native Claude CLI slash commands' },
+      ],
+      agy: [
+        { cmd: '/leafgit-remote', desc: 'Bind live Antigravity session to LeafGit Web UI' },
+        { cmd: '/compact', desc: 'Compact session context' },
+        { cmd: '/plan', desc: 'Enter structured planning mode' },
+        { cmd: '/model', desc: 'Switch active Antigravity model' },
+        { cmd: '/review', desc: 'Review LaTeX changes & diffs' },
+        { cmd: '/mcp', desc: 'Inspect connected LeafGit MCP tools' },
+        { cmd: '/help', desc: 'Show native Antigravity CLI commands' },
+      ],
+      codex: [
+        { cmd: '/leafgit-remote', desc: 'Bind live Codex session to LeafGit Web UI' },
+        { cmd: '/model', desc: 'Switch active OpenAI Codex model' },
+        { cmd: '/approvals', desc: 'Configure Codex execution approval policy' },
+        { cmd: '/compact', desc: 'Compact Codex conversation context' },
+        { cmd: '/diff', desc: 'Show git diff in Codex CLI' },
+        { cmd: '/status', desc: 'Show Codex session status & context' },
+        { cmd: '/help', desc: 'Show native Codex CLI slash commands' },
+      ],
+    };
+
+    function hideSlashMenu() {
+      const menu = document.getElementById('slashCommandMenu');
+      if (menu) menu.classList.add('hidden');
+    }
+
+    function openSlashPalette() {
+      const input = document.getElementById('chatComposerInput');
+      if (!input.value.trim().startsWith('/')) {
+        input.value = '/' + input.value;
+      }
+      input.focus();
+      updateSlashMenu();
+    }
+
+    function updateSlashMenu() {
+      const input = document.getElementById('chatComposerInput');
+      const menu = document.getElementById('slashCommandMenu');
+      if (!input || !menu) return;
+      const val = input.value;
+      if (!val.startsWith('/') || val.includes('\n')) {
+        menu.classList.add('hidden');
+        return;
+      }
+      const query = val.trim().toLowerCase();
+      const provider = document.getElementById('activeChatAgentSelect').value || 'claude';
+      const list = NATIVE_SLASH_COMMANDS[provider] || NATIVE_SLASH_COMMANDS.claude;
+      const matches = list.filter(c => c.cmd.toLowerCase().startsWith(query));
+      if (!matches.length) {
+        menu.classList.add('hidden');
+        return;
+      }
+      menu.innerHTML =
+        `<div class="px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wider text-zinc-500 flex items-center justify-between">` +
+          `<span>Native ${escHtml(provider)} CLI Commands (Passthrough)</span>` +
+          `<span class="font-mono text-zinc-600">Esc to close</span>` +
+        `</div>` +
+        matches.map(c => `
+          <button type="button" data-slash-cmd="${escHtml(c.cmd)}" onclick="pickSlashCommand('${escHtml(c.cmd)}')" class="w-full text-left px-2.5 py-1.5 rounded-xl hover:bg-zinc-800/90 flex items-center justify-between gap-3 transition">
+            <span class="font-mono text-xs font-semibold text-amber-300 shrink-0">${escHtml(c.cmd)}</span>
+            <span class="text-[11px] text-zinc-400 truncate">${escHtml(c.desc)}</span>
+          </button>`).join('');
+      menu.classList.remove('hidden');
+    }
+
+    function pickSlashCommand(cmd) {
+      const input = document.getElementById('chatComposerInput');
+      input.value = `${cmd} `;
+      input.focus();
+      hideSlashMenu();
+    }
+
     function handleComposerKeydown(event) {
+      if (event.key === 'Escape') {
+        hideSlashMenu();
+        return;
+      }
       if (event.key === 'Enter' && !event.shiftKey) {
         event.preventDefault();
+        hideSlashMenu();
         sendChatMessage();
       }
     }
@@ -2332,11 +2523,11 @@
     })();
 
     async function sendChatMessage() {
+      hideSlashMenu();
       const input = document.getElementById('chatComposerInput');
       const rawText = input.value.trim();
-      const skill = document.getElementById('chatSkillInject').value;
       if (!rawText && !pendingAttachments.length) return;
-      const content = skill ? `[Skill: skills/${skill}.md]\n${rawText}` : rawText;
+      const content = rawText;
       const agent = document.getElementById('activeChatAgentSelect').value || 'claude';
       const modelId = document.getElementById('activeChatModelId').value || null;
 
@@ -2356,6 +2547,7 @@
         if (!createRes.ok) return showToast('Could not create chat session', true);
         const created = await createRes.json();
         selectedAgentSessionId = created.id;
+        currentSessionUid = created.session_uid || '';
       }
 
       const attachmentsToSend = [...pendingAttachments];
@@ -2375,10 +2567,29 @@
       });
       if (!res.ok) return showToast('Failed to send message', true);
       const saved = await res.json();
-      if (saved.forwarded_to_pty) {
-        showToast(`Sent to live ${activePtyId} CLI terminal`);
+
+      // Dispatch to 2-way native CLI bridge (ai-agents container) when PTY is not attached
+      if (!saved.forwarded_to_pty && content) {
+        await fetch('/api/remote-sync/dispatch', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            provider: agent,
+            session_uid: currentSessionUid || '',
+            model_name: modelId,
+            prompt: content,
+          }),
+        }).catch(() => {});
       }
       await selectAgentSession(selectedAgentSessionId);
+      const waitingEl = document.getElementById('chatEngineWaiting');
+      const waitingLbl = document.getElementById('chatEngineWaitingLabel');
+      if (waitingEl && waitingLbl) {
+        waitingLbl.textContent = saved.forwarded_to_pty
+          ? `Sent to live ${activePtyId} CLI terminal — streaming response...`
+          : `Dispatched to native ${agent} CLI — waiting for real-time reply...`;
+        waitingEl.classList.remove('hidden');
+      }
     }
 
     function openRemoteConnectModal(provider) {
@@ -2732,13 +2943,20 @@
       ws.onmessage = (msg) => {
         const ev = JSON.parse(msg.data);
         appendEvent(ev);
-        if (ev.event_type === 'remote_sync_turn' || ev.event_type === 'remote_session_bound') {
+        if (
+          ev.event_type === 'remote_sync_turn' ||
+          ev.event_type === 'remote_session_bound' ||
+          ev.event_type === 'remote_prompt_dispatched'
+        ) {
           loadAgentSessions(false);
           loadActiveRemotesHub();
+          loadAgentProcesses();
           const targetId = ev.payload && ev.payload.session_id;
           if (targetId && (selectedAgentSessionId === targetId || !selectedAgentSessionId)) {
             selectAgentSession(targetId);
           }
+        } else {
+          loadAgentProcesses();
         }
       };
       ws.onclose = () => {

@@ -311,3 +311,55 @@ def test_overleaf_ignores_claude_dir(tmp_path: Path) -> None:
     extracted = client.pull("ol_123", dest)
     assert extracted == ["main.tex"]
     assert not (dest / ".claude").exists()
+
+
+def test_outbound_prompt_queue_and_dispatch_api(tmp_path: Path, monkeypatch: Any) -> None:
+    from leafgit.mcp_server import poll_pending_prompts
+    from leafgit.remote_bridge import enqueue_outbound_prompt, pop_pending_prompts
+
+    cfg_dir, repo_dir = _init_project(tmp_path, monkeypatch)
+
+    # Empty queue & corrupt JSON handling
+    assert pop_pending_prompts(repo_dir) == []
+    qfile = repo_dir / ".paper_materials" / "agent_sessions" / "pending_prompts.json"
+    qfile.parent.mkdir(parents=True, exist_ok=True)
+    qfile.write_text("{bad json", encoding="utf-8")
+    assert pop_pending_prompts(repo_dir) == []
+
+    # Corrupt file overwritten cleanly on enqueue
+    qfile.write_text("{bad json", encoding="utf-8")
+    e1 = enqueue_outbound_prompt(
+        repo_dir, provider="claude", prompt="/compact", session_uid="s-1", model_name="claude-opus"
+    )
+    enqueue_outbound_prompt(repo_dir, provider="codex", prompt="/diff", session_uid="s-2")
+    assert e1["prompt"] == "/compact"
+
+    # Pop filtered by provider leaves other provider intact
+    claude_only = pop_pending_prompts(repo_dir, provider="claude")
+    assert len(claude_only) == 1 and claude_only[0]["prompt"] == "/compact"
+    all_left = pop_pending_prompts(repo_dir)
+    assert len(all_left) == 1 and all_left[0]["provider"] == "codex"
+
+    # REST dispatch + pending + MCP poll_pending_prompts
+    web_app = create_app(config_dir=cfg_dir)
+    client = TestClient(web_app)
+    d_resp = client.post(
+        "/api/remote-sync/dispatch",
+        json={"provider": "claude", "session_uid": "s-9", "prompt": "/status"},
+    )
+    assert d_resp.status_code == 200
+    assert d_resp.json()["queued"]["prompt"] == "/status"
+
+    p_resp = client.get("/api/remote-sync/pending", params={"provider": "claude"})
+    assert p_resp.status_code == 200
+    assert p_resp.json()["count"] == 1
+
+    # Dispatch another and claim via MCP tool poll_pending_prompts
+    client.post(
+        "/api/remote-sync/dispatch",
+        json={"provider": "agy", "session_uid": "a-1", "prompt": "/plan"},
+    )
+    mcp_res = poll_pending_prompts(provider="agy")
+    assert mcp_res["count"] == 1
+    assert mcp_res["prompts"][0]["prompt"] == "/plan"
+    assert "poll_pending_prompts" in MCP_TOOL_FUNCTIONS

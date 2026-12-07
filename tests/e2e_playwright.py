@@ -310,7 +310,7 @@ def run_e2e(screenshots_dir: Path) -> None:
                 page.locator("#agentSessionList [data-session-id]").last.click()
                 page.wait_for_function(
                     "document.getElementById('activeRemoteWebLink')"
-                    "?.textContent.includes('Claude Web')",
+                    "?.textContent.includes('Pop-out Claude')",
                     timeout=10000,
                 )
                 # Attach a real tiny PNG screenshot into the composer
@@ -337,6 +337,8 @@ def run_e2e(screenshots_dir: Path) -> None:
                     ".textContent.includes('ablation plot')",
                     timeout=10000,
                 )
+                # Switch right inspector to Terminal tab and verify live PTY
+                page.click("#btnInspectorTerminal")
                 page.click("#btnPtyBash")
                 page.wait_for_function(
                     "document.getElementById('ptyStatusBadge').textContent.includes('live')",
@@ -345,40 +347,23 @@ def run_e2e(screenshots_dir: Path) -> None:
                 page.wait_for_timeout(400)
                 shot_agents = screenshots_dir / "leafgit_ai_sessions_pty.png"
                 page.screenshot(path=str(shot_agents), full_page=False)
-                print(f"[PASS] Tab 5 Claude/Gemini Chat + Image Attachment + PTY -> {shot_agents}")
+                print(f"[PASS] Tab 5 Thin CLI Chat + Image Attachment + PTY -> {shot_agents}")
 
-                # 9b. Open full Claude / Antigravity / Codex Model Pool popover
-                page.click("#btnModelPoolPicker")
+                # 9b. Switch right inspector back to Live Agent Processes (Claude / Agy / Codex)
+                page.click("#btnInspectorProcesses")
                 page.wait_for_function(
-                    "document.querySelectorAll('#modelPoolList [data-model-id]').length >= 9",
+                    "document.getElementById('liveAgentProcessesList')"
+                    ".textContent.includes('Claude')",
                     timeout=10000,
                 )
-                shot_pool = screenshots_dir / "leafgit_model_pool.png"
-                page.screenshot(path=str(shot_pool), full_page=False)
-                page.click("#modelPoolList [data-model-id='gpt-5-codex']")
                 page.wait_for_function(
-                    "document.getElementById('activeModelLabel').textContent.includes('Codex')",
+                    "document.getElementById('liveProcessFeed')"
+                    ".textContent.includes('git_status_and_diff')",
                     timeout=10000,
                 )
-                print(f"[PASS] Model Pool (Claude/Agy/Codex) verified -> {shot_pool}")
-
-                # 9c. Test Claude-style Context Summary Inspector, Pinned Files & /compact Divider
-                page.click("#btnInspectorContext")
-                page.fill("#ctxPinInput", "main.tex")
-                page.click("#btnAddPin")
-                page.wait_for_function(
-                    "document.getElementById('ctxPinnedList').textContent.includes('@main.tex')",
-                    timeout=10000,
-                )
-                page.click("#btnCompactSession")
-                page.wait_for_function(
-                    "document.getElementById('agentChatTimeline')"
-                    ".textContent.includes('Context Compacted')",
-                    timeout=10000,
-                )
-                shot_ctx = screenshots_dir / "leafgit_claude_session_context.png"
-                page.screenshot(path=str(shot_ctx), full_page=False)
-                print(f"[PASS] Claude Context Summary & Compaction verified -> {shot_ctx}")
+                shot_proc = screenshots_dir / "leafgit_agent_processes.png"
+                page.screenshot(path=str(shot_proc), full_page=False)
+                print(f"[PASS] Live Agent Processes Monitor verified -> {shot_proc}")
 
                 # 9d. Test /leafgit-remote 1-click Hook Setup + Live Real-Time WebSocket Sync
                 page.click("#btnInstallRemoteHooks")
@@ -387,8 +372,19 @@ def run_e2e(screenshots_dir: Path) -> None:
                 assert (
                     repo_dir / ".paper_materials" / "agent_sessions" / "leafgit_hook_sync.py"
                 ).is_file()
+                md_reply = (
+                    "### Theorem 1 Updated\n\n"
+                    "Compiled cleanly in `main.tex` via native Claude CLI:\n"
+                    "```latex\n"
+                    "\\begin{theorem}\n"
+                    "  \\mathcal{L}_{\\text{sync}} = 0 \\quad (\\text{zero-conflict})\n"
+                    "\\end{theorem}\n"
+                    "```\n"
+                    "- Synced live to **Tab 5**\n"
+                    "- Native `/compact`, `/cost`, `/status` pass through verbatim."
+                )
                 page.evaluate(
-                    """async () => {
+                    """async (reply) => {
                         await fetch('/api/remote-sync/event', {
                             method: 'POST',
                             headers: {'Content-Type': 'application/json'},
@@ -396,11 +392,12 @@ def run_e2e(screenshots_dir: Path) -> None:
                                 provider: 'claude',
                                 native_session_id: 'e2e-live-remote-1',
                                 session_title: 'Live /leafgit-remote Stream',
-                                user_message: 'Sync /leafgit-remote https://claude.ai/code/e2e_live_1',
-                                assistant_message: 'Real-time turn streamed from ai-agents!'
+                                user_message: '/leafgit-remote https://claude.ai/code/e2e_live_1',
+                                assistant_message: reply
                             })
                         });
-                    }"""
+                    }""",
+                    md_reply,
                 )
                 page.wait_for_function(
                     "document.getElementById('agentSessionList')"
@@ -412,7 +409,33 @@ def run_e2e(screenshots_dir: Path) -> None:
                     ".innerHTML.includes('claude.ai/code/e2e_live_1')",
                     timeout=10000,
                 )
-                print("[PASS] /leafgit-remote Hook Install & Live WebSocket Sync verified!")
+                page.locator("#agentSessionList [data-session-id]").first.click()
+                page.wait_for_function(
+                    "document.getElementById('agentChatTimeline')"
+                    ".textContent.includes('Theorem 1 Updated')",
+                    timeout=10000,
+                )
+                # Verify native / slash-command palette & Single-Session Focus toggle
+                page.click("#btnSlashPalette")
+                page.wait_for_function(
+                    "!document.getElementById('slashCommandMenu').classList.contains('hidden')",
+                    timeout=10000,
+                )
+                shot_slash = screenshots_dir / "leafgit_chatbot_shell_slash.png"
+                page.screenshot(path=str(shot_slash), full_page=False)
+                print(f"[PASS] Thin CLI Chatbot Shell + / Commands -> {shot_slash}")
+
+                page.click("#slashCommandMenu button[data-slash-cmd='/status']")
+                page.click("#btnSendChatMessage")
+                page.wait_for_function(
+                    "document.getElementById('agentChatTimeline').textContent.includes('/status')",
+                    timeout=10000,
+                )
+                page.click("#btnToggleChatSidebar")
+                assert page.locator("#agentSidebarPanel").is_hidden()
+                page.click("#btnToggleChatSidebar")
+                assert page.locator("#agentSidebarPanel").is_visible()
+                print("[PASS] /leafgit-remote Hook Install, Native / Commands & Live WS Sync!")
 
                 # 10. Switch to Tab 6 (PaperOrchestra & .paper_materials/)
                 page.click("#tabBtnOrchestra")
