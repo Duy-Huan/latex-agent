@@ -347,6 +347,21 @@ def run_e2e(screenshots_dir: Path) -> None:
                 page.screenshot(path=str(shot_agents), full_page=False)
                 print(f"[PASS] Tab 5 Claude/Gemini Chat + Image Attachment + PTY -> {shot_agents}")
 
+                # 9b. Open full Claude / Antigravity / Codex Model Pool popover
+                page.click("#btnModelPoolPicker")
+                page.wait_for_function(
+                    "document.querySelectorAll('#modelPoolList [data-model-id]').length >= 9",
+                    timeout=10000,
+                )
+                shot_pool = screenshots_dir / "leafgit_model_pool.png"
+                page.screenshot(path=str(shot_pool), full_page=False)
+                page.click("#modelPoolList [data-model-id='gpt-5-codex']")
+                page.wait_for_function(
+                    "document.getElementById('activeModelLabel').textContent.includes('Codex')",
+                    timeout=10000,
+                )
+                print(f"[PASS] Model Pool (Claude/Agy/Codex) verified -> {shot_pool}")
+
                 # 10. Switch to Tab 6 (PaperOrchestra & .paper_materials/)
                 page.click("#tabBtnOrchestra")
                 page.wait_for_function(

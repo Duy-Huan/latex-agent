@@ -102,6 +102,7 @@ class BibNormalizeRequest(BaseModel):
 
 class AgentSessionCreateRequest(BaseModel):
     agent_name: str
+    model_name: str | None = None
     session_title: str
     user_intent: str
     agent_response_summary: str
@@ -824,6 +825,14 @@ def create_app(config_dir: Path | None = None, auth_token: str | None = None) ->
                 }
             }
         }
+        sse_codex_cfg = {
+            "mcpServers": {
+                "leafgit": {
+                    "type": "sse",
+                    "url": "http://localhost:8765/mcp/sse?agent=codex",
+                }
+            }
+        }
         return {
             "server_name": "leafgit",
             "transport": "stdio + sse (/mcp/sse)",
@@ -833,6 +842,7 @@ def create_app(config_dir: Path | None = None, auth_token: str | None = None) ->
                 "local": json.dumps(local_cfg, indent=2),
                 "sse_claude": json.dumps(sse_claude_cfg, indent=2),
                 "sse_agy": json.dumps(sse_agy_cfg, indent=2),
+                "sse_codex": json.dumps(sse_codex_cfg, indent=2),
             },
         }
 
@@ -869,6 +879,12 @@ def create_app(config_dir: Path | None = None, auth_token: str | None = None) ->
         )
         return {"tool": req.tool, "result": result}
 
+    @fastapi_app.get("/api/agent/models")
+    def list_agent_models() -> dict[str, Any]:
+        from leafgit.agent_sessions import MODEL_POOL
+
+        return {"models": MODEL_POOL}
+
     @fastapi_app.get("/api/agent/sessions")
     def list_agent_sessions(
         agent_name: str | None = Query(None),
@@ -892,6 +908,7 @@ def create_app(config_dir: Path | None = None, auth_token: str | None = None) ->
         session = session_store.log_session(
             project=proj.name,
             agent_name=req.agent_name,
+            model_name=req.model_name,
             session_title=req.session_title,
             user_intent=req.user_intent,
             agent_response_summary=req.agent_response_summary,

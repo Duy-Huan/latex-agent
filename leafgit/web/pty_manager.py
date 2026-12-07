@@ -14,7 +14,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-ALLOWED_PTY_COMMANDS = {"claude", "agy", "bash", "sh", "lgit"}
+ALLOWED_PTY_COMMANDS = {"claude", "agy", "codex", "bash", "sh", "lgit"}
 
 
 class PtySession:

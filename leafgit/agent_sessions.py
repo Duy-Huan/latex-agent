@@ -18,12 +18,89 @@ current_agent_source: contextvars.ContextVar[str] = contextvars.ContextVar(
 )
 
 
+MODEL_POOL: list[dict[str, str]] = [
+    {
+        "id": "claude-opus-4-6",
+        "label": "Claude Opus 4.6",
+        "provider": "claude",
+        "cli": "claude",
+        "tier": "Deep Reasoning",
+        "best_for": "Paper architecture, methodology proofs & complex revisions",
+    },
+    {
+        "id": "claude-sonnet-4-6",
+        "label": "Claude Sonnet 4.6",
+        "provider": "claude",
+        "cli": "claude",
+        "tier": "Balanced",
+        "best_for": "Daily LaTeX drafting, TikZ diagrams & section polishing",
+    },
+    {
+        "id": "claude-haiku-4-5",
+        "label": "Claude Haiku 4.5",
+        "provider": "claude",
+        "cli": "claude",
+        "tier": "Fast",
+        "best_for": "Quick grammar fixes, BibTeX checks & formatting",
+    },
+    {
+        "id": "gemini-2.5-pro",
+        "label": "Gemini 2.5 Pro",
+        "provider": "agy",
+        "cli": "agy",
+        "tier": "Long Context",
+        "best_for": "Full-PDF reading, Related Work synthesis & multi-doc analysis",
+    },
+    {
+        "id": "gemini-2.5-flash",
+        "label": "Gemini 2.5 Flash",
+        "provider": "agy",
+        "cli": "agy",
+        "tier": "Fast Multimodal",
+        "best_for": "Rapid plot/image inspection & iterative TikZ layout",
+    },
+    {
+        "id": "antigravity-agent",
+        "label": "Antigravity Agent",
+        "provider": "agy",
+        "cli": "agy",
+        "tier": "Agentic",
+        "best_for": "Autonomous PaperOrchestra pipeline & end-to-end builds",
+    },
+    {
+        "id": "gpt-5-codex",
+        "label": "GPT-5 Codex",
+        "provider": "codex",
+        "cli": "codex",
+        "tier": "Code & LaTeX",
+        "best_for": "TikZ code generation, experiment scripts & CSV/table pipelines",
+    },
+    {
+        "id": "o3",
+        "label": "OpenAI o3",
+        "provider": "codex",
+        "cli": "codex",
+        "tier": "Math & Logic",
+        "best_for": "Formal theorems, derivations & ablation verification",
+    },
+    {
+        "id": "gpt-4.1",
+        "label": "GPT-4.1",
+        "provider": "codex",
+        "cli": "codex",
+        "tier": "Fast",
+        "best_for": "Structured LaTeX refactoring & BibTeX cleanup",
+    },
+]
+
+
 class AgentSession(BaseModel):
     """Structured record of an AI Agent working session on a paper."""
 
     id: int
     project: str
     agent_name: str
+    model_name: str | None = None
     session_title: str
     user_intent: str
     agent_response_summary: str
@@ -82,6 +159,7 @@ class AgentSessionStore:
                     id INTEGER PRIMARY KEY AUTOINCREMENT,
                     project TEXT NOT NULL,
                     agent_name TEXT NOT NULL,
+                    model_name TEXT,
                     session_title TEXT NOT NULL,
                     user_intent TEXT NOT NULL,
                     agent_response_summary TEXT NOT NULL,
@@ -114,6 +192,9 @@ class AgentSessionStore:
                 );
                 """
             )
+            cols = {r["name"] for r in conn.execute("PRAGMA table_info(agent_sessions)").fetchall()}
+            if "model_name" not in cols:  # pragma: no cover
+                conn.execute("ALTER TABLE agent_sessions ADD COLUMN model_name TEXT")
 
     def record_tool_action(
         self,
@@ -174,6 +255,7 @@ class AgentSessionStore:
         remote_url: str | None = None,
         status: str = "completed",
         repo_path: Path | None = None,
+        model_name: str | None = None,
     ) -> AgentSession:
         """Record an AI session summary, link recent unlinked actions, and mirror to repo JSONL."""
         now = datetime.now(UTC).isoformat()
@@ -181,13 +263,14 @@ class AgentSessionStore:
             cur = conn.execute(
                 """
                 INSERT INTO agent_sessions
-                (project, agent_name, session_title, user_intent, agent_response_summary,
-                 commit_sha, remote_url, status, created_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                (project, agent_name, model_name, session_title, user_intent,
+                 agent_response_summary, commit_sha, remote_url, status, created_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     project,
                     agent_name,
+                    model_name,
                     session_title,
                     user_intent,
                     agent_response_summary,
@@ -214,6 +297,7 @@ class AgentSessionStore:
             id=session_id,
             project=project,
             agent_name=agent_name,
+            model_name=model_name,
             session_title=session_title,
             user_intent=user_intent,
             agent_response_summary=agent_response_summary,
