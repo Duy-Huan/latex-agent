@@ -68,7 +68,7 @@ def _safe_path(root: Path, rel_path: str) -> Path:
 
 def create_app(config_dir: Path | None = None) -> FastAPI:
     """Application factory for the LeafGit FastAPI Web IDE server."""
-    fastapi_app = FastAPI(title="LeafGit Web IDE & Sync Dashboard", version="0.1.0")
+    fastapi_app = FastAPI(title="LeafGit Web IDE & Sync Dashboard", version="0.2.0")
     bus = EventBus(config_dir=config_dir)
 
     def _registry() -> ProjectRegistry:
