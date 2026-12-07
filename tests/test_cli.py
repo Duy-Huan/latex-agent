@@ -220,3 +220,55 @@ def test_monitor_cli(
     res_exp = runner.invoke(cli.app, ["monitor", "--events", "5"])
     assert res_exp.exit_code == 0
     assert "expired" in res_exp.output.lower()
+
+
+def test_sync_3way_dry_run_and_daemon_cli(
+    config_dir: Path, sample_git_repo: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import time
+
+    from leafgit import sync_engine
+
+    runner.invoke(
+        cli.app,
+        ["project", "add", "paper1", str(sample_git_repo), "--overleaf-id", "ol_123"],
+    )
+
+    fake_engine = MagicMock()
+    fake_engine.dry_run_plan.return_value = sync_engine.SyncPlan(
+        to_push=["main.tex"], to_delete_remote=[], only_remote=[]
+    )
+    fake_engine.sync_bidirectional.return_value = sync_engine.SyncReport(
+        status="synced", project="paper1", message="3-way synced OK"
+    )
+    monkeypatch.setattr(sync_engine, "SyncEngine", lambda *a, **kw: fake_engine)
+
+    res_dry = runner.invoke(cli.app, ["sync", "--dry-run"])
+    assert res_dry.exit_code == 0
+    assert "Dry-Run Sync Plan" in res_dry.output
+
+    res_3way = runner.invoke(cli.app, ["sync", "--direction", "3way", "--no-github"])
+    assert res_3way.exit_code == 0
+    assert "3-way synced OK" in res_3way.output
+
+    fake_engine.sync_bidirectional.return_value = sync_engine.SyncReport(
+        status="conflict", project="paper1", conflicts=["main.tex"], message="Conflict in main.tex"
+    )
+    res_conf = runner.invoke(cli.app, ["sync", "--direction", "3way", "--no-github"])
+    assert res_conf.exit_code == 1
+    assert "CONFLICT" in res_conf.output
+
+    # Daemon --once and loop mode (exit on KeyboardInterrupt via mocked time.sleep)
+    fake_daemon = MagicMock()
+    fake_daemon.run_once.return_value = sync_engine.SyncReport(
+        status="synced", project="paper1", message="Daemon synced"
+    )
+    monkeypatch.setattr(sync_engine, "AutoSyncDaemon", lambda *a, **kw: fake_daemon)
+
+    res_once = runner.invoke(cli.app, ["daemon", "--once", "--no-github"])
+    assert res_once.exit_code == 0
+    assert "Daemon synced" in res_once.output
+
+    monkeypatch.setattr(time, "sleep", MagicMock(side_effect=KeyboardInterrupt))
+    res_loop = runner.invoke(cli.app, ["daemon", "--interval", "10", "--no-github"])
+    assert res_loop.exit_code != 0

@@ -178,6 +178,32 @@ def check_worktree_parity(project: str | None = None) -> dict[str, Any]:
     return {"project": proj.name, **parity.model_dump()}
 
 
+@mcp.tool()
+def sync_3way(
+    project: str | None = None, push_github: bool = True, dry_run: bool = False
+) -> dict[str, Any]:
+    """Run safe 3-way Git merge bidirectional sync with Overleaf (or dry-run preview)."""
+    from leafgit.sync_engine import SyncEngine
+
+    proj = _resolve_project(project)
+    engine = SyncEngine(
+        repo_path=proj.path,
+        overleaf_id=proj.overleaf_id,
+        project_name=proj.name,
+        overleaf_client=OverleafClient(),
+    )
+    if dry_run:
+        return {"project": proj.name, "dry_run": True, **engine.dry_run_plan().model_dump()}
+    return engine.sync_bidirectional(push_github=push_github).model_dump()
+
+
+@mcp.tool()
+def daemon_sync_once(project: str | None = None, push_github: bool = True) -> dict[str, Any]:
+    """Trigger one background auto-sync cycle (safe 3-way merge + incremental push)."""
+    result: dict[str, Any] = sync_3way(project=project, push_github=push_github, dry_run=False)
+    return result
+
+
 MCP_TOOL_FUNCTIONS: dict[str, Any] = {
     "list_projects": list_projects,
     "switch_project": switch_project,
@@ -189,6 +215,8 @@ MCP_TOOL_FUNCTIONS: dict[str, Any] = {
     "sync_pull_overleaf": sync_pull_overleaf,
     "sync_push_overleaf": sync_push_overleaf,
     "check_worktree_parity": check_worktree_parity,
+    "sync_3way": sync_3way,
+    "daemon_sync_once": daemon_sync_once,
 }
 
 

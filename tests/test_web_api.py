@@ -255,3 +255,47 @@ def test_compile_pdf_git_overleaf_and_websocket(
     assert tree_body["current_branch"] == "main"
     assert len(tree_body["graph"]) == 1
     assert tree_body["worktree_tree"][0]["path"] == "main.tex"
+
+    # 3-way sync dry-run, sync, and auth error
+    fake_ol.list_files.return_value = [{"id": "d1", "path": "main.tex"}]
+    fake_ol.pull.side_effect = None
+    fake_ol.pull.return_value = ["main.tex", "refs.bib"]
+    fake_ol.push.return_value = ["main.tex"]
+
+    dry_res = client.post("/api/sync/3way", json={"dry_run": True, "push_github": False})
+    assert dry_res.status_code == 200
+    assert dry_res.json()["dry_run"] is True
+
+    sync_res = client.post("/api/sync/3way", json={"dry_run": False, "push_github": False})
+    assert sync_res.status_code == 200
+    assert sync_res.json()["status"] == "synced"
+
+    fake_ol.list_files.side_effect = OverleafAuthError("expired")
+    assert client.post("/api/sync/3way", json={"dry_run": True}).status_code == 401
+    fake_ol.list_files.side_effect = None
+
+    # Daemon status, start, stop
+    assert client.get("/api/daemon/status").json()["running"] is False
+    start_res = client.post(
+        "/api/daemon/start", json={"interval_seconds": 60, "push_github": False}
+    )
+    assert start_res.status_code == 200
+    assert start_res.json()["running"] is True
+    stop_res = client.post("/api/daemon/stop")
+    assert stop_res.status_code == 200
+    assert stop_res.json()["running"] is False
+
+
+def test_auth_token_middleware_protects_api(config_dir: Path) -> None:
+    secured_app = web_app_module.create_app(config_dir=config_dir, auth_token="secret-tok")
+    client = TestClient(secured_app)
+
+    # Index HTML stays accessible, /api/* requires token
+    assert client.get("/").status_code == 200
+    assert client.get("/api/projects").status_code == 401
+    assert (
+        client.get("/api/projects", headers={"Authorization": "Bearer secret-tok"}).status_code
+        == 200
+    )
+    assert client.get("/api/projects", headers={"X-LeafGit-Token": "secret-tok"}).status_code == 200
+    assert client.get("/api/projects", params={"token": "secret-tok"}).status_code == 200

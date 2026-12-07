@@ -58,6 +58,16 @@ class McpCallRequest(BaseModel):
     arguments: dict[str, Any] = {}
 
 
+class Sync3WayRequest(BaseModel):
+    dry_run: bool = False
+    push_github: bool = True
+
+
+class DaemonStartRequest(BaseModel):
+    interval_seconds: int = 300
+    push_github: bool = True
+
+
 def _safe_path(root: Path, rel_path: str) -> Path:
     resolved_root = root.resolve()
     target = (resolved_root / rel_path).resolve()
@@ -66,10 +76,38 @@ def _safe_path(root: Path, rel_path: str) -> Path:
     return target
 
 
-def create_app(config_dir: Path | None = None) -> FastAPI:
+def create_app(config_dir: Path | None = None, auth_token: str | None = None) -> FastAPI:
     """Application factory for the LeafGit FastAPI Web IDE server."""
-    fastapi_app = FastAPI(title="LeafGit Web IDE & Sync Dashboard", version="0.2.0")
+    import os
+
+    from fastapi import Request
+    from fastapi.responses import JSONResponse
+
+    from leafgit.sync_engine import AutoSyncDaemon, SyncEngine
+
+    fastapi_app = FastAPI(title="LeafGit Web IDE & Sync Dashboard", version="0.3.0")
     bus = EventBus(config_dir=config_dir)
+    daemon = AutoSyncDaemon(
+        config_dir=config_dir,
+        event_bus=bus,
+        overleaf_client_factory=lambda: OverleafClient(),
+    )
+    resolved_token = auth_token if auth_token is not None else os.environ.get("LEAFGIT_AUTH_TOKEN")
+
+    @fastapi_app.middleware("http")
+    async def auth_middleware(request: Request, call_next: Any) -> Any:
+        if resolved_token and request.url.path.startswith("/api/"):
+            bearer = request.headers.get("authorization", "")
+            header_tok = request.headers.get("x-leafgit-token", "")
+            query_tok = request.query_params.get("token", "")
+            valid = (
+                bearer == f"Bearer {resolved_token}"
+                or header_tok == resolved_token
+                or query_tok == resolved_token
+            )
+            if not valid:
+                return JSONResponse(status_code=401, content={"detail": "Unauthorized"})
+        return await call_next(request)
 
     def _registry() -> ProjectRegistry:
         return ProjectRegistry(config_dir=config_dir)
@@ -281,6 +319,37 @@ def create_app(config_dir: Path | None = None) -> FastAPI:
         except OverleafAuthError as exc:
             raise HTTPException(status_code=401, detail=str(exc)) from exc
         return {"project": proj.name, **parity.model_dump()}
+
+    @fastapi_app.post("/api/sync/3way")
+    def sync_3way_api(req: Sync3WayRequest) -> dict[str, Any]:
+        proj = _active_project()
+        engine = SyncEngine(
+            repo_path=proj.path,
+            overleaf_id=proj.overleaf_id,
+            project_name=proj.name,
+            overleaf_client=OverleafClient(),
+            event_bus=bus,
+        )
+        try:
+            if req.dry_run:
+                return {"project": proj.name, "dry_run": True, **engine.dry_run_plan().model_dump()}
+            return engine.sync_bidirectional(push_github=req.push_github).model_dump()
+        except OverleafAuthError as exc:
+            raise HTTPException(status_code=401, detail=str(exc)) from exc
+
+    @fastapi_app.get("/api/daemon/status")
+    def daemon_status() -> dict[str, Any]:
+        return daemon.status()
+
+    @fastapi_app.post("/api/daemon/start")
+    async def daemon_start(req: DaemonStartRequest) -> dict[str, Any]:
+        daemon.start(interval_seconds=req.interval_seconds, push_github=req.push_github)
+        return daemon.status()
+
+    @fastapi_app.post("/api/daemon/stop")
+    async def daemon_stop() -> dict[str, Any]:
+        await daemon.stop()
+        return daemon.status()
 
     @fastapi_app.get("/api/mcp/tools")
     def mcp_tools() -> dict[str, Any]:

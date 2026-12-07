@@ -211,17 +211,70 @@ def compile_cmd(
 @app.command("sync")
 def sync(
     project: str | None = typer.Option(None, "--project", "-p", help="Target project name."),
-    direction: str = typer.Option("both", "--direction", "-d", help="pull|push|both"),
+    direction: str = typer.Option("3way", "--direction", "-d", help="3way|pull|push|both"),
     message: str = typer.Option("chore(leafgit): sync", "--message", "-m", help="Commit message."),
+    dry_run: bool = typer.Option(False, "--dry-run", help="Preview incremental sync changes only."),
+    no_github: bool = typer.Option(False, "--no-github", help="Skip pushing merged branch."),
 ) -> None:
-    """Bidirectional sync between Local GitHub repo and Overleaf."""
-    if direction not in {"pull", "push", "both"}:
-        console.print(f"[red]Invalid direction '{direction}'. Use pull, push, or both.[/red]")
+    """Bidirectional sync (default: safe 3-way Git merge) between GitHub repo and Overleaf."""
+    if direction not in {"3way", "pull", "push", "both"}:
+        console.print(f"[red]Invalid direction '{direction}'. Use 3way, pull, push, or both.[/red]")
         raise typer.Exit(code=1)
+    if dry_run:
+        from leafgit.sync_engine import SyncEngine
+
+        proj = ProjectRegistry().get_project(project)
+        plan = SyncEngine(proj.path, proj.overleaf_id, proj.name).dry_run_plan()
+        console.print(f"[bold cyan]Dry-Run Sync Plan ({proj.name})[/bold cyan]")
+        console.print(f"  Push to Overleaf ({len(plan.to_push)}): {plan.to_push}")
+        console.print(
+            f"  Delete on Overleaf ({len(plan.to_delete_remote)}): {plan.to_delete_remote}"
+        )
+        console.print(f"  Only on Overleaf ({len(plan.only_remote)}): {plan.only_remote}")
+        return
+    if direction == "3way":
+        from leafgit.sync_engine import SyncEngine
+
+        proj = ProjectRegistry().get_project(project)
+        report = SyncEngine(proj.path, proj.overleaf_id, proj.name).sync_bidirectional(
+            push_github=not no_github
+        )
+        if report.status == "conflict":
+            console.print(f"[red]CONFLICT:[/red] {report.message}")
+            raise typer.Exit(code=1)
+        console.print(f"[green]{report.message}[/green]")
+        return
     if direction in {"pull", "both"}:
         pull(project=project, no_backup=False)
     if direction in {"push", "both"}:
-        push(project=project, message=message, no_github=False)
+        push(project=project, message=message, no_github=no_github)
+
+
+@app.command("daemon")
+def daemon_cmd(
+    interval: int = typer.Option(300, "--interval", "-i", help="Sync interval in seconds."),
+    once: bool = typer.Option(False, "--once", help="Run a single auto-sync cycle and exit."),
+    no_github: bool = typer.Option(False, "--no-github", help="Skip GitHub push during sync."),
+) -> None:
+    """Run the background Auto-Sync Daemon (3-way merge Git <-> Overleaf)."""
+    import time
+
+    from leafgit.sync_engine import AutoSyncDaemon
+
+    daemon = AutoSyncDaemon()
+    daemon.push_github = not no_github
+    if once:
+        report = daemon.run_once(push_github=not no_github)
+        console.print(
+            f"[green]{report.message}[/green]" if report else "[yellow]No active project.[/yellow]"
+        )
+        return
+    console.print(f"[cyan]Starting LeafGit Auto-Sync Daemon (every {interval}s)...[/cyan]")
+    while True:
+        report = daemon.run_once(push_github=not no_github)
+        if report:
+            console.print(f"[{report.status}] {report.message}")
+        time.sleep(interval)
 
 
 @app.command("monitor")

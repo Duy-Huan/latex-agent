@@ -134,3 +134,14 @@ def test_mcp_parity_manifest_and_invoke_tool(
 
     with pytest.raises(KeyError, match="Unknown MCP tool"):
         mcp_server.invoke_mcp_tool("does_not_exist", {})
+
+    # 3-way sync & daemon_sync_once MCP tools
+    fake_ol.list_files.return_value = [{"id": "d1", "path": "main.tex"}]
+    fake_ol.pull.return_value = ["main.tex", "refs.bib"]
+    fake_ol.push.return_value = ["main.tex"]
+    dry = mcp_server.sync_3way(dry_run=True)
+    assert dry["dry_run"] is True
+    assert "main.tex" in dry["to_push"]
+
+    synced = mcp_server.daemon_sync_once(push_github=False)
+    assert synced["status"] == "synced"
