@@ -299,3 +299,69 @@ def test_auth_token_middleware_protects_api(config_dir: Path) -> None:
     )
     assert client.get("/api/projects", headers={"X-LeafGit-Token": "secret-tok"}).status_code == 200
     assert client.get("/api/projects", params={"token": "secret-tok"}).status_code == 200
+
+
+def test_search_grep_and_replace_api(config_dir: Path, sample_git_repo: Path) -> None:
+    app = web_app_module.create_app(config_dir=config_dir)
+    client = TestClient(app)
+    client.post(
+        "/api/projects",
+        json={
+            "name": "paper1",
+            "local_path": str(sample_git_repo),
+            "overleaf_id": "ol_123",
+        },
+    )
+
+    # Project-wide grep (case-insensitive)
+    grep_res = client.post("/api/search/grep", json={"query": "leafgit", "case_sensitive": False})
+    assert grep_res.status_code == 200
+    data = grep_res.json()
+    assert data["total_matches"] == 1
+    assert data["matches"][0]["path"] == "main.tex"
+    assert data["matches"][0]["line"] == 3
+
+    # Single-file regex grep
+    rx_res = client.post(
+        "/api/search/grep",
+        json={"query": r"smith\d{4}", "regex": True, "file_path": "refs.bib"},
+    )
+    assert rx_res.status_code == 200
+    assert rx_res.json()["total_matches"] == 1
+
+    # Invalid regex -> 400
+    assert (
+        client.post("/api/search/grep", json={"query": "[unclosed", "regex": True}).status_code
+        == 400
+    )
+
+    # Replace in single file
+    rep_res = client.post(
+        "/api/search/replace",
+        json={
+            "query": "LeafGit",
+            "replacement": "LeafGitPro",
+            "case_sensitive": True,
+            "file_path": "main.tex",
+        },
+    )
+    assert rep_res.status_code == 200
+    assert rep_res.json()["total_replacements"] == 1
+    assert "LeafGitPro" in (sample_git_repo / "main.tex").read_text(encoding="utf-8")
+
+    # Project-wide regex replace
+    rep_all = client.post(
+        "/api/search/replace",
+        json={"query": r"2025", "replacement": "2026", "regex": True},
+    )
+    assert rep_all.status_code == 200
+    assert rep_all.json()["files_modified"] == ["refs.bib"]
+    assert "2026" in (sample_git_repo / "refs.bib").read_text(encoding="utf-8")
+
+    # Invalid regex on replace -> 400
+    assert (
+        client.post(
+            "/api/search/replace", json={"query": "[bad", "replacement": "x", "regex": True}
+        ).status_code
+        == 400
+    )

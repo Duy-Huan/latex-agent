@@ -204,6 +204,44 @@ def daemon_sync_once(project: str | None = None, push_github: bool = True) -> di
     return result
 
 
+@mcp.tool()
+def grep_project(
+    query: str,
+    regex: bool = False,
+    case_sensitive: bool = False,
+    project: str | None = None,
+) -> dict[str, Any]:
+    """Search/grep across all LaTeX and BibTeX files in the active project."""
+    import re
+
+    from leafgit.overleaf_wrapper import IGNORED_DIRS, TEXT_SUFFIXES
+
+    proj = _resolve_project(project)
+    flags = 0 if case_sensitive else re.IGNORECASE
+    pattern = re.compile(query if regex else re.escape(query), flags)
+    matches: list[dict[str, Any]] = []
+    for path in sorted(proj.path.rglob("*")):
+        if not path.is_file() or path.suffix.lower() not in TEXT_SUFFIXES:
+            continue
+        rel = path.relative_to(proj.path)
+        if any(part in IGNORED_DIRS for part in rel.parts):
+            continue
+        for lineno, line in enumerate(
+            path.read_text(encoding="utf-8", errors="replace").splitlines(), start=1
+        ):
+            m = pattern.search(line)
+            if m:
+                matches.append(
+                    {
+                        "path": rel.as_posix(),
+                        "line": lineno,
+                        "column": m.start() + 1,
+                        "text": line.strip(),
+                    }
+                )
+    return {"project": proj.name, "total_matches": len(matches), "matches": matches}
+
+
 MCP_TOOL_FUNCTIONS: dict[str, Any] = {
     "list_projects": list_projects,
     "switch_project": switch_project,
@@ -217,6 +255,7 @@ MCP_TOOL_FUNCTIONS: dict[str, Any] = {
     "check_worktree_parity": check_worktree_parity,
     "sync_3way": sync_3way,
     "daemon_sync_once": daemon_sync_once,
+    "grep_project": grep_project,
 }
 
 

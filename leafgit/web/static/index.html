@@ -84,9 +84,38 @@
     <!-- Center Pane: Editor -->
     <section id="editorPane" class="flex-1 flex flex-col min-w-[280px] bg-slate-950">
       <div class="h-9 bg-slate-900/70 border-b border-slate-800 px-3 flex items-center justify-between text-xs text-slate-400">
-        <span id="currentFileLabel" class="font-mono text-slate-200">No file selected</span>
+        <div class="flex items-center gap-2">
+          <span id="currentFileLabel" class="font-mono text-slate-200">No file selected</span>
+          <button id="btnToggleFind" onclick="toggleFindBar()" class="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 border border-slate-700 text-[11px] text-slate-200" title="Find / Grep / Replace (Ctrl+F)">
+            🔍 Find / Grep
+          </button>
+        </div>
         <span id="compileStatusLabel" class="text-slate-400">Ready</span>
       </div>
+
+      <!-- Overleaf-style Find, Grep & Replace Bar -->
+      <div id="findReplaceBar" class="hidden bg-slate-900 border-b border-slate-800 p-2 space-y-1.5 text-xs">
+        <div class="flex items-center gap-1.5 flex-wrap">
+          <input id="findQueryInput" type="text" placeholder="Find / Grep pattern..." class="flex-1 min-w-[140px] bg-slate-950 border border-slate-700 rounded px-2 py-1 text-xs font-mono text-slate-100 focus:outline-none focus:border-emerald-500" />
+          <label class="flex items-center gap-1 px-1.5 py-1 rounded bg-slate-950 border border-slate-700 cursor-pointer select-none" title="Case Sensitive">
+            <input id="findCaseCheck" type="checkbox" class="accent-emerald-500" /><span>Aa</span>
+          </label>
+          <label class="flex items-center gap-1 px-1.5 py-1 rounded bg-slate-950 border border-slate-700 cursor-pointer select-none" title="Regular Expression">
+            <input id="findRegexCheck" type="checkbox" class="accent-emerald-500" /><span>.*</span>
+          </label>
+          <button id="btnFindFile" onclick="runSearch(true)" class="px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-100">Find File</button>
+          <button id="btnGrepAll" onclick="runSearch(false)" class="px-2 py-1 rounded bg-sky-800 hover:bg-sky-700 text-white font-medium">Grep Project</button>
+          <button onclick="toggleFindBar(false)" class="px-1.5 py-1 rounded text-slate-400 hover:text-white" title="Close (Esc)">✕</button>
+        </div>
+        <div class="flex items-center gap-1.5 flex-wrap">
+          <input id="replaceValueInput" type="text" placeholder="Replace with..." class="flex-1 min-w-[140px] bg-slate-950 border border-slate-700 rounded px-2 py-1 text-xs font-mono text-slate-100 focus:outline-none focus:border-emerald-500" />
+          <button id="btnReplaceFile" onclick="runReplace(true)" class="px-2 py-1 rounded bg-emerald-800 hover:bg-emerald-700 text-white font-medium">Replace File</button>
+          <button id="btnReplaceAll" onclick="runReplace(false)" class="px-2 py-1 rounded bg-amber-800 hover:bg-amber-700 text-white font-medium">Replace All</button>
+          <span id="findCountLabel" class="text-[11px] text-slate-400 ml-1"></span>
+        </div>
+        <div id="grepResultsBox" class="hidden max-h-36 overflow-y-auto bg-slate-950 border border-slate-800 rounded p-1.5 space-y-0.5 font-mono text-[11px]"></div>
+      </div>
+
       <div id="editorHost" class="flex-1 min-h-0 relative">
         <textarea id="fallbackEditor" class="w-full h-full bg-slate-950 text-slate-100 font-mono text-sm p-4 resize-none focus:outline-none" spellcheck="false" placeholder="Select a .tex file from the sidebar..."></textarea>
       </div>
@@ -847,11 +876,113 @@
       };
     }
 
-    // Ctrl+S / Cmd+S shortcut to Save & Compile
+    function toggleFindBar(forceState = null) {
+      const bar = document.getElementById('findReplaceBar');
+      const show = forceState !== null ? forceState : bar.classList.contains('hidden');
+      bar.classList.toggle('hidden', !show);
+      if (show) {
+        const input = document.getElementById('findQueryInput');
+        input.focus();
+        input.select();
+      }
+    }
+
+    async function jumpToMatch(path, lineNum) {
+      if (path !== currentFile) {
+        await openFile(path);
+      }
+      if (window.cmView) {
+        const doc = window.cmView.state.doc;
+        const safeLine = Math.min(Math.max(1, lineNum), doc.lines);
+        const lineInfo = doc.line(safeLine);
+        window.cmView.dispatch({
+          selection: { anchor: lineInfo.from, head: lineInfo.to },
+          scrollIntoView: true,
+        });
+        window.cmView.focus();
+      } else {
+        const ta = document.getElementById('fallbackEditor');
+        ta.focus();
+      }
+    }
+
+    async function runSearch(currentFileOnly) {
+      const query = document.getElementById('findQueryInput').value;
+      if (!query) return showToast('Enter a search pattern', true);
+      if (currentFile) {
+        await fetch('/api/files/content', {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ path: currentFile, content: window.getEditorValue() }),
+        });
+      }
+      const res = await fetch('/api/search/grep', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          query,
+          regex: document.getElementById('findRegexCheck').checked,
+          case_sensitive: document.getElementById('findCaseCheck').checked,
+          file_path: currentFileOnly ? currentFile : null,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) return showToast(data.detail || 'Search failed', true);
+      document.getElementById('findCountLabel').textContent = `${data.total_matches} match${data.total_matches === 1 ? '' : 'es'}`;
+      const box = document.getElementById('grepResultsBox');
+      box.classList.remove('hidden');
+      if (!data.matches.length) {
+        box.innerHTML = '<div class="text-slate-500 px-1">No matches found.</div>';
+        return;
+      }
+      box.innerHTML = data.matches
+        .map(m => `<button onclick="jumpToMatch('${m.path.replace(/'/g, "\\'")}', ${m.line})" class="w-full text-left px-1.5 py-0.5 rounded hover:bg-slate-800 flex items-center gap-2">
+          <span class="text-emerald-400 shrink-0">${m.path}:${m.line}</span>
+          <span class="text-slate-300 truncate">${m.text.replace(/</g, '&lt;')}</span>
+        </button>`)
+        .join('');
+      jumpToMatch(data.matches[0].path, data.matches[0].line);
+    }
+
+    async function runReplace(currentFileOnly) {
+      const query = document.getElementById('findQueryInput').value;
+      const replacement = document.getElementById('replaceValueInput').value;
+      if (!query) return showToast('Enter a search pattern', true);
+      if (currentFile) {
+        await fetch('/api/files/content', {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ path: currentFile, content: window.getEditorValue() }),
+        });
+      }
+      const res = await fetch('/api/search/replace', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          query,
+          replacement,
+          regex: document.getElementById('findRegexCheck').checked,
+          case_sensitive: document.getElementById('findCaseCheck').checked,
+          file_path: currentFileOnly ? currentFile : null,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) return showToast(data.detail || 'Replace failed', true);
+      showToast(`Replaced ${data.total_replacements} occurrence(s) in ${data.files_modified.length} file(s)`);
+      if (currentFile) await openFile(currentFile);
+      await runSearch(currentFileOnly);
+    }
+
+    // Keyboard shortcuts: Ctrl+S (Save & Compile), Ctrl+F / Ctrl+Shift+F (Find/Grep), Esc (Close)
     window.addEventListener('keydown', (e) => {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
         e.preventDefault();
         saveAndCompile();
+      } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'f') {
+        e.preventDefault();
+        toggleFindBar(true);
+      } else if (e.key === 'Escape') {
+        toggleFindBar(false);
       }
     });
 

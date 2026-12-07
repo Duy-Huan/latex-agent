@@ -145,3 +145,7 @@ def test_mcp_parity_manifest_and_invoke_tool(
 
     synced = mcp_server.daemon_sync_once(push_github=False)
     assert synced["status"] == "synced"
+
+    grep_res = mcp_server.grep_project("LeafGit")
+    assert grep_res["total_matches"] >= 1
+    assert grep_res["matches"][0]["path"] == "main.tex"

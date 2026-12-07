@@ -175,6 +175,28 @@ def run_e2e(screenshots_dir: Path) -> None:
                 page.screenshot(path=str(shot_ide), full_page=False)
                 print(f"[PASS] Tab 1 IDE + Live PDF rendered -> {shot_ide}")
 
+                # 3b. Test Overleaf-style Find, Grep Project & Replace
+                page.click("#btnToggleFind")
+                page.fill("#findQueryInput", "LeafGit")
+                page.click("#btnGrepAll")
+                page.wait_for_function(
+                    "document.getElementById('grepResultsBox').textContent.includes('refs.bib')",
+                    timeout=10000,
+                )
+                shot_find = screenshots_dir / "leafgit_find_grep.png"
+                page.screenshot(path=str(shot_find), full_page=False)
+                print(f"[PASS] Find / Project Grep bar verified -> {shot_find}")
+
+                page.fill("#findQueryInput", "zero cloud latency")
+                page.fill("#replaceValueInput", "instant local latency")
+                page.click("#btnReplaceFile")
+                page.wait_for_function(
+                    "window.getEditorValue().includes('instant local latency')",
+                    timeout=10000,
+                )
+                page.keyboard.press("Escape")
+                print("[PASS] In-file Replace verified!")
+
                 # 4. Verify live compile error diagnostics
                 broken_tex = updated_tex.replace(
                     r"\section{Live Playwright Verification}",

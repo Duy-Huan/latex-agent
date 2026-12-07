@@ -68,12 +68,56 @@ class DaemonStartRequest(BaseModel):
     push_github: bool = True
 
 
+class GrepRequest(BaseModel):
+    query: str
+    regex: bool = False
+    case_sensitive: bool = False
+    file_path: str | None = None
+
+
+class ReplaceRequest(BaseModel):
+    query: str
+    replacement: str
+    regex: bool = False
+    case_sensitive: bool = False
+    file_path: str | None = None
+
+
 def _safe_path(root: Path, rel_path: str) -> Path:
     resolved_root = root.resolve()
     target = (resolved_root / rel_path).resolve()
     if not target.is_relative_to(resolved_root):
         raise HTTPException(status_code=400, detail="Path escapes project directory.")
     return target
+
+
+def _compile_search_pattern(query: str, regex: bool, case_sensitive: bool) -> Any:
+    import re
+
+    flags = 0 if case_sensitive else re.IGNORECASE
+    pattern_str = query if regex else re.escape(query)
+    try:
+        return re.compile(pattern_str, flags)
+    except re.error as exc:
+        raise HTTPException(status_code=400, detail=f"Invalid regex: {exc}") from exc
+
+
+def _iter_text_files(root: Path, file_path: str | None = None) -> list[Path]:
+    from leafgit.overleaf_wrapper import TEXT_SUFFIXES
+
+    if file_path is not None:
+        target = _safe_path(root, file_path)
+        return [target] if target.is_file() else []
+    files: list[Path] = []
+    for path in sorted(root.rglob("*")):
+        if not path.is_file():
+            continue
+        rel = path.relative_to(root)
+        if any(part in IGNORED_DIRS for part in rel.parts):
+            continue
+        if path.suffix.lower() in TEXT_SUFFIXES:
+            files.append(path)
+    return files
 
 
 def create_app(config_dir: Path | None = None, auth_token: str | None = None) -> FastAPI:
@@ -207,6 +251,58 @@ def create_app(config_dir: Path | None = None, auth_token: str | None = None) ->
             )
         )
         return {"saved": req.path, "bytes": len(req.content.encode("utf-8"))}
+
+    @fastapi_app.post("/api/search/grep")
+    def search_grep(req: GrepRequest) -> dict[str, Any]:
+        proj = _active_project()
+        pattern = _compile_search_pattern(req.query, req.regex, req.case_sensitive)
+        matches: list[dict[str, Any]] = []
+        for path in _iter_text_files(proj.path, req.file_path):
+            rel = path.relative_to(proj.path).as_posix()
+            for lineno, line in enumerate(
+                path.read_text(encoding="utf-8", errors="replace").splitlines(), start=1
+            ):
+                m = pattern.search(line)
+                if m:
+                    matches.append(
+                        {
+                            "path": rel,
+                            "line": lineno,
+                            "column": m.start() + 1,
+                            "text": line.strip(),
+                        }
+                    )
+        return {"query": req.query, "total_matches": len(matches), "matches": matches}
+
+    @fastapi_app.post("/api/search/replace")
+    def search_replace(req: ReplaceRequest) -> dict[str, Any]:
+        proj = _active_project()
+        pattern = _compile_search_pattern(req.query, req.regex, req.case_sensitive)
+        files_modified: list[str] = []
+        total_replacements = 0
+        for path in _iter_text_files(proj.path, req.file_path):
+            original = path.read_text(encoding="utf-8", errors="replace")
+            updated, count = pattern.subn(req.replacement, original)
+            if count > 0:
+                path.write_text(updated, encoding="utf-8")
+                files_modified.append(path.relative_to(proj.path).as_posix())
+                total_replacements += count
+        if files_modified:
+            bus.publish_sync(
+                SyncEvent(
+                    event_type="file_saved",
+                    project=proj.name,
+                    message=(
+                        f"Replaced {total_replacements} occurrence(s) "
+                        f"in {len(files_modified)} file(s)"
+                    ),
+                    payload={"files": files_modified, "count": total_replacements},
+                )
+            )
+        return {
+            "files_modified": files_modified,
+            "total_replacements": total_replacements,
+        }
 
     @fastapi_app.post("/api/compile")
     def compile_project(req: CompileRequest) -> dict[str, Any]:
