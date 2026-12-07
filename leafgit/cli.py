@@ -58,6 +58,9 @@ app.add_typer(repo_app, name="repo")
 auth_app = typer.Typer(help="Manage unified GitHub & Overleaf credentials for zero-friction sync.")
 app.add_typer(auth_app, name="auth")
 
+nlm_app = typer.Typer(help="NotebookLM (notebooklm-py) grounded research bridge.")
+app.add_typer(nlm_app, name="nlm")
+
 console = Console()
 
 
@@ -924,6 +927,82 @@ def repo_init_lfs(
         prefix = existing + ("\n" if existing and not existing.endswith("\n") else "")
         attrs.write_text(prefix + "\n".join(to_add) + "\n", encoding="utf-8")
     console.print(f"[green]Git LFS rules ready in {attrs} ({len(to_add)} added).[/green]")
+
+
+@nlm_app.command("status")
+def nlm_status_cmd(
+    project: str | None = typer.Option(None, "--project", "-p", help="Target project name."),
+) -> None:
+    """Show bound NotebookLM notebook, notebooklm-py CLI status, synced sources & Q&A cache."""
+    from leafgit.notebooklm_bridge import NotebookLMBridge
+
+    proj = ProjectRegistry().get_project(project)
+    st = NotebookLMBridge(proj.path).status()
+    cli_lbl = "[green]installed[/green]" if st["cli_installed"] else "[yellow]missing[/yellow]"
+    nb_lbl = (
+        f"[green]{st['notebook_title']}[/green] ({st['notebook_id']})"
+        if st["bound"]
+        else "[yellow]not bound[/yellow]"
+    )
+    console.print(f"NotebookLM CLI (notebooklm-py): {cli_lbl}")
+    console.print(f"Bound Notebook:                 {nb_lbl}")
+    console.print(
+        f"Synced Sources: {st['synced_source_count']} | Cached Q&A: {st['cached_qa_count']}"
+    )
+
+
+@nlm_app.command("bind")
+def nlm_bind_cmd(
+    notebook_id: str = typer.Argument(..., help="Google NotebookLM notebook ID."),
+    title: str = typer.Option("", "--title", "-t", help="Optional notebook title."),
+    url: str = typer.Option("", "--url", help="Optional full NotebookLM URL."),
+    project: str | None = typer.Option(None, "--project", "-p", help="Target project name."),
+) -> None:
+    """Bind the active paper repository 1-to-1 to a Google NotebookLM notebook."""
+    from leafgit.notebooklm_bridge import NotebookLMBridge
+
+    proj = ProjectRegistry().get_project(project)
+    st = NotebookLMBridge(proj.path).bind_notebook(notebook_id=notebook_id, title=title, url=url)
+    console.print(
+        f"[green]Bound '{proj.name}' -> NotebookLM '{st['notebook_title']}'[/green] "
+        f"({st['notebook_url']})"
+    )
+
+
+@nlm_app.command("sync")
+def nlm_sync_cmd(
+    no_bib: bool = typer.Option(False, "--no-bib", help="Skip extracting URLs from *.bib files."),
+    materials: bool = typer.Option(
+        False, "--materials", help="Also upload PDFs/Markdown/CSV from .paper_materials/."
+    ),
+    project: str | None = typer.Option(None, "--project", "-p", help="Target project name."),
+) -> None:
+    """Sync reference URLs from refs.bib and/or .paper_materials/ to the bound NotebookLM."""
+    from leafgit.notebooklm_bridge import NotebookLMBridge
+
+    proj = ProjectRegistry().get_project(project)
+    res = NotebookLMBridge(proj.path).sync_sources(
+        sync_bib_urls=not no_bib, sync_materials=materials
+    )
+    console.print(
+        f"[green]NotebookLM sync complete:[/green] "
+        f"{len(res['added'])} added, {len(res['skipped'])} skipped, {len(res['errors'])} errors."
+    )
+
+
+@nlm_app.command("ask")
+def nlm_ask_cmd(
+    question: str = typer.Argument(..., help="Grounded literature question to ask NotebookLM."),
+    no_cache: bool = typer.Option(False, "--no-cache", help="Bypass local Q&A cache."),
+    project: str | None = typer.Option(None, "--project", "-p", help="Target project name."),
+) -> None:
+    """Query the paper's bound NotebookLM via notebooklm-py and print grounded answer."""
+    from leafgit.notebooklm_bridge import NotebookLMBridge
+
+    proj = ProjectRegistry().get_project(project)
+    res = NotebookLMBridge(proj.path).query(question=question, use_cache=not no_cache)
+    tag = "[cyan](cached)[/cyan]" if res.cached else "[green](live notebooklm-py)[/green]"
+    console.print(f"{tag} {res.answer}")
 
 
 def main() -> None:

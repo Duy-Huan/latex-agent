@@ -192,6 +192,23 @@ class ExportRebuttalRequest(BaseModel):
     review_files: list[str] | None = None
 
 
+class NotebookLMBindRequest(BaseModel):
+    notebook_id: str
+    title: str = ""
+    url: str = ""
+
+
+class NotebookLMSyncRequest(BaseModel):
+    sources: list[str] | None = None
+    sync_bib_urls: bool = True
+    sync_materials: bool = False
+
+
+class NotebookLMQueryRequest(BaseModel):
+    question: str
+    use_cache: bool = True
+
+
 def _safe_path(root: Path, rel_path: str) -> Path:
     resolved_root = root.resolve()
     target = (resolved_root / rel_path).resolve()
@@ -241,7 +258,7 @@ def create_app(config_dir: Path | None = None, auth_token: str | None = None) ->
     from leafgit.sync_engine import AutoSyncDaemon, SyncEngine
     from leafgit.web.pty_manager import PtyManager
 
-    fastapi_app = FastAPI(title="LeafGit Web IDE & Sync Dashboard", version="1.0.0")
+    fastapi_app = FastAPI(title="LeafGit Web IDE & Sync Dashboard", version="1.1.0")
     bus = EventBus(config_dir=config_dir)
     session_store = AgentSessionStore(config_dir=config_dir)
     pty_manager = PtyManager()
@@ -1666,6 +1683,60 @@ def create_app(config_dir: Path | None = None, auth_token: str | None = None) ->
         from leafgit.auth_manager import AuthManager
 
         return AuthManager(config_dir=config_dir).verify_connections()
+
+    @fastapi_app.get("/api/notebooklm/status")
+    def notebooklm_status_api() -> dict[str, Any]:
+        from leafgit.notebooklm_bridge import NotebookLMBridge
+
+        proj = _active_project()
+        return {"project": proj.name, **NotebookLMBridge(proj.path).status()}
+
+    @fastapi_app.post("/api/notebooklm/bind")
+    def notebooklm_bind_api(req: NotebookLMBindRequest) -> dict[str, Any]:
+        from leafgit.notebooklm_bridge import NotebookLMBridge
+
+        proj = _active_project()
+        try:
+            res = NotebookLMBridge(proj.path).bind_notebook(
+                notebook_id=req.notebook_id, title=req.title, url=req.url
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        return {"project": proj.name, **res}
+
+    @fastapi_app.post("/api/notebooklm/sync-sources")
+    def notebooklm_sync_api(req: NotebookLMSyncRequest) -> dict[str, Any]:
+        from leafgit.notebooklm_bridge import NotebookLMBridge
+
+        proj = _active_project()
+        try:
+            res = NotebookLMBridge(proj.path).sync_sources(
+                sources=req.sources,
+                sync_bib_urls=req.sync_bib_urls,
+                sync_materials=req.sync_materials,
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        return {"project": proj.name, **res}
+
+    @fastapi_app.post("/api/notebooklm/query")
+    async def notebooklm_query_api(req: NotebookLMQueryRequest) -> dict[str, Any]:
+        from leafgit.notebooklm_bridge import NotebookLMBridge, NotebookLMError
+
+        proj = _active_project()
+        try:
+            res = NotebookLMBridge(proj.path).query(question=req.question, use_cache=req.use_cache)
+        except (ValueError, NotebookLMError) as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        await bus.publish(
+            SyncEvent(
+                event_type="notebooklm_queried",
+                project=proj.name,
+                message=f"[notebooklm-py] Queried: {req.question[:60]}",
+                payload=res.model_dump(),
+            )
+        )
+        return {"project": proj.name, **res.model_dump()}
 
     @fastapi_app.get("/api/events")
     def get_events(limit: int = Query(50, ge=1, le=200)) -> dict[str, Any]:
