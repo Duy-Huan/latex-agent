@@ -40,10 +40,15 @@ class ProjectConfig(BaseModel):
         return Path(self.local_path).expanduser().resolve()
 
 
+NodeRole = Literal["primary", "secondary"]
+
+
 class RegistryData(BaseModel):
     """Serializable registry state persisted in projects.yaml."""
 
     active_project: str | None = None
+    device_name: str | None = None
+    node_role: NodeRole = "primary"
     projects: dict[str, ProjectConfig] = Field(default_factory=dict)
 
 
@@ -144,3 +149,23 @@ class ProjectRegistry:
                 f"Project '{target}' not found." if target else "No active project configured."
             )
         return self._data.projects[target]
+
+    def get_node_config(self) -> dict[str, str | None]:
+        """Return this machine's device_name and node_role (primary|secondary)."""
+        return {
+            "device_name": self._data.device_name,
+            "node_role": self._data.node_role,
+        }
+
+    def set_node_config(
+        self,
+        device_name: str | None = None,
+        node_role: NodeRole | None = None,
+    ) -> dict[str, str | None]:
+        """Persist device_name and/or node_role for this machine."""
+        if device_name is not None:
+            self._data.device_name = device_name.strip() or None
+        if node_role is not None:
+            self._data.node_role = node_role
+        self.save()
+        return self.get_node_config()

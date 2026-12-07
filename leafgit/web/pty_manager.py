@@ -60,13 +60,23 @@ class PtySession:
 
     def read_chunk(self, size: int = 4096, timeout: float = 0.05) -> bytes | None:
         """Non-blocking-friendly read of PTY output (returns None on timeout, b'' on EOF)."""
+        import re
         import select
 
         try:
             ready, _, _ = select.select([self.master_fd], [], [], timeout)
             if not ready:
                 return None
-            return os.read(self.master_fd, size)
+            chunk = os.read(self.master_fd, size)
+            if chunk:
+                text = chunk.decode("utf-8", errors="replace")
+                m = re.search(
+                    r"https://(claude\.ai/code/[^\s\x1b]+|antigravity\.google/[^\s\x1b]+|chatgpt\.com/codex[^\s\x1b]*)",
+                    text,
+                )
+                if m:
+                    self.remote_url = m.group(0)
+            return chunk
         except OSError:
             return b""
 
@@ -90,6 +100,7 @@ class PtySession:
             "command": self.command,
             "cwd": str(self.cwd),
             "alive": self.alive,
+            "remote_url": getattr(self, "remote_url", None),
             "created_at": self.created_at,
         }
 

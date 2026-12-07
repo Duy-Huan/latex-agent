@@ -4,7 +4,10 @@ from __future__ import annotations
 
 import contextvars
 import json
+import os
+import socket
 import sqlite3
+import uuid
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -18,10 +21,20 @@ current_agent_source: contextvars.ContextVar[str] = contextvars.ContextVar(
 )
 
 
+def get_device_id() -> str:
+    """Return human-readable device identifier (e.g. 'home-pc' or 'laptop')."""
+    env_name = os.environ.get("LEAFGIT_DEVICE_NAME", "").strip()
+    raw = env_name or socket.gethostname() or "local"
+    cleaned = "".join(c if c.isalnum() or c in "-_" else "-" for c in raw).strip("-")
+    return cleaned[:32] or "local"
+
+
 class AgentSession(BaseModel):
     """Structured record of an AI Agent working session on a paper."""
 
     id: int
+    session_uid: str = ""
+    device_id: str = ""
     project: str
     agent_name: str
     model_name: str | None = None
@@ -81,6 +94,8 @@ class AgentSessionStore:
                 """
                 CREATE TABLE IF NOT EXISTS agent_sessions (
                     id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    session_uid TEXT NOT NULL DEFAULT '',
+                    device_id TEXT NOT NULL DEFAULT '',
                     project TEXT NOT NULL,
                     agent_name TEXT NOT NULL,
                     model_name TEXT,
@@ -117,8 +132,13 @@ class AgentSessionStore:
                 """
             )
             cols = {r["name"] for r in conn.execute("PRAGMA table_info(agent_sessions)").fetchall()}
-            if "model_name" not in cols:  # pragma: no cover
-                conn.execute("ALTER TABLE agent_sessions ADD COLUMN model_name TEXT")
+            for col_name, col_def in (
+                ("model_name", "TEXT"),
+                ("session_uid", "TEXT NOT NULL DEFAULT ''"),
+                ("device_id", "TEXT NOT NULL DEFAULT ''"),
+            ):
+                if col_name not in cols:  # pragma: no cover
+                    conn.execute(f"ALTER TABLE agent_sessions ADD COLUMN {col_name} {col_def}")
 
     def record_tool_action(
         self,
@@ -180,18 +200,24 @@ class AgentSessionStore:
         status: str = "completed",
         repo_path: Path | None = None,
         model_name: str | None = None,
+        device_id: str | None = None,
+        session_uid: str | None = None,
     ) -> AgentSession:
-        """Record an AI session summary, link recent unlinked actions, and mirror to repo JSONL."""
+        """Record an AI session summary, link recent unlinked actions, and mirror to repo."""
         now = datetime.now(UTC).isoformat()
+        uid = session_uid or uuid.uuid4().hex
+        dev = device_id or get_device_id()
         with self._connect() as conn:
             cur = conn.execute(
                 """
                 INSERT INTO agent_sessions
-                (project, agent_name, model_name, session_title, user_intent,
-                 agent_response_summary, commit_sha, remote_url, status, created_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                (session_uid, device_id, project, agent_name, model_name, session_title,
+                 user_intent, agent_response_summary, commit_sha, remote_url, status, created_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
+                    uid,
+                    dev,
                     project,
                     agent_name,
                     model_name,
@@ -205,7 +231,6 @@ class AgentSessionStore:
                 ),
             )
             session_id = int(cur.lastrowid or 0)
-            # Attach recent unlinked actions from the same agent & project
             conn.execute(
                 """
                 UPDATE agent_tool_actions
@@ -219,6 +244,8 @@ class AgentSessionStore:
 
         session = AgentSession(
             id=session_id,
+            session_uid=uid,
+            device_id=dev,
             project=project,
             agent_name=agent_name,
             model_name=model_name,
@@ -236,8 +263,128 @@ class AgentSessionStore:
             sessions_dir.mkdir(parents=True, exist_ok=True)
             with (sessions_dir / "sessions.jsonl").open("a", encoding="utf-8") as fp:
                 fp.write(session.model_dump_json() + "\n")
+            self.export_session_record(session_id, repo_path)
+            if remote_url:
+                save_active_remote(
+                    repo_path=repo_path,
+                    provider=agent_name,
+                    url=remote_url,
+                    device_id=dev,
+                    model_name=model_name,
+                    session_uid=uid,
+                )
 
         return session
+
+    def export_session_record(self, session_id: int, repo_path: Path) -> Path | None:
+        """Write a zero-conflict per-session JSON snapshot into .paper_materials/agent_sessions/."""
+        detail = self.get_session_detail(session_id)
+        if detail is None:
+            return None
+        sess = detail["session"]
+        uid = str(sess.get("session_uid") or f"id{session_id}")
+        dev = str(sess.get("device_id") or "local")
+        ts = str(sess.get("created_at") or "").replace(":", "").replace("-", "")[:15] or "00000000"
+        records_dir = repo_path.resolve() / ".paper_materials" / "agent_sessions" / "records"
+        records_dir.mkdir(parents=True, exist_ok=True)
+        target = records_dir / f"{ts}_{dev}_{uid[:8]}.json"
+        target.write_text(json.dumps(detail, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+        return target
+
+    def hydrate_from_repo(self, repo_path: Path, project: str) -> dict[str, int]:
+        """Import/upsert per-session records from .paper_materials/agent_sessions/ into SQLite."""
+        records_dir = repo_path.resolve() / ".paper_materials" / "agent_sessions" / "records"
+        imported = 0
+        updated = 0
+        if not records_dir.is_dir():
+            return {"imported": 0, "updated": 0}
+
+        for rec_file in sorted(records_dir.glob("*.json")):
+            try:
+                payload = json.loads(rec_file.read_text(encoding="utf-8"))
+            except (json.JSONDecodeError, OSError):
+                continue
+            sess = payload.get("session")
+            if not isinstance(sess, dict):
+                continue
+            uid = str(sess.get("session_uid") or rec_file.stem)
+            messages = payload.get("messages") or []
+            with self._connect() as conn:
+                existing = conn.execute(
+                    "SELECT id FROM agent_sessions WHERE session_uid = ?", (uid,)
+                ).fetchone()
+                if existing is None:
+                    cur = conn.execute(
+                        """
+                        INSERT INTO agent_sessions
+                        (session_uid, device_id, project, agent_name, model_name, session_title,
+                         user_intent, agent_response_summary, commit_sha, remote_url,
+                         status, created_at)
+                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        """,
+                        (
+                            uid,
+                            str(sess.get("device_id") or "remote"),
+                            project,
+                            str(sess.get("agent_name") or "claude"),
+                            sess.get("model_name"),
+                            str(sess.get("session_title") or "Synced Session"),
+                            str(sess.get("user_intent") or ""),
+                            str(sess.get("agent_response_summary") or ""),
+                            sess.get("commit_sha"),
+                            sess.get("remote_url"),
+                            str(sess.get("status") or "completed"),
+                            str(sess.get("created_at") or datetime.now(UTC).isoformat()),
+                        ),
+                    )
+                    sid = int(cur.lastrowid or 0)
+                    imported += 1
+                else:
+                    sid = int(existing["id"])
+                    conn.execute(
+                        """
+                        UPDATE agent_sessions
+                        SET remote_url = COALESCE(?, remote_url),
+                            commit_sha = COALESCE(?, commit_sha),
+                            model_name = COALESCE(?, model_name)
+                        WHERE id = ?
+                        """,
+                        (
+                            sess.get("remote_url"),
+                            sess.get("commit_sha"),
+                            sess.get("model_name"),
+                            sid,
+                        ),
+                    )
+                    updated += 1
+
+                existing_msg_keys = {
+                    (str(r["role"]), str(r["created_at"]), str(r["content"]))
+                    for r in conn.execute(
+                        "SELECT role, created_at, content FROM agent_messages WHERE session_id = ?",
+                        (sid,),
+                    ).fetchall()
+                }
+                for m in messages:
+                    m_role = str(m.get("role") or "user")
+                    m_ts = str(m.get("created_at") or "")
+                    m_content = str(m.get("content") or "")
+                    if (m_role, m_ts, m_content) not in existing_msg_keys:
+                        conn.execute(
+                            """
+                            INSERT INTO agent_messages
+                            (session_id, role, content, attachments_json, created_at)
+                            VALUES (?, ?, ?, ?, ?)
+                            """,
+                            (
+                                sid,
+                                m_role,
+                                m_content,
+                                json.dumps(m.get("attachments") or [], default=str),
+                                m_ts or datetime.now(UTC).isoformat(),
+                            ),
+                        )
+        return {"imported": imported, "updated": updated}
 
     def list_sessions(
         self,
@@ -276,6 +423,7 @@ class AgentSessionStore:
         role: str,
         content: str,
         attachments: list[dict[str, Any]] | None = None,
+        repo_path: Path | None = None,
     ) -> AgentMessage:
         """Append a multimodal message (text + file/image attachments) to a session."""
         now = datetime.now(UTC).isoformat()
@@ -290,7 +438,7 @@ class AgentSessionStore:
                 (session_id, role, content, att_json, now),
             )
             msg_id = int(cur.lastrowid or 0)
-        return AgentMessage(
+        msg = AgentMessage(
             id=msg_id,
             session_id=session_id,
             role=role,
@@ -298,8 +446,13 @@ class AgentSessionStore:
             attachments=att_list,
             created_at=now,
         )
+        if repo_path is not None:
+            self.export_session_record(session_id, repo_path)
+        return msg
 
-    def update_remote_url(self, session_id: int, remote_url: str) -> AgentSession | None:
+    def update_remote_url(
+        self, session_id: int, remote_url: str, repo_path: Path | None = None
+    ) -> AgentSession | None:
         """Link or update a Claude Web / Antigravity Web remote-control URL on a session."""
         with self._connect() as conn:
             conn.execute(
@@ -309,7 +462,52 @@ class AgentSessionStore:
             row = conn.execute(
                 "SELECT * FROM agent_sessions WHERE id = ?", (session_id,)
             ).fetchone()
-        return AgentSession(**dict(row)) if row is not None else None
+        if row is None:
+            return None
+        session = AgentSession(**dict(row))
+        if repo_path is not None:
+            self.export_session_record(session_id, repo_path)
+            save_active_remote(
+                repo_path=repo_path,
+                provider=session.agent_name,
+                url=remote_url,
+                device_id=session.device_id or get_device_id(),
+                model_name=session.model_name,
+                session_uid=session.session_uid,
+            )
+        return session
+
+    def build_handoff_context(self, session_id: int) -> str | None:
+        """Build a concise cross-device handoff prompt to resume a session on another machine."""
+        detail = self.get_session_detail(session_id)
+        if detail is None:
+            return None
+        s = detail["session"]
+        msgs = detail["messages"][-6:]
+        lines = [
+            f"# LeafGit Session Handoff — {s['session_title']}",
+            f"- Project: `{s['project']}` | Agent: `{s['agent_name']}`"
+            + (f" ({s['model_name']})" if s.get("model_name") else ""),
+            f"- Origin Device: `{s.get('device_id') or 'local'}` | UID: `{s.get('session_uid')}`",
+        ]
+        if s.get("commit_sha"):
+            lines.append(f"- Last Commit: `{s['commit_sha']}`")
+        if s.get("remote_url"):
+            lines.append(f"- Remote Control URL: {s['remote_url']}")
+        if s.get("user_intent"):
+            lines.append(f"\n## Initial Goal\n{s['user_intent']}")
+        if s.get("agent_response_summary"):
+            lines.append(f"\n## Progress Summary\n{s['agent_response_summary']}")
+        if msgs:
+            lines.append("\n## Recent Conversation Turns")
+            for m in msgs:
+                att_str = " ".join(
+                    f"@{a['rel_path']}" for a in (m.get("attachments") or []) if a.get("rel_path")
+                )
+                suffix = f" [Attachments: {att_str}]" if att_str else ""
+                lines.append(f"- **{m['role']}**: {m['content']}{suffix}")
+        lines.append("\nPlease continue seamlessly from this state without repeating prior work.")
+        return "\n".join(lines)
 
     def get_session_detail(self, session_id: int) -> dict[str, Any] | None:
         """Return a session, its multimodal messages, and all linked MCP tool actions."""
@@ -368,3 +566,41 @@ class AgentSessionStore:
                 params,
             ).fetchall()
         return [AgentToolAction(**{**dict(r), "success": bool(r["success"])}) for r in rows]
+
+
+def save_active_remote(
+    repo_path: Path,
+    provider: str,
+    url: str,
+    device_id: str | None = None,
+    model_name: str | None = None,
+    session_uid: str | None = None,
+) -> dict[str, Any]:
+    """Persist latest live /remote-control URL into .paper_materials/agent_sessions/."""
+    sessions_dir = repo_path.resolve() / ".paper_materials" / "agent_sessions"
+    sessions_dir.mkdir(parents=True, exist_ok=True)
+    path = sessions_dir / "active_remotes.json"
+    remotes = load_active_remotes(repo_path)
+    entry = {
+        "provider": provider,
+        "url": url,
+        "device_id": device_id or get_device_id(),
+        "model_name": model_name,
+        "session_uid": session_uid,
+        "updated_at": datetime.now(UTC).isoformat(),
+    }
+    remotes[provider] = entry
+    path.write_text(json.dumps(remotes, indent=2) + "\n", encoding="utf-8")
+    return entry
+
+
+def load_active_remotes(repo_path: Path) -> dict[str, dict[str, Any]]:
+    """Load active /remote-control URLs published by Home PC or other devices."""
+    path = repo_path.resolve() / ".paper_materials" / "agent_sessions" / "active_remotes.json"
+    if not path.is_file():
+        return {}
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+        return data if isinstance(data, dict) else {}
+    except (json.JSONDecodeError, OSError):
+        return {}

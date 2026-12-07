@@ -188,6 +188,17 @@ Toàn bộ chức năng trên Web UI đều có lệnh CLI tương ứng thông 
 | `lgit review import <file.md> [--name round_1_stanford.md]` | Nạp file phản biện từ Stanford Agentic Reviewer hoặc tạp chí IEEE/Scopus vào `.paper_materials/reviews/`. |
 | `lgit review list` | Liệt kê các vòng phản biện và trạng thái bảng **Point-by-Point Revision Matrix 4 cột**. |
 
+### 3.7. Đa thiết bị PC ở nhà + Laptop từ xa (`lgit remote`, `lgit bootstrap`, `lgit config`, `lgit repo`)
+
+| Lệnh CLI | Chức năng & Ví dụ |
+|---|---|
+| `lgit config [--device home-pc\|laptop] [--role primary\|secondary]` | Đặt tên thiết bị và vai trò đồng bộ Overleaf (PC ở nhà làm `primary`, Laptop làm `secondary`). |
+| `lgit remote list` | Liệt kê tất cả phiên `/remote-control` đang sống trong `.paper_materials/agent_sessions/active_remotes.json`. |
+| `lgit remote publish <claude\|agy\|codex> <url> [--model <id>] [--push]` | Công bố link `/remote-control` từ PC ở nhà vào repo GitHub để Laptop mở ngay 1 chạm. |
+| `lgit remote open [claude\|agy\|codex] [--pull]` | Kéo link mới nhất từ GitHub và mở nhanh phiên **Claude Web / Antigravity Web / Codex Web** đang chạy trên PC ở nhà. |
+| `lgit bootstrap <git_repo_url> [--dir <path>] [--name <tên>]` | **1 lệnh duy nhất trên Laptop:** tự `git clone`, đăng ký project, hydrate toàn bộ lịch sử chat từ PC và hiển thị link `/remote-control` đang sống. |
+| `lgit repo init-lfs` | Tự động cấu hình `.gitattributes` cho Git LFS trên ảnh/PDF/CSV trong `.paper_materials/`. |
+
 ---
 
 ## 4. Hai phương thức (2 Options) sử dụng AI Agent với LeafGit
