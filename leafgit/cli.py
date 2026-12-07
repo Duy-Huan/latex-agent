@@ -47,6 +47,14 @@ review_app = typer.Typer(
 )
 app.add_typer(review_app, name="review")
 
+remote_app = typer.Typer(
+    help="Manage live /remote-control web sessions across Home PC & Remote Laptop."
+)
+app.add_typer(remote_app, name="remote")
+
+repo_app = typer.Typer(help="Paper repository utilities (Git LFS for attachments & logs).")
+app.add_typer(repo_app, name="repo")
+
 console = Console()
 
 
@@ -669,6 +677,149 @@ def ui(
 def mcp_cmd() -> None:
     """Start the LeafGit FastMCP server over stdio."""
     run_mcp_server()
+
+
+@app.command("config")
+def config_cmd(
+    device: str | None = typer.Option(None, "--device", help="Device name (home-pc / laptop)."),
+    role: str | None = typer.Option(None, "--role", help="Node role: primary or secondary."),
+) -> None:
+    """View or configure this machine's device name and Overleaf sync role."""
+    from leafgit.agent_sessions import get_device_id
+
+    reg = ProjectRegistry()
+    if role is not None and role not in {"primary", "secondary"}:
+        console.print("[red]Error:[/red] --role must be 'primary' or 'secondary'.")
+        raise typer.Exit(code=1)
+    if device is not None or role is not None:
+        cfg = reg.set_node_config(device_name=device, node_role=role)  # type: ignore[arg-type]
+    else:
+        cfg = reg.get_node_config()
+    eff_dev = cfg.get("device_name") or get_device_id()
+    console.print(f"Device: [cyan]{eff_dev}[/cyan] | Role: [green]{cfg.get('node_role')}[/green]")
+
+
+@remote_app.command("list")
+def remote_list(
+    project: str | None = typer.Option(None, "--project", "-p", help="Target project name."),
+) -> None:
+    """List live /remote-control URLs published in .paper_materials/agent_sessions/."""
+    from leafgit.agent_sessions import load_active_remotes
+
+    proj = ProjectRegistry().get_project(project)
+    remotes = load_active_remotes(proj.path)
+    if not remotes:
+        console.print("[yellow]No active /remote-control sessions published yet.[/yellow]")
+        return
+    table = Table(title=f"Active Remote-Control Sessions — {proj.name}")
+    table.add_column("Provider", style="cyan")
+    table.add_column("Device")
+    table.add_column("Model")
+    table.add_column("URL", style="green")
+    for prov, info in remotes.items():
+        table.add_row(
+            prov,
+            str(info.get("device_id") or "-"),
+            str(info.get("model_name") or "-"),
+            str(info.get("url") or ""),
+        )
+    console.print(table)
+
+
+@remote_app.command("publish")
+def remote_publish(
+    provider: str = typer.Argument(..., help="Provider: claude, agy, or codex."),
+    url: str = typer.Argument(..., help="Live /remote-control web URL."),
+    model: str | None = typer.Option(None, "--model", "-m", help="Active model ID."),
+    push: bool = typer.Option(False, "--push", help="Commit & push active_remotes.json to GitHub."),
+    project: str | None = typer.Option(None, "--project", "-p", help="Target project name."),
+) -> None:
+    """Publish a live /remote-control URL to the paper repo so Laptop can open it in 1 click."""
+    from leafgit.agent_sessions import get_device_id, save_active_remote
+
+    reg = ProjectRegistry()
+    proj = reg.get_project(project)
+    dev = reg.get_node_config().get("device_name") or get_device_id()
+    entry = save_active_remote(
+        repo_path=proj.path,
+        provider=provider,
+        url=url,
+        device_id=dev,
+        model_name=model,
+    )
+    console.print(f"[green]Published {provider} remote URL ({dev}):[/green] {entry['url']}")
+    if push:
+        gm = GitManager(proj.path)
+        gm.commit(f"chore(remote): publish {provider} remote-control URL from {dev}")
+        gm.push()
+
+
+@remote_app.command("open")
+def remote_open(
+    provider: str = typer.Argument("claude", help="Provider: claude, agy, or codex."),
+    pull: bool = typer.Option(False, "--pull", help="Run git pull before reading active remotes."),
+    project: str | None = typer.Option(None, "--project", "-p", help="Target project name."),
+) -> None:
+    """Print the latest live /remote-control URL for quick 1-click launch on Remote Laptop."""
+    from leafgit.agent_sessions import load_active_remotes
+
+    proj = ProjectRegistry().get_project(project)
+    if pull:
+        GitManager(proj.path).pull()
+    remotes = load_active_remotes(proj.path)
+    entry = remotes.get(provider)
+    if not entry:
+        console.print(f"[red]No active remote URL published for '{provider}'.[/red]")
+        raise typer.Exit(code=1)
+    console.print(f"[green]{provider} ({entry.get('device_id')}):[/green] {entry['url']}")
+
+
+@app.command("bootstrap")
+def bootstrap_cmd(
+    repo_url: str = typer.Argument(..., help="GitHub repository URL or local path to clone."),
+    dest_dir: Path | None = typer.Option(None, "--dir", help="Destination folder to clone into."),
+    name: str | None = typer.Option(None, "--name", help="Project name to register."),
+    overleaf_id: str = typer.Option("local_only", "--overleaf-id", help="Linked Overleaf ID."),
+) -> None:
+    """One-command Laptop bootstrap: clone paper repo, register project & hydrate AI sessions."""
+    import subprocess
+
+    from leafgit.agent_sessions import AgentSessionStore, load_active_remotes
+
+    inferred = Path(repo_url.rstrip("/")).stem
+    proj_name = name or inferred
+    target = (dest_dir or (Path.cwd() / proj_name)).expanduser().resolve()
+    subprocess.run(["git", "clone", repo_url, str(target)], check=True, capture_output=True)
+    reg = ProjectRegistry()
+    reg.add_project(name=proj_name, local_path=target, overleaf_id=overleaf_id)
+    reg.set_active(proj_name)
+    stats = AgentSessionStore().hydrate_from_repo(target, proj_name)
+    remotes = load_active_remotes(target)
+    console.print(
+        f"[green]Bootstrapped '{proj_name}'[/green] -> {target} "
+        f"(hydrated {stats['imported']} sessions, {len(remotes)} active remote(s))"
+    )
+
+
+@repo_app.command("init-lfs")
+def repo_init_lfs(
+    project: str | None = typer.Option(None, "--project", "-p", help="Target project name."),
+) -> None:
+    """Configure .gitattributes for Git LFS on large attachments & logs in .paper_materials/."""
+    proj = ProjectRegistry().get_project(project)
+    attrs = proj.path / ".gitattributes"
+    rules = [
+        ".paper_materials/**/*.pdf filter=lfs diff=lfs merge=lfs -text",
+        ".paper_materials/**/*.png filter=lfs diff=lfs merge=lfs -text",
+        ".paper_materials/**/*.webp filter=lfs diff=lfs merge=lfs -text",
+        ".paper_materials/**/*.csv filter=lfs diff=lfs merge=lfs -text",
+    ]
+    existing = attrs.read_text(encoding="utf-8") if attrs.is_file() else ""
+    to_add = [r for r in rules if r not in existing]
+    if to_add:
+        prefix = existing + ("\n" if existing and not existing.endswith("\n") else "")
+        attrs.write_text(prefix + "\n".join(to_add) + "\n", encoding="utf-8")
+    console.print(f"[green]Git LFS rules ready in {attrs} ({len(to_add)} added).[/green]")
 
 
 def main() -> None:

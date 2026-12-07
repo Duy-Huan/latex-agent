@@ -447,13 +447,20 @@
       <!-- Session History List -->
       <div class="px-3 pt-2.5 pb-1 flex items-center justify-between text-[10px] font-semibold uppercase tracking-wider text-zinc-500">
         <span>Recent Conversations</span>
-        <span id="agentSessionCount" class="px-1.5 py-0.5 rounded bg-zinc-800/80 text-zinc-400">0</span>
+        <div class="flex items-center gap-1.5">
+          <button id="btnHydrateSessions" onclick="hydrateRepoSessions()" class="px-1.5 py-0.5 rounded bg-zinc-800/90 hover:bg-zinc-700 text-[10px] text-emerald-300 font-normal normal-case" title="Hydrate sessions from .paper_materials/agent_sessions/records/">↻ Sync Repo</button>
+          <span id="agentSessionCount" class="px-1.5 py-0.5 rounded bg-zinc-800/80 text-zinc-400">0</span>
+        </div>
       </div>
       <div id="agentSessionList" class="flex-1 overflow-y-auto px-2.5 py-1.5 space-y-1"></div>
 
-      <!-- Sidebar Footer: Remote Web Connectors & Dual-Mode MCP SSE -->
+      <!-- Sidebar Footer: Live Remote-Control Hub & Dual-Mode MCP SSE -->
       <div class="p-3 border-t border-zinc-800/80 bg-[#141417] space-y-2 text-[11px]">
-        <div class="text-[10px] font-semibold uppercase tracking-wider text-zinc-500">Remote Web Sessions</div>
+        <div class="flex items-center justify-between">
+          <span class="text-[10px] font-semibold uppercase tracking-wider text-zinc-500">Remote Web Sessions</span>
+          <span id="localDeviceBadge" class="text-[10px] font-mono text-zinc-500"></span>
+        </div>
+        <div id="activeRemotesHub" class="space-y-1"></div>
         <div class="grid grid-cols-3 gap-1">
           <button id="btnRemoteClaude" onclick="openRemoteConnectModal('claude')" class="flex items-center justify-center gap-1 px-1.5 py-1.5 rounded-lg bg-[#2a1f1a] hover:bg-[#382720] border border-[#d97757]/40 text-[#f2a68d] text-[10px] font-medium transition">
             <span>✦</span><span>Claude</span>
@@ -1694,8 +1701,53 @@
       document.getElementById('chatComposerInput').focus();
     }
 
+    async function loadActiveRemotesHub() {
+      const res = await fetch('/api/agent/remotes');
+      if (!res.ok) return;
+      const data = await res.json();
+      const devBadge = document.getElementById('localDeviceBadge');
+      if (devBadge) devBadge.textContent = `${data.device_id || 'local'} (${data.node_role || 'primary'})`;
+      const hub = document.getElementById('activeRemotesHub');
+      if (!hub) return;
+      const entries = Object.values(data.remotes || {});
+      if (!entries.length) {
+        hub.innerHTML = '';
+        return;
+      }
+      hub.innerHTML = entries.map(r => {
+        const pm = providerMeta(r.provider);
+        return `<a href="${escHtml(r.url)}" target="_blank" rel="noopener" class="flex items-center justify-between gap-1.5 px-2 py-1.5 rounded-lg bg-[#111113] hover:bg-zinc-800/80 border border-zinc-800 text-[10px] transition">
+          <span class="flex items-center gap-1.5 truncate">
+            <span class="w-1.5 h-1.5 rounded-full bg-emerald-400 shrink-0"></span>
+            <span class="${pm.text} font-semibold">${escHtml(pm.name)}</span>
+            <span class="text-zinc-500 font-mono truncate">${escHtml(r.device_id || '')}</span>
+          </span>
+          <span class="text-zinc-300 shrink-0">Open ↗</span>
+        </a>`;
+      }).join('');
+    }
+
+    async function hydrateRepoSessions() {
+      const res = await fetch('/api/agent/sessions/hydrate', { method: 'POST' });
+      if (!res.ok) return showToast('Could not sync repo sessions', true);
+      const d = await res.json();
+      showToast(`Synced repo sessions: ${d.imported} new, ${d.updated} updated`);
+      await loadAgentSessions(false);
+      await loadActiveRemotesHub();
+    }
+
+    async function copySessionHandoff(id) {
+      const res = await fetch(`/api/agent/sessions/${id}/handoff`);
+      if (!res.ok) return showToast('Failed to build handoff context', true);
+      const d = await res.json();
+      navigator.clipboard?.writeText(d.handoff_context || '');
+      document.getElementById('chatComposerInput').value = d.handoff_context || '';
+      showToast('Copied & loaded cross-device Handoff Context!');
+    }
+
     async function loadAgentSessions(autoSelect = true) {
       loadModelPool();
+      loadActiveRemotesHub();
       const agent = document.getElementById('agentFilterSelect').value;
       const hasCommit = document.getElementById('agentHasCommitCheck').checked;
       const params = new URLSearchParams();
@@ -1723,7 +1775,7 @@
             <span class="text-xs font-medium truncate flex-1">${escHtml(s.session_title)}</span>
           </div>
           <div class="flex items-center justify-between mt-1 pl-4 text-[10px] text-zinc-500">
-            <span class="truncate">${escHtml(s.model_name || s.agent_name)} · ${(s.created_at || '').slice(0, 10)}</span>
+            <span class="truncate">${escHtml(s.model_name || s.agent_name)}${s.device_id ? ` · ${escHtml(s.device_id)}` : ''}</span>
             <span class="flex items-center gap-1 shrink-0">
               ${s.remote_url ? '<span title="Connected to Remote Web Session">🔗</span>' : ''}
               ${s.commit_sha ? `<span class="font-mono text-amber-400/90">${escHtml(s.commit_sha.slice(0, 7))}</span>` : ''}
@@ -1770,7 +1822,9 @@
       }
       document.getElementById('agentDetailTitle').textContent = s.session_title;
 
-      const links = [];
+      const links = [
+        `<button id="btnCopyHandoff" onclick="copySessionHandoff(${s.id})" class="px-2.5 py-1 rounded-xl bg-[#1c1c21] hover:bg-[#27272e] border border-zinc-700/80 text-[11px] text-zinc-300" title="Copy cross-device resume context">📋 Handoff</button>`,
+      ];
       if (s.commit_sha) {
         links.push(`<button onclick="viewCommitDiff('${escHtml(s.commit_sha)}')" class="px-2.5 py-1 rounded-xl bg-[#1c1c21] hover:bg-[#27272e] border border-zinc-700/80 text-[11px] font-mono text-amber-300">Diff ${escHtml(s.commit_sha.slice(0, 7))}</button>`);
       }

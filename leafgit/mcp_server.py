@@ -531,6 +531,33 @@ def apply_reviewer_revision(
     return {"project": proj.name, **res}
 
 
+@mcp.tool()
+def get_session_handoff(
+    session_uid: str | None = None,
+    project: str | None = None,
+) -> dict[str, Any]:
+    """Hydrate sessions from .paper_materials/agent_sessions/ and return handoff context."""
+    from leafgit.agent_sessions import AgentSessionStore, load_active_remotes
+
+    proj = _resolve_project(project)
+    store = AgentSessionStore()
+    hydration = store.hydrate_from_repo(proj.path, proj.name)
+    sessions = store.list_sessions(project=proj.name, limit=50)
+    target = None
+    if session_uid:
+        target = next((s for s in sessions if s.session_uid == session_uid), None)
+    elif sessions:
+        target = sessions[0]
+    handoff = store.build_handoff_context(target.id) if target is not None else None
+    return {
+        "project": proj.name,
+        "hydrated": hydration,
+        "active_remotes": load_active_remotes(proj.path),
+        "session_uid": target.session_uid if target else None,
+        "handoff_context": handoff or "No prior sessions recorded for this paper yet.",
+    }
+
+
 MCP_TOOL_FUNCTIONS: dict[str, Any] = {
     "list_projects": list_projects,
     "switch_project": switch_project,
@@ -548,6 +575,7 @@ MCP_TOOL_FUNCTIONS: dict[str, Any] = {
     "list_references": list_references,
     "normalize_references": normalize_references,
     "log_agent_session": log_agent_session,
+    "get_session_handoff": get_session_handoff,
     "orchestra_status": orchestra_status,
     "orchestra_get_materials": orchestra_get_materials,
     "orchestra_save_outline": orchestra_save_outline,

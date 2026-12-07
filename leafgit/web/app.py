@@ -170,7 +170,7 @@ def create_app(config_dir: Path | None = None, auth_token: str | None = None) ->
     from leafgit.sync_engine import AutoSyncDaemon, SyncEngine
     from leafgit.web.pty_manager import PtyManager
 
-    fastapi_app = FastAPI(title="LeafGit Web IDE & Sync Dashboard", version="0.4.0")
+    fastapi_app = FastAPI(title="LeafGit Web IDE & Sync Dashboard", version="0.5.0")
     bus = EventBus(config_dir=config_dir)
     session_store = AgentSessionStore(config_dir=config_dir)
     pty_manager = PtyManager()
@@ -928,6 +928,46 @@ def create_app(config_dir: Path | None = None, auth_token: str | None = None) ->
         )
         return session.model_dump()
 
+    @fastapi_app.post("/api/agent/sessions/hydrate")
+    def hydrate_agent_sessions() -> dict[str, Any]:
+        proj = _active_project()
+        stats = session_store.hydrate_from_repo(proj.path, proj.name)
+        return {"project": proj.name, **stats}
+
+    @fastapi_app.get("/api/agent/remotes")
+    def list_agent_remotes() -> dict[str, Any]:
+        from leafgit.agent_sessions import get_device_id, load_active_remotes
+
+        reg = _registry()
+        node_cfg = reg.get_node_config()
+        active = reg.get_active()
+        remotes = load_active_remotes(active.path) if active else {}
+        return {
+            "device_id": node_cfg.get("device_name") or get_device_id(),
+            "node_role": node_cfg.get("node_role") or "primary",
+            "remotes": remotes,
+        }
+
+    @fastapi_app.post("/api/agent/remotes/publish", status_code=201)
+    def publish_agent_remote(payload: dict[str, Any]) -> dict[str, Any]:
+        from leafgit.agent_sessions import get_device_id, save_active_remote
+
+        proj = _active_project()
+        provider = str(payload.get("provider", "claude")).strip() or "claude"
+        url = str(payload.get("url", "")).strip()
+        if not url:
+            raise HTTPException(status_code=400, detail="Remote URL is required.")
+        reg = _registry()
+        dev = reg.get_node_config().get("device_name") or get_device_id()
+        entry = save_active_remote(
+            repo_path=proj.path,
+            provider=provider,
+            url=url,
+            device_id=dev,
+            model_name=payload.get("model_name"),
+        )
+        return entry
+
     @fastapi_app.get("/api/agent/sessions/{session_id}")
     def get_agent_session(session_id: int) -> dict[str, Any]:
         detail = session_store.get_session_detail(session_id)
@@ -935,15 +975,24 @@ def create_app(config_dir: Path | None = None, auth_token: str | None = None) ->
             raise HTTPException(status_code=404, detail=f"Session {session_id} not found.")
         return detail
 
+    @fastapi_app.get("/api/agent/sessions/{session_id}/handoff")
+    def get_agent_session_handoff(session_id: int) -> dict[str, Any]:
+        ctx = session_store.build_handoff_context(session_id)
+        if ctx is None:
+            raise HTTPException(status_code=404, detail=f"Session {session_id} not found.")
+        return {"session_id": session_id, "handoff_context": ctx}
+
     @fastapi_app.post("/api/agent/sessions/{session_id}/messages", status_code=201)
     def post_agent_message(session_id: int, req: AgentMessageCreateRequest) -> dict[str, Any]:
         if session_store.get_session_detail(session_id) is None:
             raise HTTPException(status_code=404, detail=f"Session {session_id} not found.")
+        active = _registry().get_active()
         msg = session_store.add_message(
             session_id=session_id,
             role=req.role,
             content=req.content,
             attachments=req.attachments,
+            repo_path=active.path if active else None,
         )
         forwarded = False
         if req.pty_session_id:
@@ -959,7 +1008,10 @@ def create_app(config_dir: Path | None = None, auth_token: str | None = None) ->
 
     @fastapi_app.patch("/api/agent/sessions/{session_id}/remote")
     def update_agent_remote_url(session_id: int, req: RemoteSessionUpdateRequest) -> dict[str, Any]:
-        updated = session_store.update_remote_url(session_id, req.remote_url.strip())
+        active = _registry().get_active()
+        updated = session_store.update_remote_url(
+            session_id, req.remote_url.strip(), repo_path=active.path if active else None
+        )
         if updated is None:
             raise HTTPException(status_code=404, detail=f"Session {session_id} not found.")
         return updated.model_dump()
