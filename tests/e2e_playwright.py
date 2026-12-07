@@ -1,0 +1,242 @@
+"""End-to-end Playwright test suite for LeafGit Web IDE & local LaTeX PDF rendering.
+
+Run directly with:
+    .venv/bin/python tests/e2e_playwright.py --screenshots-dir <output_dir>
+"""
+
+from __future__ import annotations
+
+import argparse
+import os
+import shutil
+import subprocess
+import tempfile
+import threading
+import time
+from pathlib import Path
+
+import uvicorn
+from playwright.sync_api import sync_playwright
+
+from leafgit.registry import ProjectRegistry
+from leafgit.web.app import create_app
+
+DEMO_MAIN_TEX = r"""\documentclass[11pt,a4paper]{article}
+\usepackage[margin=1in]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{hyperref}
+
+\title{\textbf{LeafGit: Local-First LaTeX Authoring \& Overleaf Free Sync}}
+\author{Duy-Huan \and LeafGit Research Team}
+\date{\today}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+LeafGit bridges local GitHub repositories with Overleaf Free inside a rootless
+Podman container. It provides a real-time split-pane Web IDE, a CLI (\texttt{lgit}),
+and a FastMCP server for AI-assisted scientific writing.
+\end{abstract}
+
+\section{Introduction}
+Managing scientific manuscripts across GitHub and Overleaf Free often requires
+manual archive exports. LeafGit automates local TeX Live compilation, Git
+auto-backups before Overleaf pulls, and bidirectional synchronization.
+
+\section{System Architecture}
+The synchronization objective minimizes divergence between local state $L_t$ and
+remote Overleaf state $R_t$ subject to version-controlled Git snapshots:
+\begin{equation}
+  \mathcal{J}(L_t, R_t) = \sum_{i=1}^{N} \left\| \phi(L_{t,i}) - \phi(R_{t,i}) \right\|_2^2
+\end{equation}
+
+\subsection{Key Capabilities}
+\begin{itemize}
+  \item \textbf{Local TeX Live Engine}: Instant \texttt{Ctrl+S} PDF preview with zero cloud latency.
+  \item \textbf{Git Auto-Backup}: Safety commit created automatically before every Overleaf pull.
+  \item \textbf{AI Agent Ready}: Native FastMCP tools for reading, editing, and compiling LaTeX.
+\end{itemize}
+
+\end{document}
+"""
+
+DEMO_BIB = """@article{leafgit2026,
+  title={LeafGit: Local-First LaTeX Synchronization},
+  author={Duy-Huan},
+  journal={Journal of Open Research Software},
+  year={2026}
+}
+"""
+
+
+def _setup_demo_repo(base_dir: Path) -> Path:
+    repo = base_dir / "icml2026"
+    repo.mkdir(parents=True, exist_ok=True)
+    subprocess.run(["git", "init", "-b", "main"], cwd=repo, check=True, capture_output=True)
+    subprocess.run(["git", "config", "user.email", "huan@example.com"], cwd=repo, check=True)
+    subprocess.run(["git", "config", "user.name", "Duy-Huan"], cwd=repo, check=True)
+    (repo / "main.tex").write_text(DEMO_MAIN_TEX, encoding="utf-8")
+    (repo / "refs.bib").write_text(DEMO_BIB, encoding="utf-8")
+    subprocess.run(["git", "add", "."], cwd=repo, check=True)
+    subprocess.run(["git", "commit", "-m", "Initial ICML 2026 manuscript"], cwd=repo, check=True)
+    return repo
+
+
+def run_e2e(screenshots_dir: Path) -> None:
+    screenshots_dir.mkdir(parents=True, exist_ok=True)
+
+    with tempfile.TemporaryDirectory(prefix="leafgit_e2e_") as tmp:
+        tmp_path = Path(tmp)
+        cfg_dir = tmp_path / "config"
+        repo_dir = _setup_demo_repo(tmp_path)
+
+        reg = ProjectRegistry(config_dir=cfg_dir)
+        reg.add_project(
+            name="icml2026",
+            local_path=repo_dir,
+            overleaf_id="65f0a1b2c3d4e5f6a7b8c9d0",
+            main_tex="main.tex",
+            engine="pdflatex",
+        )
+
+        app = create_app(config_dir=cfg_dir)
+        port = 8769
+        config = uvicorn.Config(app, host="127.0.0.1", port=port, log_level="warning")
+        server = uvicorn.Server(config)
+        thread = threading.Thread(target=server.run, daemon=True)
+        thread.start()
+
+        for _ in range(50):
+            if server.started:
+                break
+            time.sleep(0.1)
+        assert server.started, "Uvicorn server failed to start"
+
+        chrome_path = shutil.which("google-chrome") or shutil.which("chromium")
+        try:
+            with sync_playwright() as p:
+                browser = p.chromium.launch(
+                    executable_path=chrome_path,
+                    headless=True,
+                    args=["--no-sandbox", "--disable-dev-shm-usage"],
+                )
+                page = browser.new_page(viewport={"width": 1440, "height": 900})
+                page.goto(f"http://127.0.0.1:{port}/", wait_until="networkidle")
+
+                # 1. Verify WebSocket live, project loaded, and files listed
+                page.wait_for_function(
+                    "document.getElementById('wsBadge').textContent.includes('WS: live')",
+                    timeout=10000,
+                )
+                page.wait_for_function(
+                    "document.getElementById('currentFileLabel').textContent === 'main.tex'",
+                    timeout=10000,
+                )
+                assert page.locator("#fileList button[data-file='main.tex']").is_visible()
+                assert page.locator("#fileList button[data-file='refs.bib']").is_visible()
+
+                # Wait briefly for CodeMirror 6 + PDF.js ESM modules to initialize if online
+                page.wait_for_timeout(1500)
+
+                # 2. Edit LaTeX content in the live editor
+                updated_tex = DEMO_MAIN_TEX.replace(
+                    r"\end{document}",
+                    (
+                        "\n\\section{Live Playwright Verification}\n"
+                        "This section was edited directly inside the LeafGit Web IDE and "
+                        "compiled locally via \\texttt{pdflatex}:\n"
+                        "\\begin{equation}\n"
+                        "  \\text{Speedup} = \\frac{T_{\\text{cloud}}}{T_{\\text{local}}} \\gg 1\n"
+                        "\\end{equation}\n\n"
+                        "\\end{document}"
+                    ),
+                )
+                page.evaluate("(txt) => window.setEditorValue(txt)", updated_tex)
+
+                # 3. Trigger Save & Compile via Ctrl+S
+                page.keyboard.press("Control+s")
+                page.wait_for_function(
+                    "document.getElementById('compileStatusLabel')"
+                    ".textContent.startsWith('Compiled in')",
+                    timeout=25000,
+                )
+
+                # Verify real PDF rendered (PDF.js canvas or fallback iframe)
+                page.wait_for_function(
+                    "document.querySelectorAll('#pdfCanvasContainer canvas').length > 0 "
+                    "|| !document.getElementById('pdfFrame').classList.contains('hidden')",
+                    timeout=15000,
+                )
+                page.wait_for_timeout(600)
+
+                # Screenshot 1: Tab 1 (LaTeX IDE + Live Rendered PDF)
+                shot_ide = screenshots_dir / "leafgit_ide_pdf.png"
+                page.screenshot(path=str(shot_ide), full_page=False)
+                print(f"[PASS] Tab 1 IDE + Live PDF rendered -> {shot_ide}")
+
+                # 4. Verify live compile error diagnostics
+                broken_tex = updated_tex.replace(
+                    r"\section{Live Playwright Verification}",
+                    r"\section{Live Playwright Verification}\undefinedmacrotest",
+                )
+                page.evaluate("(txt) => window.setEditorValue(txt)", broken_tex)
+                page.click("#btnCompile")
+                page.wait_for_function(
+                    "document.getElementById('compileStatusLabel')"
+                    ".textContent === 'Compile failed'",
+                    timeout=20000,
+                )
+                diag_text = page.locator("#diagnosticsPanel").inner_text()
+                assert "Undefined control sequence" in diag_text, f"Unexpected diag: {diag_text}"
+                shot_err = screenshots_dir / "leafgit_compile_error.png"
+                page.screenshot(path=str(shot_err), full_page=False)
+                print(f"[PASS] Error diagnostics verified -> {shot_err}")
+
+                # Restore valid LaTeX and recompile
+                page.evaluate("(txt) => window.setEditorValue(txt)", updated_tex)
+                page.click("#btnCompile")
+                page.wait_for_function(
+                    "document.getElementById('compileStatusLabel')"
+                    ".textContent.startsWith('Compiled in')",
+                    timeout=25000,
+                )
+
+                # 5. Switch to Tab 2 (Git & Sync Monitor)
+                page.click("#tabBtnSync")
+                page.wait_for_function(
+                    "document.getElementById('gitDiff')"
+                    ".textContent.includes('Live Playwright Verification')",
+                    timeout=10000,
+                )
+                assert page.locator("#eventLog li").count() >= 2
+                shot_sync = screenshots_dir / "leafgit_git_sync.png"
+                page.screenshot(path=str(shot_sync), full_page=False)
+                print(f"[PASS] Tab 2 Git Diff & WebSocket Event Log -> {shot_sync}")
+
+                # 6. Commit directly from Web UI (without pushing to non-existent remote)
+                page.fill("#commitMessage", "feat: add Playwright verification section")
+                page.click("#btnGitCommit")
+                page.wait_for_function(
+                    "document.getElementById('gitLog')"
+                    ".textContent.includes('Playwright verification')",
+                    timeout=10000,
+                )
+                assert "(working tree clean)" in page.locator("#gitDiff").inner_text()
+                print("[PASS] Git commit from Web UI verified!")
+
+                browser.close()
+        finally:
+            server.should_exit = True
+            thread.join(timeout=5)
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser()
+    parser.add_argument(
+        "--screenshots-dir",
+        type=Path,
+        default=Path(os.environ.get("SCREENSHOTS_DIR", "artifacts")),
+    )
+    args = parser.parse_args()
+    run_e2e(args.screenshots_dir)

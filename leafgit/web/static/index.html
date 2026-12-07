@@ -11,6 +11,13 @@
     .split-resizer:hover { background: #22c55e; }
     .cm-editor { height: 100%; font-size: 14px; }
     .cm-scroller { overflow: auto; font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; }
+    #pdfCanvasContainer canvas {
+      display: block;
+      margin: 0 auto 16px auto;
+      box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45);
+      border-radius: 4px;
+      background: #ffffff;
+    }
   </style>
 </head>
 <body class="bg-slate-950 text-slate-100 flex flex-col h-screen">
@@ -39,13 +46,13 @@
 
     <!-- Action Buttons -->
     <div class="flex items-center gap-2">
-      <button onclick="saveAndCompile()" class="px-3 py-1.5 rounded bg-emerald-600 hover:bg-emerald-500 text-xs font-semibold text-white">
+      <button id="btnCompile" onclick="saveAndCompile()" class="px-3 py-1.5 rounded bg-emerald-600 hover:bg-emerald-500 text-xs font-semibold text-white">
         ▶ Compile (Ctrl+S)
       </button>
-      <button onclick="overleafPull()" class="px-3 py-1.5 rounded bg-sky-700 hover:bg-sky-600 text-xs font-semibold text-white">
+      <button id="btnPullOverleaf" onclick="overleafPull()" class="px-3 py-1.5 rounded bg-sky-700 hover:bg-sky-600 text-xs font-semibold text-white">
         ⬇ Pull Overleaf
       </button>
-      <button onclick="overleafPush()" class="px-3 py-1.5 rounded bg-indigo-700 hover:bg-indigo-600 text-xs font-semibold text-white">
+      <button id="btnPushOverleaf" onclick="overleafPush()" class="px-3 py-1.5 rounded bg-indigo-700 hover:bg-indigo-600 text-xs font-semibold text-white">
         ⬆ Push Overleaf
       </button>
     </div>
@@ -60,15 +67,18 @@
     <aside class="w-56 bg-slate-900 border-r border-slate-800 flex flex-col shrink-0">
       <div class="px-3 py-2 border-b border-slate-800 flex items-center justify-between">
         <span class="text-xs font-semibold uppercase tracking-wider text-slate-400">Project Files</span>
-        <button onclick="loadFiles()" class="text-xs text-slate-400 hover:text-emerald-400" title="Refresh files">↻</button>
+        <div class="flex items-center gap-2">
+          <button onclick="promptNewFile()" class="text-xs text-emerald-400 hover:text-emerald-300 font-semibold" title="New file">+ New</button>
+          <button onclick="loadFiles()" class="text-xs text-slate-400 hover:text-emerald-400" title="Refresh files">↻</button>
+        </div>
       </div>
       <ul id="fileList" class="flex-1 overflow-y-auto p-1.5 space-y-0.5 text-sm"></ul>
     </aside>
 
     <!-- Center Pane: Editor -->
-    <section id="editorPane" class="flex-1 flex flex-col min-w-[260px] bg-slate-950">
+    <section id="editorPane" class="flex-1 flex flex-col min-w-[280px] bg-slate-950">
       <div class="h-9 bg-slate-900/70 border-b border-slate-800 px-3 flex items-center justify-between text-xs text-slate-400">
-        <span id="currentFileLabel">No file selected</span>
+        <span id="currentFileLabel" class="font-mono text-slate-200">No file selected</span>
         <span id="compileStatusLabel" class="text-slate-400">Ready</span>
       </div>
       <div id="editorHost" class="flex-1 min-h-0 relative">
@@ -79,16 +89,28 @@
     <!-- Resizer -->
     <div id="splitResizer" class="split-resizer"></div>
 
-    <!-- Right Pane: Live PDF Preview + Diagnostics -->
-    <section id="pdfPane" class="w-[46%] min-w-[280px] flex flex-col bg-slate-900 border-l border-slate-800">
+    <!-- Right Pane: Live PDF Preview (PDF.js Canvas + Fallback) + Diagnostics -->
+    <section id="pdfPane" class="w-[46%] min-w-[300px] flex flex-col bg-slate-900 border-l border-slate-800">
       <div class="h-9 bg-slate-900 border-b border-slate-800 px-3 flex items-center justify-between text-xs">
-        <span class="font-semibold text-slate-300">PDF Preview</span>
-        <a id="pdfDownloadLink" href="/api/pdf" target="_blank" class="text-emerald-400 hover:underline">Open PDF ↗</a>
+        <div class="flex items-center gap-2">
+          <span class="font-semibold text-slate-300">PDF Preview</span>
+          <span id="pdfPageInfo" class="text-slate-400"></span>
+        </div>
+        <div class="flex items-center gap-2">
+          <button onclick="changeZoom(-0.15)" class="px-1.5 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-200">−</button>
+          <span id="pdfZoomLabel" class="text-slate-300 w-10 text-center">100%</span>
+          <button onclick="changeZoom(0.15)" class="px-1.5 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-200">+</button>
+          <a id="pdfDownloadLink" href="/api/pdf" target="_blank" class="ml-1 text-emerald-400 hover:underline">Open PDF ↗</a>
+        </div>
       </div>
-      <div class="flex-1 bg-slate-800 relative">
-        <iframe id="pdfFrame" class="w-full h-full border-0" title="Compiled PDF Preview"></iframe>
+      <div id="pdfViewport" class="flex-1 bg-slate-800 overflow-y-auto p-4 relative">
+        <div id="pdfCanvasContainer" class="w-full"></div>
+        <div id="pdfPlaceholder" class="text-center text-slate-400 text-sm mt-12">
+          Click <strong>▶ Compile (Ctrl+S)</strong> to render your LaTeX PDF locally.
+        </div>
+        <iframe id="pdfFrame" class="hidden w-full h-full border-0" title="Compiled PDF Preview"></iframe>
       </div>
-      <div id="diagnosticsPanel" class="h-36 bg-slate-950 border-t border-slate-800 overflow-y-auto p-2.5 text-xs font-mono">
+      <div id="diagnosticsPanel" class="h-32 bg-slate-950 border-t border-slate-800 overflow-y-auto p-2.5 text-xs font-mono">
         <div class="text-slate-400">Compile diagnostics will appear here.</div>
       </div>
     </section>
@@ -104,9 +126,9 @@
         <input id="commitMessage" type="text" placeholder="Commit message (e.g., Refine Section 3)" class="w-full bg-slate-950 border border-slate-700 rounded px-3 py-1.5 text-sm focus:outline-none focus:border-emerald-500" />
         <div class="flex items-center justify-between">
           <label class="flex items-center gap-2 text-xs text-slate-300">
-            <input id="pushGithubCheck" type="checkbox" checked class="accent-emerald-500" /> Push to origin
+            <input id="pushGithubCheck" type="checkbox" class="accent-emerald-500" /> Push to origin
           </label>
-          <button onclick="gitCommit()" class="px-3 py-1.5 rounded bg-emerald-600 hover:bg-emerald-500 text-xs font-semibold text-white">Commit</button>
+          <button id="btnGitCommit" onclick="gitCommit()" class="px-3 py-1.5 rounded bg-emerald-600 hover:bg-emerald-500 text-xs font-semibold text-white">Commit</button>
         </div>
       </div>
 
@@ -154,7 +176,9 @@
 
   <script>
     let currentFile = null;
-    let cmView = null;
+    let pdfZoom = 1.0;
+    window.cmView = null;
+    window.pdfjsLib = null;
 
     function showToast(msg, isError = false) {
       const el = document.getElementById('toast');
@@ -166,17 +190,17 @@
       window._toastTimer = setTimeout(() => el.classList.add('hidden'), 3500);
     }
 
-    function getEditorValue() {
-      return cmView ? cmView.state.doc.toString() : document.getElementById('fallbackEditor').value;
-    }
+    window.getEditorValue = function() {
+      return window.cmView ? window.cmView.state.doc.toString() : document.getElementById('fallbackEditor').value;
+    };
 
-    function setEditorValue(text) {
-      if (cmView) {
-        cmView.dispatch({ changes: { from: 0, to: cmView.state.doc.length, insert: text } });
+    window.setEditorValue = function(text) {
+      if (window.cmView) {
+        window.cmView.dispatch({ changes: { from: 0, to: window.cmView.state.doc.length, insert: text } });
       } else {
         document.getElementById('fallbackEditor').value = text;
       }
-    }
+    };
 
     function switchTab(tab) {
       const isIde = tab === 'ide';
@@ -189,6 +213,13 @@
         ? 'px-3 py-1 text-xs font-medium rounded-md bg-emerald-600 text-white'
         : 'px-3 py-1 text-xs font-medium rounded-md text-slate-300 hover:text-white';
       if (!isIde) loadGitStatus();
+    }
+
+    function fileIcon(path) {
+      if (path.endsWith('.tex')) return '📄';
+      if (path.endsWith('.bib')) return '📚';
+      if (path.endsWith('.pdf')) return '📕';
+      return '📝';
     }
 
     async function loadProjects() {
@@ -209,15 +240,16 @@
       }
       await loadFiles();
       await loadGitStatus();
-      refreshPdf();
+      await refreshPdf();
     }
 
     document.getElementById('projectSelect').addEventListener('change', async (e) => {
       if (!e.target.value) return;
+      currentFile = null;
       await fetch(`/api/projects/${encodeURIComponent(e.target.value)}/activate`, { method: 'POST' });
       await loadFiles();
       await loadGitStatus();
-      refreshPdf();
+      await refreshPdf();
       showToast(`Switched to ${e.target.value}`);
     });
 
@@ -229,13 +261,24 @@
       const data = await res.json();
       for (const f of data.files) {
         const li = document.createElement('li');
-        li.innerHTML = `<button class="w-full text-left px-2 py-1 rounded hover:bg-slate-800 truncate ${
+        li.innerHTML = `<button data-file="${f.path}" class="w-full text-left px-2 py-1.5 rounded hover:bg-slate-800 truncate flex items-center gap-1.5 ${
           f.path === currentFile ? 'bg-slate-800 text-emerald-400 font-semibold' : 'text-slate-300'
-        }">${f.path}</button>`;
+        }"><span>${fileIcon(f.path)}</span><span class="truncate">${f.path}</span></button>`;
         li.onclick = () => openFile(f.path);
         ul.appendChild(li);
       }
       if (!currentFile && data.main_tex) openFile(data.main_tex);
+    }
+
+    async function promptNewFile() {
+      const path = window.prompt('New file path (e.g. sections/intro.tex):');
+      if (!path) return;
+      await fetch('/api/files/content', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ path, content: '% New LaTeX file\n' }),
+      });
+      await openFile(path);
     }
 
     async function openFile(path) {
@@ -244,7 +287,7 @@
       const data = await res.json();
       currentFile = path;
       document.getElementById('currentFileLabel').textContent = path;
-      setEditorValue(data.content);
+      window.setEditorValue(data.content);
       loadFiles();
     }
 
@@ -253,7 +296,7 @@
         const saveRes = await fetch('/api/files/content', {
           method: 'PUT',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ path: currentFile, content: getEditorValue() }),
+          body: JSON.stringify({ path: currentFile, content: window.getEditorValue() }),
         });
         if (!saveRes.ok) return showToast('Failed to save file', true);
       }
@@ -267,11 +310,14 @@
       const diag = document.getElementById('diagnosticsPanel');
       if (data.success) {
         document.getElementById('compileStatusLabel').textContent = `Compiled in ${data.duration_ms}ms`;
-        diag.innerHTML = `<div class="text-emerald-400">✓ Compiled successfully in ${data.duration_ms}ms (${data.warnings.length} warnings)</div>`;
-        refreshPdf();
+        document.getElementById('compileStatusLabel').className = 'text-emerald-400 font-semibold';
+        diag.innerHTML = `<div class="text-emerald-400">✓ Compiled successfully with ${data.engine} in ${data.duration_ms}ms (${data.warnings.length} warnings)</div>` +
+          (data.warnings || []).map(w => `<div class="text-amber-300">⚠ line ${w.line || '?'}: ${w.message}</div>`).join('');
+        await refreshPdf();
         showToast('Compiled successfully');
       } else {
         document.getElementById('compileStatusLabel').textContent = 'Compile failed';
+        document.getElementById('compileStatusLabel').className = 'text-rose-400 font-semibold';
         diag.innerHTML = (data.errors || [])
           .map(e => `<div class="text-rose-400">✗ ${e.file || ''}:${e.line || '?'} — ${e.message}</div>`)
           .join('') || `<pre class="text-rose-300">${data.raw_log_excerpt || 'Error'}</pre>`;
@@ -279,8 +325,62 @@
       }
     }
 
-    function refreshPdf() {
-      document.getElementById('pdfFrame').src = `/api/pdf?t=${Date.now()}`;
+    function changeZoom(delta) {
+      pdfZoom = Math.min(2.2, Math.max(0.5, +(pdfZoom + delta).toFixed(2)));
+      document.getElementById('pdfZoomLabel').textContent = `${Math.round(pdfZoom * 100)}%`;
+      refreshPdf();
+    }
+
+    async function refreshPdf() {
+      const url = `/api/pdf?t=${Date.now()}`;
+      const head = await fetch(url);
+      const container = document.getElementById('pdfCanvasContainer');
+      const placeholder = document.getElementById('pdfPlaceholder');
+      const frame = document.getElementById('pdfFrame');
+
+      if (!head.ok) {
+        container.innerHTML = '';
+        placeholder.classList.remove('hidden');
+        frame.classList.add('hidden');
+        document.getElementById('pdfPageInfo').textContent = '';
+        return;
+      }
+
+      placeholder.classList.add('hidden');
+
+      if (window.pdfjsLib) {
+        try {
+          frame.classList.add('hidden');
+          const buf = await head.arrayBuffer();
+          const pdf = await window.pdfjsLib.getDocument({ data: buf }).promise;
+          document.getElementById('pdfPageInfo').textContent = `(${pdf.numPages} page${pdf.numPages > 1 ? 's' : ''})`;
+          container.innerHTML = '';
+          const viewportWidth = Math.max(320, document.getElementById('pdfViewport').clientWidth - 40);
+          for (let pageNum = 1; pageNum <= pdf.numPages; pageNum++) {
+            const page = await pdf.getPage(pageNum);
+            const baseViewport = page.getViewport({ scale: 1.0 });
+            const fitScale = (viewportWidth / baseViewport.width) * pdfZoom;
+            const dpr = window.devicePixelRatio || 1;
+            const viewport = page.getViewport({ scale: fitScale * dpr });
+            const canvas = document.createElement('canvas');
+            canvas.width = Math.floor(viewport.width);
+            canvas.height = Math.floor(viewport.height);
+            canvas.style.width = `${Math.floor(viewport.width / dpr)}px`;
+            canvas.style.height = `${Math.floor(viewport.height / dpr)}px`;
+            const ctx = canvas.getContext('2d');
+            await page.render({ canvasContext: ctx, viewport }).promise;
+            container.appendChild(canvas);
+          }
+          return;
+        } catch (err) {
+          console.warn('PDF.js render fallback:', err);
+        }
+      }
+
+      // Offline fallback: native PDF iframe
+      container.innerHTML = '';
+      frame.classList.remove('hidden');
+      frame.src = url;
     }
 
     async function overleafPull() {
@@ -390,7 +490,6 @@
       ws.onmessage = (msg) => {
         const ev = JSON.parse(msg.data);
         appendEvent(ev);
-        if (ev.event_type === 'compile_finished') refreshPdf();
       };
       ws.onclose = () => {
         badge.textContent = 'WS: reconnecting';
@@ -427,23 +526,39 @@
     loadProjects();
   </script>
 
-  <!-- Progressive enhancement: CodeMirror 6 from ESM CDN when online -->
+  <!-- Progressive enhancement: CodeMirror 6 (with LaTeX syntax highlighting) + PDF.js -->
   <script type="module">
     try {
-      const [{ EditorView, basicSetup }, { oneDark }] = await Promise.all([
+      const [
+        { EditorView, basicSetup },
+        { oneDark },
+        { StreamLanguage },
+        { stex },
+      ] = await Promise.all([
         import('https://esm.sh/codemirror@6.0.1'),
         import('https://esm.sh/@codemirror/theme-one-dark@6.1.2'),
+        import('https://esm.sh/@codemirror/language@6.10.2'),
+        import('https://esm.sh/@codemirror/legacy-modes@6.4.1/mode/stex'),
       ]);
       const fallback = document.getElementById('fallbackEditor');
       const initial = fallback.value;
       fallback.classList.add('hidden');
       window.cmView = new EditorView({
         doc: initial,
-        extensions: [basicSetup, oneDark],
+        extensions: [basicSetup, oneDark, StreamLanguage.define(stex)],
         parent: document.getElementById('editorHost'),
       });
     } catch (_) {
       // Offline mode: fallback textarea remains active seamlessly
+    }
+
+    try {
+      const pdfjsLib = await import('https://esm.sh/pdfjs-dist@4.8.69/build/pdf.mjs');
+      pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://esm.sh/pdfjs-dist@4.8.69/build/pdf.worker.mjs';
+      window.pdfjsLib = pdfjsLib;
+      if (typeof refreshPdf === 'function') refreshPdf();
+    } catch (_) {
+      // Offline mode: native iframe fallback handles PDF preview
     }
   </script>
 </body>
