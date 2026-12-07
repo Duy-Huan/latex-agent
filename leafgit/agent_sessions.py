@@ -48,6 +48,17 @@ class AgentToolAction(BaseModel):
     created_at: str
 
 
+class AgentMessage(BaseModel):
+    """Single multimodal chat turn (text + attached files/images) inside an AI session."""
+
+    id: int
+    session_id: int
+    role: str
+    content: str
+    attachments: list[dict[str, Any]] = []
+    created_at: str
+
+
 class AgentSessionStore:
     """SQLite (WAL) store for AI Agent chat sessions and tool action timelines."""
 
@@ -89,6 +100,15 @@ class AgentSessionStore:
                     result_summary TEXT NOT NULL,
                     success INTEGER NOT NULL,
                     duration_ms INTEGER NOT NULL,
+                    created_at TEXT NOT NULL,
+                    FOREIGN KEY(session_id) REFERENCES agent_sessions(id)
+                );
+                CREATE TABLE IF NOT EXISTS agent_messages (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    session_id INTEGER NOT NULL,
+                    role TEXT NOT NULL,
+                    content TEXT NOT NULL,
+                    attachments_json TEXT NOT NULL DEFAULT '[]',
                     created_at TEXT NOT NULL,
                     FOREIGN KEY(session_id) REFERENCES agent_sessions(id)
                 );
@@ -242,8 +262,49 @@ class AgentSessionStore:
             ).fetchall()
         return [AgentSession(**dict(r)) for r in rows]
 
+    def add_message(
+        self,
+        session_id: int,
+        role: str,
+        content: str,
+        attachments: list[dict[str, Any]] | None = None,
+    ) -> AgentMessage:
+        """Append a multimodal message (text + file/image attachments) to a session."""
+        now = datetime.now(UTC).isoformat()
+        att_list = attachments or []
+        att_json = json.dumps(att_list, default=str)
+        with self._connect() as conn:
+            cur = conn.execute(
+                """
+                INSERT INTO agent_messages (session_id, role, content, attachments_json, created_at)
+                VALUES (?, ?, ?, ?, ?)
+                """,
+                (session_id, role, content, att_json, now),
+            )
+            msg_id = int(cur.lastrowid or 0)
+        return AgentMessage(
+            id=msg_id,
+            session_id=session_id,
+            role=role,
+            content=content,
+            attachments=att_list,
+            created_at=now,
+        )
+
+    def update_remote_url(self, session_id: int, remote_url: str) -> AgentSession | None:
+        """Link or update a Claude Web / Antigravity Web remote-control URL on a session."""
+        with self._connect() as conn:
+            conn.execute(
+                "UPDATE agent_sessions SET remote_url = ? WHERE id = ?",
+                (remote_url, session_id),
+            )
+            row = conn.execute(
+                "SELECT * FROM agent_sessions WHERE id = ?", (session_id,)
+            ).fetchone()
+        return AgentSession(**dict(row)) if row is not None else None
+
     def get_session_detail(self, session_id: int) -> dict[str, Any] | None:
-        """Return a session and all linked MCP tool actions."""
+        """Return a session, its multimodal messages, and all linked MCP tool actions."""
         with self._connect() as conn:
             row = conn.execute(
                 "SELECT * FROM agent_sessions WHERE id = ?", (session_id,)
@@ -254,12 +315,27 @@ class AgentSessionStore:
                 "SELECT * FROM agent_tool_actions WHERE session_id = ? ORDER BY id ASC",
                 (session_id,),
             ).fetchall()
+            msg_rows = conn.execute(
+                "SELECT * FROM agent_messages WHERE session_id = ? ORDER BY id ASC",
+                (session_id,),
+            ).fetchall()
         session = AgentSession(**dict(row))
         actions = [
             AgentToolAction(**{**dict(a), "success": bool(a["success"])}).model_dump()
             for a in action_rows
         ]
-        return {"session": session.model_dump(), "actions": actions}
+        messages = [
+            AgentMessage(
+                id=int(m["id"]),
+                session_id=int(m["session_id"]),
+                role=str(m["role"]),
+                content=str(m["content"]),
+                attachments=json.loads(m["attachments_json"] or "[]"),
+                created_at=str(m["created_at"]),
+            ).model_dump()
+            for m in msg_rows
+        ]
+        return {"session": session.model_dump(), "actions": actions, "messages": messages}
 
     def list_actions(
         self,

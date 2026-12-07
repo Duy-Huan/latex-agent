@@ -419,72 +419,205 @@
     </div>
   </main>
 
-  <!-- TAB 5: AI Agent Chat Sessions & Live xterm.js PTY Terminal -->
-  <main id="tabAgents" class="hidden flex-1 overflow-y-auto p-5 space-y-4 bg-slate-950">
-    <!-- Top Dual-Mode MCP SSE Banner -->
-    <div class="bg-slate-900 border border-slate-800 rounded-xl p-3 flex items-center justify-between flex-wrap gap-2 text-xs">
-      <div class="flex items-center gap-2 flex-wrap">
-        <span class="font-semibold text-emerald-400">🤖 Dual-Mode MCP SSE Live:</span>
-        <code class="px-2 py-0.5 rounded bg-slate-950 border border-slate-800 text-purple-300">http://localhost:8765/mcp/sse?agent=claude</code>
-        <code class="px-2 py-0.5 rounded bg-slate-950 border border-slate-800 text-emerald-300">http://localhost:8765/mcp/sse?agent=agy</code>
+  <!-- TAB 5: Claude Web & Gemini Web–Style AI Agent Chat Sessions + Remote Control + PTY -->
+  <main id="tabAgents" class="hidden flex-1 flex overflow-hidden bg-[#111113] text-zinc-100">
+    <!-- Left Sidebar: New Chat, History, MCP SSE & Remote Web Connectors -->
+    <aside class="w-72 shrink-0 bg-[#17171a] border-r border-zinc-800/80 flex flex-col">
+      <!-- Top Action: + New Chat -->
+      <div class="p-3.5 space-y-2.5 border-b border-zinc-800/70">
+        <button id="btnNewAgentChat" onclick="startNewAgentChat()" class="w-full flex items-center justify-center gap-2 px-3.5 py-2.5 rounded-xl bg-zinc-100 hover:bg-white text-zinc-950 text-xs font-semibold transition shadow-sm">
+          <span>＋</span>
+          <span>New Chat Session</span>
+        </button>
+        <div class="flex items-center gap-1.5">
+          <select id="agentFilterSelect" onchange="loadAgentSessions()" class="flex-1 bg-[#111113] border border-zinc-800 rounded-lg px-2 py-1.5 text-[11px] text-zinc-300 focus:outline-none focus:border-zinc-600">
+            <option value="">All Agents</option>
+            <option value="claude">Claude CLI</option>
+            <option value="agy">Antigravity (agy)</option>
+          </select>
+          <label class="flex items-center gap-1 px-2 py-1.5 rounded-lg bg-[#111113] border border-zinc-800 text-[11px] text-zinc-400 cursor-pointer" title="Filter sessions with Git commit">
+            <input id="agentHasCommitCheck" type="checkbox" onchange="loadAgentSessions()" class="accent-amber-500" />
+            <span>Commit</span>
+          </label>
+          <button onclick="loadAgentSessions()" class="px-2 py-1.5 rounded-lg bg-[#111113] hover:bg-zinc-800 border border-zinc-800 text-xs text-zinc-400" title="Refresh">↻</button>
+        </div>
       </div>
-      <div class="flex items-center gap-2">
-        <select id="agentFilterSelect" onchange="loadAgentSessions()" class="bg-slate-950 border border-slate-700 rounded px-2 py-1 text-xs text-slate-200">
-          <option value="">All Agents</option>
-          <option value="claude">claude CLI</option>
-          <option value="agy">agy CLI</option>
-        </select>
-        <label class="flex items-center gap-1 text-xs text-slate-300">
-          <input id="agentHasCommitCheck" type="checkbox" onchange="loadAgentSessions()" class="accent-emerald-500" /> Has Commit
-        </label>
-        <button onclick="loadAgentSessions()" class="px-2.5 py-1 rounded bg-slate-800 hover:bg-slate-700 text-xs text-slate-200">↻ Refresh</button>
+
+      <!-- Session History List -->
+      <div class="px-3 pt-2.5 pb-1 flex items-center justify-between text-[10px] font-semibold uppercase tracking-wider text-zinc-500">
+        <span>Recent Conversations</span>
+        <span id="agentSessionCount" class="px-1.5 py-0.5 rounded bg-zinc-800/80 text-zinc-400">0</span>
+      </div>
+      <div id="agentSessionList" class="flex-1 overflow-y-auto px-2.5 py-1.5 space-y-1"></div>
+
+      <!-- Sidebar Footer: Remote Web Connectors & Dual-Mode MCP SSE -->
+      <div class="p-3 border-t border-zinc-800/80 bg-[#141417] space-y-2 text-[11px]">
+        <div class="text-[10px] font-semibold uppercase tracking-wider text-zinc-500">Remote Web Sessions</div>
+        <div class="grid grid-cols-2 gap-1.5">
+          <button id="btnRemoteClaude" onclick="openRemoteConnectModal('claude')" class="flex items-center justify-center gap-1.5 px-2 py-1.5 rounded-lg bg-[#2a1f1a] hover:bg-[#382720] border border-[#d97757]/40 text-[#f2a68d] font-medium transition">
+            <span>✦</span><span>Claude Web</span>
+          </button>
+          <button id="btnRemoteAgy" onclick="openRemoteConnectModal('agy')" class="flex items-center justify-center gap-1.5 px-2 py-1.5 rounded-lg bg-[#132430] hover:bg-[#193040] border border-sky-500/40 text-sky-300 font-medium transition">
+            <span>◈</span><span>Antigravity</span>
+          </button>
+        </div>
+        <div class="pt-1 space-y-1 text-[10px] text-zinc-500">
+          <div class="flex items-center justify-between">
+            <span>MCP SSE Live</span>
+            <span class="text-emerald-400 font-mono">● :8765/mcp/sse</span>
+          </div>
+          <div class="flex gap-1">
+            <button onclick="copyMcpSseUrl('claude')" class="flex-1 truncate px-1.5 py-1 rounded bg-[#111113] hover:bg-zinc-800 border border-zinc-800 text-zinc-400 font-mono text-left" title="Copy Claude MCP SSE URL">?agent=claude</button>
+            <button onclick="copyMcpSseUrl('agy')" class="flex-1 truncate px-1.5 py-1 rounded bg-[#111113] hover:bg-zinc-800 border border-zinc-800 text-zinc-400 font-mono text-left" title="Copy Antigravity MCP SSE URL">?agent=agy</button>
+          </div>
+        </div>
+      </div>
+    </aside>
+
+    <!-- Center Canvas: Claude Web / Gemini Web Conversational Experience -->
+    <section id="agentChatDropZone" class="flex-1 flex flex-col min-w-0 relative bg-[#111113]">
+      <!-- Drag & Drop Overlay -->
+      <div id="chatDropOverlay" class="hidden absolute inset-0 z-30 bg-[#111113]/90 backdrop-blur-sm border-2 border-dashed border-sky-400/70 m-3 rounded-2xl flex flex-col items-center justify-center gap-2 pointer-events-none">
+        <div class="text-3xl">📎</div>
+        <div class="text-sm font-semibold text-zinc-100">Drop images, PDFs, CSV logs, or LaTeX files</div>
+        <div class="text-xs text-zinc-400">Saved cleanly to .paper_materials/chat_attachments/ (excluded from Overleaf)</div>
+      </div>
+
+      <!-- Minimal Top Bar: Agent Selector + Session Title + Remote Pill + Terminal Toggle -->
+      <header class="h-13 shrink-0 px-5 py-2.5 border-b border-zinc-800/70 flex items-center justify-between gap-3 bg-[#111113]/95 backdrop-blur">
+        <div class="flex items-center gap-2.5 min-w-0">
+          <select id="activeChatAgentSelect" class="bg-[#1c1c21] hover:bg-[#232329] border border-zinc-700/80 rounded-xl px-3 py-1.5 text-xs font-semibold text-zinc-100 focus:outline-none cursor-pointer">
+            <option value="claude">✦ Claude (claude CLI)</option>
+            <option value="agy">◈ Antigravity (agy CLI)</option>
+          </select>
+          <h2 id="agentDetailTitle" class="text-sm font-medium text-zinc-200 truncate">New Research Chat</h2>
+        </div>
+        <div class="flex items-center gap-2 shrink-0">
+          <div id="agentDetailLinks" class="flex items-center gap-1.5"></div>
+          <button id="btnTogglePtyDrawer" onclick="togglePtyDrawer()" class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-[#1c1c21] hover:bg-[#27272e] border border-zinc-700/80 text-xs text-zinc-200 transition">
+            <span>⌘</span><span>CLI Terminal</span>
+          </button>
+        </div>
+      </header>
+
+      <!-- Scrollable Centered Conversation Stream -->
+      <div id="agentChatScrollArea" class="flex-1 overflow-y-auto px-5 py-6">
+        <div class="max-w-3xl mx-auto space-y-5">
+          <div id="agentChatTimeline" class="space-y-5"></div>
+          <pre id="agentCommitDiffBox" class="hidden max-h-60 overflow-auto bg-[#18181b] border border-zinc-800 rounded-xl p-3.5 text-[11px] font-mono text-zinc-200"></pre>
+        </div>
+      </div>
+
+      <!-- Floating Claude / Gemini Multimodal Composer -->
+      <div class="shrink-0 px-5 pb-4 pt-2 bg-gradient-to-t from-[#111113] via-[#111113] to-transparent">
+        <div class="max-w-3xl mx-auto">
+          <div class="bg-[#1b1b20] border border-zinc-700/80 focus-within:border-zinc-500 rounded-2xl shadow-2xl transition overflow-hidden">
+            <!-- Pending Attachments Preview Strip (Images + Files) -->
+            <div id="chatAttachmentStrip" class="hidden px-3.5 pt-3 flex flex-wrap gap-2"></div>
+
+            <!-- Auto-Growing Textarea (supports Ctrl+V image paste!) -->
+            <textarea
+              id="chatComposerInput"
+              rows="2"
+              placeholder="Ask Claude or Antigravity to write LaTeX, draw TikZ, analyze logs... (Paste screenshots with Ctrl+V or drop files)"
+              onkeydown="handleComposerKeydown(event)"
+              onpaste="handleComposerPaste(event)"
+              class="w-full bg-transparent px-4 pt-3.5 pb-2 text-sm text-zinc-100 placeholder-zinc-500 resize-none focus:outline-none max-h-48 leading-relaxed"
+            ></textarea>
+
+            <!-- Composer Action Toolbar -->
+            <div class="px-3 pb-2.5 pt-1 flex items-center justify-between gap-2 flex-wrap">
+              <div class="flex items-center gap-1.5 flex-wrap">
+                <input id="chatFileInput" type="file" multiple class="hidden" onchange="handleChatFileInput(event)" />
+                <input id="chatImageInput" type="file" accept="image/*" multiple class="hidden" onchange="handleChatFileInput(event)" />
+                <button type="button" id="btnChatAttachFile" onclick="document.getElementById('chatFileInput').click()" class="flex items-center gap-1 px-2.5 py-1.5 rounded-lg hover:bg-zinc-800 text-xs text-zinc-300 transition" title="Import file (PDF, CSV, .tex, .bib, .md)">
+                  <span>＋</span><span>Attach</span>
+                </button>
+                <button type="button" id="btnChatAttachImage" onclick="document.getElementById('chatImageInput').click()" class="flex items-center gap-1 px-2.5 py-1.5 rounded-lg hover:bg-zinc-800 text-xs text-zinc-300 transition" title="Upload or paste image (Ctrl+V)">
+                  <span>🖼</span><span>Image</span>
+                </button>
+                <select id="chatSkillInject" class="bg-[#141418] border border-zinc-800 rounded-lg px-2 py-1 text-[11px] text-zinc-300 focus:outline-none" title="Apply mandatory paper skill">
+                  <option value="">Skill: Auto</option>
+                  <option value="ieee_conference">ieee_conference</option>
+                  <option value="acm_sigconf">acm_sigconf</option>
+                  <option value="thesis_monograph">thesis_monograph</option>
+                  <option value="tikz_diagram">tikz_diagram</option>
+                </select>
+                <button type="button" onclick="openRemoteConnectModal()" class="flex items-center gap-1 px-2.5 py-1.5 rounded-lg hover:bg-zinc-800 text-xs text-zinc-300 transition" title="Connect or open Claude Web / Antigravity Web remote-session">
+                  <span>🔗</span><span>Remote Session</span>
+                </button>
+              </div>
+              <div class="flex items-center gap-2">
+                <span id="chatForwardPtyHint" class="text-[11px] text-zinc-500 hidden sm:inline">Enter to send</span>
+                <button id="btnSendChatMessage" onclick="sendChatMessage()" class="w-8 h-8 rounded-xl bg-zinc-100 hover:bg-white text-zinc-950 flex items-center justify-center font-bold text-sm transition shadow" title="Send message (Enter)">
+                  ↑
+                </button>
+              </div>
+            </div>
+          </div>
+          <div class="mt-1.5 text-center text-[10px] text-zinc-500">
+            Attachments are saved in <code class="font-mono text-zinc-400">.paper_materials/chat_attachments/</code> (excluded from Overleaf sync) and forwarded via <code class="font-mono text-zinc-400">@path</code> when PTY is live.
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Right Dockable PTY Terminal Drawer (xterm.js + /remote-control) -->
+    <aside id="ptyDrawerPanel" class="w-[370px] shrink-0 bg-[#141417] border-l border-zinc-800/80 flex flex-col p-3 space-y-2.5">
+      <div class="flex items-center justify-between gap-1.5">
+        <div class="flex items-center gap-2">
+          <h3 class="text-xs font-semibold text-zinc-200">CLI Terminal (PTY)</h3>
+          <span id="ptyStatusBadge" class="text-[10px] px-2 py-0.5 rounded-full bg-zinc-800 text-zinc-400">disconnected</span>
+        </div>
+        <button onclick="togglePtyDrawer()" class="text-xs text-zinc-500 hover:text-zinc-200 px-1.5" title="Hide terminal drawer">✕</button>
+      </div>
+      <div class="flex items-center gap-1 flex-wrap">
+        <button id="btnPtyClaude" onclick="connectPty('claude')" class="px-2.5 py-1 rounded-lg bg-[#2a1f1a] hover:bg-[#382720] border border-[#d97757]/40 text-[11px] font-semibold text-[#f2a68d]">claude</button>
+        <button id="btnPtyAgy" onclick="connectPty('agy')" class="px-2.5 py-1 rounded-lg bg-[#132430] hover:bg-[#193040] border border-sky-500/40 text-[11px] font-semibold text-sky-300">agy</button>
+        <button id="btnPtyBash" onclick="connectPty('sh')" class="px-2.5 py-1 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-[11px] font-semibold text-zinc-200">shell</button>
+        <button onclick="sendRemoteControlCommand()" class="px-2 py-1 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-[11px] text-amber-300" title="Send /remote-control to active CLI">/remote</button>
+        <button onclick="detachPty()" class="px-2 py-1 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-[11px] text-zinc-300" title="Detach while keeping /remote-control alive">Detach</button>
+        <button onclick="killPty()" class="px-2 py-1 rounded-lg bg-rose-950 hover:bg-rose-900 border border-rose-800/60 text-[11px] text-rose-200">Kill</button>
+      </div>
+      <div id="ptyTerminalHost" class="flex-1 min-h-[380px] bg-[#09090b] rounded-xl border border-zinc-800 overflow-hidden p-1.5"></div>
+      <div id="ptyFallbackControls" class="hidden flex gap-1.5">
+        <input id="ptyFallbackInput" type="text" placeholder="Type command and press Enter..." class="flex-1 bg-[#09090b] border border-zinc-700 rounded-lg px-2.5 py-1 text-xs font-mono" />
+        <button onclick="sendPtyFallback()" class="px-2.5 py-1 rounded-lg bg-zinc-100 text-zinc-950 text-xs font-semibold">Send</button>
+      </div>
+    </aside>
+
+    <!-- Modal: Connect Remote Session (Claude Web & Antigravity Web) -->
+    <div id="remoteConnectModal" class="hidden fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4">
+      <div class="w-full max-w-md bg-[#18181b] border border-zinc-700 rounded-2xl p-5 space-y-4 shadow-2xl">
+        <div class="flex items-center justify-between">
+          <h3 class="text-sm font-semibold text-zinc-100">Connect Remote Web Session</h3>
+          <button onclick="closeRemoteConnectModal()" class="text-zinc-400 hover:text-zinc-100">✕</button>
+        </div>
+        <p class="text-xs text-zinc-400 leading-relaxed">
+          Link this chat session with <strong class="text-[#f2a68d]">Claude Web</strong> (<code>claude /remote-control</code>) or <strong class="text-sky-300">Antigravity Web</strong> (<code>agy /remote-control</code>). When you detach the PTY, the live remote session stays active on the web.
+        </p>
+        <div class="grid grid-cols-2 gap-2">
+          <button type="button" onclick="launchRemoteProvider('claude')" class="px-3 py-2 rounded-xl bg-[#2a1f1a] hover:bg-[#382720] border border-[#d97757]/50 text-xs font-semibold text-[#f2a68d]">
+            ✦ Launch Claude Web
+          </button>
+          <button type="button" onclick="launchRemoteProvider('agy')" class="px-3 py-2 rounded-xl bg-[#132430] hover:bg-[#193040] border border-sky-500/50 text-xs font-semibold text-sky-300">
+            ◈ Launch Antigravity Web
+          </button>
+        </div>
+        <div class="space-y-1.5">
+          <label class="text-[11px] font-medium text-zinc-400">Remote Session URL (auto-captured from PTY or paste here)</label>
+          <input id="remoteUrlInput" type="url" placeholder="https://claude.ai/code/... or https://antigravity.google/..." class="w-full bg-[#111113] border border-zinc-700 rounded-xl px-3 py-2 text-xs text-zinc-100 focus:outline-none focus:border-zinc-500 font-mono" />
+        </div>
+        <div class="flex items-center justify-end gap-2 pt-1">
+          <button onclick="closeRemoteConnectModal()" class="px-3 py-1.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-xs text-zinc-300">Cancel</button>
+          <button id="btnSaveRemoteUrl" onclick="saveRemoteSessionUrl()" class="px-4 py-1.5 rounded-xl bg-zinc-100 hover:bg-white text-zinc-950 text-xs font-semibold">Save &amp; Connect</button>
+        </div>
       </div>
     </div>
 
-    <!-- 3-Region Workspace: Left (Sessions) | Center (Chat & Action Timeline) | Right (Interactive PTY Terminal) -->
-    <div class="grid grid-cols-1 lg:grid-cols-12 gap-4">
-      <!-- Left Column: Session List -->
-      <div class="lg:col-span-3 bg-slate-900 border border-slate-800 rounded-xl p-3 flex flex-col max-h-[620px]">
-        <div class="flex items-center justify-between mb-2">
-          <h3 class="text-xs font-semibold uppercase tracking-wider text-slate-400">Agent Sessions</h3>
-          <span id="agentSessionCount" class="text-[11px] text-slate-400">0</span>
-        </div>
-        <div id="agentSessionList" class="flex-1 overflow-y-auto space-y-2"></div>
-      </div>
-
-      <!-- Center Column: Chat & Action Timeline + Commit Diff -->
-      <div class="lg:col-span-5 bg-slate-900 border border-slate-800 rounded-xl p-4 flex flex-col max-h-[620px] space-y-3">
-        <div class="flex items-center justify-between">
-          <h3 id="agentDetailTitle" class="text-sm font-semibold text-emerald-400">Chat &amp; Action Timeline</h3>
-          <div id="agentDetailLinks" class="flex items-center gap-2"></div>
-        </div>
-        <div id="agentChatTimeline" class="flex-1 overflow-y-auto space-y-3 pr-1 text-xs">
-          <div class="text-slate-500">Select an AI session on the left to inspect conversation bubbles, MCP tool actions, and Git Diff.</div>
-        </div>
-        <pre id="agentCommitDiffBox" class="hidden max-h-40 overflow-auto bg-slate-950 border border-slate-800 rounded p-2.5 text-[11px] font-mono text-slate-200"></pre>
-      </div>
-
-      <!-- Right Column: Interactive xterm.js PTY Terminal -->
-      <div class="lg:col-span-4 bg-slate-900 border border-slate-800 rounded-xl p-3 flex flex-col max-h-[620px] space-y-2">
-        <div class="flex items-center justify-between flex-wrap gap-1.5">
-          <div class="flex items-center gap-2">
-            <h3 class="text-xs font-semibold text-sky-400">🖥 Interactive CLI Terminal</h3>
-            <span id="ptyStatusBadge" class="text-[10px] px-1.5 py-0.5 rounded bg-slate-800 text-slate-300">disconnected</span>
-          </div>
-          <div class="flex items-center gap-1 flex-wrap">
-            <button id="btnPtyClaude" onclick="connectPty('claude')" class="px-2 py-0.5 rounded bg-purple-800 hover:bg-purple-700 text-[11px] font-semibold text-white">claude</button>
-            <button id="btnPtyAgy" onclick="connectPty('agy')" class="px-2 py-0.5 rounded bg-emerald-800 hover:bg-emerald-700 text-[11px] font-semibold text-white">agy</button>
-            <button id="btnPtyBash" onclick="connectPty('sh')" class="px-2 py-0.5 rounded bg-sky-800 hover:bg-sky-700 text-[11px] font-semibold text-white">shell</button>
-            <button onclick="detachPty()" class="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-[11px] text-slate-200" title="Detach while keeping /remote-control alive">Detach</button>
-            <button onclick="killPty()" class="px-2 py-0.5 rounded bg-rose-900 hover:bg-rose-800 text-[11px] text-rose-100">Kill</button>
-          </div>
-        </div>
-        <div id="ptyTerminalHost" class="flex-1 min-h-[420px] bg-black rounded border border-slate-800 overflow-hidden p-1"></div>
-        <div id="ptyFallbackControls" class="hidden flex gap-1.5">
-          <input id="ptyFallbackInput" type="text" placeholder="Type command and press Enter..." class="flex-1 bg-slate-950 border border-slate-700 rounded px-2 py-1 text-xs font-mono" />
-          <button onclick="sendPtyFallback()" class="px-2.5 py-1 rounded bg-sky-700 text-xs text-white">Send</button>
-        </div>
-      </div>
+    <!-- Modal: Image Lightbox -->
+    <div id="imageLightboxModal" onclick="this.classList.add('hidden')" class="hidden fixed inset-0 z-50 bg-black/85 backdrop-blur-sm flex items-center justify-center p-6 cursor-zoom-out">
+      <img id="imageLightboxImg" src="" alt="Preview" class="max-w-full max-h-full rounded-xl shadow-2xl border border-zinc-700" />
     </div>
   </main>
 
@@ -1342,13 +1475,89 @@
       `;
     }
 
-    // --- TAB 5: AI Agent Sessions & Persistent xterm.js PTY ---
+    // --- TAB 5: Claude Web & Gemini Web–Style AI Agent Sessions + Multimodal + PTY ---
     let selectedAgentSessionId = null;
     let ptySocket = null;
     let ptyTerm = null;
-    let activePtyId = 'default';
+    let activePtyId = null;
+    let pendingAttachments = [];
+    let currentRemoteUrl = '';
 
-    async function loadAgentSessions() {
+    function escHtml(str) {
+      return String(str || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+    }
+
+    function openImageLightbox(url) {
+      document.getElementById('imageLightboxImg').src = url;
+      document.getElementById('imageLightboxModal').classList.remove('hidden');
+    }
+
+    function togglePtyDrawer() {
+      document.getElementById('ptyDrawerPanel').classList.toggle('hidden');
+    }
+
+    function copyMcpSseUrl(agent) {
+      const url = `${location.origin}/mcp/sse?agent=${agent}`;
+      navigator.clipboard?.writeText(url);
+      showToast(`Copied MCP SSE URL: ${url}`);
+    }
+
+    function renderWelcomeCanvas() {
+      document.getElementById('agentDetailTitle').textContent = 'New Research Chat';
+      document.getElementById('agentDetailLinks').innerHTML = '';
+      document.getElementById('agentCommitDiffBox').classList.add('hidden');
+      document.getElementById('agentChatTimeline').innerHTML = `
+        <div class="py-12 text-center space-y-6">
+          <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-[#1b1b20] border border-zinc-800 text-[11px] text-zinc-400">
+            <span class="text-[#f2a68d]">✦ Claude</span>
+            <span>·</span>
+            <span class="text-sky-300">◈ Antigravity</span>
+            <span>·</span>
+            <span class="text-emerald-400">30 MCP Tools</span>
+          </div>
+          <h3 class="text-2xl font-semibold tracking-tight text-zinc-100">What are we writing today?</h3>
+          <p class="text-xs text-zinc-400 max-w-md mx-auto leading-relaxed">
+            Paste screenshots (<kbd class="px-1.5 py-0.5 rounded bg-zinc-800 text-zinc-200 font-mono">Ctrl+V</kbd>), drop PDFs or experiment CSV logs, apply mandatory <code class="text-zinc-300">skills/</code>, or connect directly to <strong>Claude Web</strong> &amp; <strong>Antigravity Web</strong>.
+          </p>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 max-w-xl mx-auto text-left">
+            <button onclick="fillQuickPrompt('Read our BibTeX papers with read_cited_paper and draft Section 2 Related Work following skills/ieee_conference.md.')" class="p-3.5 rounded-2xl bg-[#18181c] hover:bg-[#202026] border border-zinc-800/90 transition space-y-1">
+              <div class="text-xs font-semibold text-zinc-100">📚 Draft Related Work</div>
+              <div class="text-[11px] text-zinc-400">Read cited PDFs &amp; verify all \\cite keys</div>
+            </button>
+            <button onclick="fillQuickPrompt('Create a standalone TikZ architecture diagram in images/fig_arch.tex using skills/tikz_diagram.md and compile to PDF.')" class="p-3.5 rounded-2xl bg-[#18181c] hover:bg-[#202026] border border-zinc-800/90 transition space-y-1">
+              <div class="text-xs font-semibold text-zinc-100">📐 Draw TikZ Diagram</div>
+              <div class="text-[11px] text-zinc-400">Standalone images/*.tex -> PDF synced to Overleaf</div>
+            </button>
+            <button onclick="fillQuickPrompt('Run apply_reviewer_revision on round_1_stanford.md and output the 4-column Point-by-Point Revision Matrix first.')" class="p-3.5 rounded-2xl bg-[#18181c] hover:bg-[#202026] border border-zinc-800/90 transition space-y-1">
+              <div class="text-xs font-semibold text-zinc-100">📋 Apply Reviewer Matrix</div>
+              <div class="text-[11px] text-zinc-400">Controlled 4-column Point-by-Point revision</div>
+            </button>
+            <button onclick="fillQuickPrompt('Inspect .paper_materials/02_experimental_logs/ and advance PaperOrchestra to the next stage.')" class="p-3.5 rounded-2xl bg-[#18181c] hover:bg-[#202026] border border-zinc-800/90 transition space-y-1">
+              <div class="text-xs font-semibold text-zinc-100">🎻 PaperOrchestra Step</div>
+              <div class="text-[11px] text-zinc-400">Structured 5-stage scientific paper workflow</div>
+            </button>
+          </div>
+        </div>
+      `;
+    }
+
+    function fillQuickPrompt(text) {
+      const el = document.getElementById('chatComposerInput');
+      el.value = text;
+      el.focus();
+    }
+
+    function startNewAgentChat() {
+      selectedAgentSessionId = null;
+      currentRemoteUrl = '';
+      pendingAttachments = [];
+      renderPendingAttachments();
+      renderWelcomeCanvas();
+      loadAgentSessions(false);
+      document.getElementById('chatComposerInput').focus();
+    }
+
+    async function loadAgentSessions(autoSelect = true) {
       const agent = document.getElementById('agentFilterSelect').value;
       const hasCommit = document.getElementById('agentHasCommitCheck').checked;
       const params = new URLSearchParams();
@@ -1361,26 +1570,43 @@
       document.getElementById('agentSessionCount').textContent = String(sessions.length);
       const list = document.getElementById('agentSessionList');
       if (!sessions.length) {
-        list.innerHTML = '<div class="text-xs text-slate-500 p-2">No AI sessions logged yet. Run `claude` or `agy` via MCP SSE.</div>';
+        list.innerHTML = '<div class="text-xs text-zinc-500 p-3 text-center">No conversations yet.<br/>Click <strong>New Chat Session</strong> to begin.</div>';
+        if (autoSelect && !selectedAgentSessionId) renderWelcomeCanvas();
         return;
       }
       list.innerHTML = sessions.map(s => {
-        const badgeCls = s.agent_name === 'claude'
-          ? 'bg-purple-900/70 text-purple-200 border-purple-700'
-          : 'bg-emerald-900/70 text-emerald-200 border-emerald-700';
+        const isClaude = s.agent_name === 'claude';
+        const dotCls = isClaude ? 'bg-[#d97757]' : 'bg-sky-400';
         const active = s.id === selectedAgentSessionId;
-        return `<div data-session-id="${s.id}" onclick="selectAgentSession(${s.id})" class="p-2.5 rounded-lg border cursor-pointer transition ${
-          active ? 'bg-slate-800 border-emerald-500/70' : 'bg-slate-950 border-slate-800 hover:border-slate-700'
+        return `<div data-session-id="${s.id}" onclick="selectAgentSession(${s.id})" class="group px-3 py-2.5 rounded-xl cursor-pointer transition ${
+          active ? 'bg-[#24242b] text-zinc-100' : 'text-zinc-300 hover:bg-[#1e1e24]'
         }">
-          <div class="flex items-center justify-between gap-1">
-            <span class="px-1.5 py-0.5 rounded border text-[10px] font-semibold ${badgeCls}">${s.agent_name}</span>
-            <span class="text-[10px] text-slate-500">${(s.created_at || '').slice(0, 10)}</span>
+          <div class="flex items-center gap-2">
+            <span class="w-2 h-2 rounded-full shrink-0 ${dotCls}"></span>
+            <span class="text-xs font-medium truncate flex-1">${escHtml(s.session_title)}</span>
           </div>
-          <div class="text-xs font-semibold text-slate-100 mt-1 truncate">${s.session_title}</div>
-          ${s.commit_sha ? `<div class="text-[10px] font-mono text-amber-300 mt-0.5">commit: ${s.commit_sha}</div>` : ''}
+          <div class="flex items-center justify-between mt-1 pl-4 text-[10px] text-zinc-500">
+            <span>${escHtml(s.agent_name)} · ${(s.created_at || '').slice(0, 10)}</span>
+            <span class="flex items-center gap-1">
+              ${s.remote_url ? '<span title="Connected to Remote Web Session">🔗</span>' : ''}
+              ${s.commit_sha ? `<span class="font-mono text-amber-400/90">${escHtml(s.commit_sha.slice(0, 7))}</span>` : ''}
+            </span>
+          </div>
         </div>`;
       }).join('');
-      if (!selectedAgentSessionId && sessions.length) selectAgentSession(sessions[0].id);
+      if (autoSelect && !selectedAgentSessionId && sessions.length) selectAgentSession(sessions[0].id);
+    }
+
+    function renderAttachmentChips(attachments) {
+      if (!attachments || !attachments.length) return '';
+      return `<div class="flex flex-wrap gap-2 mb-2.5">${attachments.map(a => {
+        if (a.is_image && a.url) {
+          return `<img src="${escHtml(a.url)}" alt="${escHtml(a.original_name || a.filename)}" onclick="openImageLightbox('${escHtml(a.url)}')" class="h-24 max-w-[200px] object-cover rounded-xl border border-zinc-700/80 cursor-zoom-in hover:opacity-90 transition" />`;
+        }
+        return `<a href="${escHtml(a.url || '#')}" target="_blank" rel="noopener" class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-[#18181c] border border-zinc-700/80 text-[11px] text-zinc-200 hover:border-zinc-500">
+          <span>📄</span><span class="max-w-[160px] truncate">${escHtml(a.original_name || a.filename)}</span>
+        </a>`;
+      }).join('')}</div>`;
     }
 
     async function selectAgentSession(id) {
@@ -1390,38 +1616,288 @@
       const data = await res.json();
       const s = data.session;
       const actions = data.actions || [];
-      document.getElementById('agentDetailTitle').textContent = `[${s.agent_name}] ${s.session_title}`;
+      const messages = data.messages || [];
+      currentRemoteUrl = s.remote_url || '';
+
+      document.getElementById('activeChatAgentSelect').value = s.agent_name === 'agy' ? 'agy' : 'claude';
+      document.getElementById('agentDetailTitle').textContent = s.session_title;
+
       const links = [];
       if (s.commit_sha) {
-        links.push(`<button onclick="viewCommitDiff('${s.commit_sha}')" class="px-2 py-0.5 rounded bg-amber-900/60 hover:bg-amber-800 border border-amber-700 text-[11px] font-mono text-amber-200">🔍 Diff ${s.commit_sha}</button>`);
+        links.push(`<button onclick="viewCommitDiff('${escHtml(s.commit_sha)}')" class="px-2.5 py-1 rounded-xl bg-[#1c1c21] hover:bg-[#27272e] border border-zinc-700/80 text-[11px] font-mono text-amber-300">Diff ${escHtml(s.commit_sha.slice(0, 7))}</button>`);
       }
       if (s.remote_url) {
-        links.push(`<a href="${s.remote_url}" target="_blank" rel="noopener" class="px-2 py-0.5 rounded bg-purple-900/60 hover:bg-purple-800 border border-purple-700 text-[11px] text-purple-200">🔗 Remote Control ↗</a>`);
+        const isClaudeWeb = s.remote_url.includes('claude.ai');
+        const label = isClaudeWeb ? 'Open in Claude Web ↗' : 'Open in Antigravity Web ↗';
+        const cls = isClaudeWeb
+          ? 'bg-[#2a1f1a] hover:bg-[#382720] border-[#d97757]/50 text-[#f2a68d]'
+          : 'bg-[#132430] hover:bg-[#193040] border-sky-500/50 text-sky-300';
+        links.push(`<a id="activeRemoteWebLink" href="${escHtml(s.remote_url)}" target="_blank" rel="noopener" class="px-2.5 py-1 rounded-xl border text-[11px] font-medium transition ${cls}">🔗 ${label}</a>`);
+      } else {
+        links.push(`<button onclick="openRemoteConnectModal('${escHtml(s.agent_name)}')" class="px-2.5 py-1 rounded-xl bg-[#1c1c21] hover:bg-[#27272e] border border-zinc-700/80 text-[11px] text-zinc-300">🔗 Connect Remote</button>`);
       }
       document.getElementById('agentDetailLinks').innerHTML = links.join('');
       document.getElementById('agentCommitDiffBox').classList.add('hidden');
 
-      const toolBadges = actions.map(a =>
-        `<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded border font-mono text-[10px] ${
-          a.success ? 'bg-emerald-950 border-emerald-700/60 text-emerald-300' : 'bg-rose-950 border-rose-700/60 text-rose-300'
-        }">${a.success ? '✓' : '✗'} ${a.tool_name} (${a.duration_ms}ms)</span>`
-      ).join(' ');
+      const isClaude = s.agent_name === 'claude';
+      const avatarBadge = isClaude
+        ? '<div class="w-7 h-7 rounded-full bg-[#2a1f1a] border border-[#d97757]/50 text-[#f2a68d] flex items-center justify-center text-xs shrink-0">✦</div>'
+        : '<div class="w-7 h-7 rounded-full bg-[#132430] border border-sky-500/50 text-sky-300 flex items-center justify-center text-xs shrink-0">◈</div>';
 
-      document.getElementById('agentChatTimeline').innerHTML = `
-        <div class="flex justify-end">
-          <div class="max-w-[85%] bg-emerald-950/70 border border-emerald-700/50 rounded-xl p-3">
-            <div class="text-[10px] font-semibold text-emerald-400 mb-1">User Intent</div>
-            <div class="text-slate-100 whitespace-pre-wrap">${s.user_intent}</div>
+      const toolAccordion = actions.length ? `
+        <details class="rounded-xl bg-[#17171b] border border-zinc-800/90 px-3.5 py-2 text-xs">
+          <summary class="cursor-pointer select-none text-zinc-400 hover:text-zinc-200 font-medium">
+            Used ${actions.length} LeafGit MCP tool${actions.length > 1 ? 's' : ''}
+          </summary>
+          <div class="mt-2.5 flex flex-wrap gap-1.5">
+            ${actions.map(a => `<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg border font-mono text-[10px] ${
+              a.success ? 'bg-emerald-950/60 border-emerald-800/60 text-emerald-300' : 'bg-rose-950/60 border-rose-800/60 text-rose-300'
+            }">${a.success ? '✓' : '✗'} ${escHtml(a.tool_name)} (${a.duration_ms}ms)</span>`).join('')}
           </div>
-        </div>
-        ${toolBadges ? `<div class="bg-slate-950 border border-slate-800 rounded-lg p-2.5 space-y-1.5"><div class="text-[10px] uppercase tracking-wider text-slate-400">MCP Tool Actions</div><div class="flex flex-wrap gap-1.5">${toolBadges}</div></div>` : ''}
-        <div class="flex justify-start">
-          <div class="max-w-[85%] bg-slate-800/80 border border-slate-700 rounded-xl p-3">
-            <div class="text-[10px] font-semibold text-purple-300 mb-1">${s.agent_name} Summary</div>
-            <div class="text-slate-100 whitespace-pre-wrap">${s.agent_response_summary}</div>
-          </div>
-        </div>
-      `;
+        </details>` : '';
+
+      let turnsHtml = '';
+      if (s.user_intent) {
+        turnsHtml += `
+          <div class="flex justify-end">
+            <div class="max-w-[82%] bg-[#24242b] text-zinc-100 rounded-2xl rounded-tr-sm px-4 py-3 text-sm leading-relaxed whitespace-pre-wrap shadow-sm">${escHtml(s.user_intent)}</div>
+          </div>`;
+      }
+      if (s.agent_response_summary || actions.length) {
+        turnsHtml += `
+          <div class="flex items-start gap-3.5">
+            ${avatarBadge}
+            <div class="flex-1 min-w-0 space-y-2.5 pt-0.5">
+              <div class="text-xs font-semibold ${isClaude ? 'text-[#f2a68d]' : 'text-sky-300'}">${isClaude ? 'Claude' : 'Antigravity'}</div>
+              ${toolAccordion}
+              ${s.agent_response_summary ? `<div class="text-sm text-zinc-200 leading-relaxed whitespace-pre-wrap">${escHtml(s.agent_response_summary)}</div>` : ''}
+            </div>
+          </div>`;
+      }
+
+      for (const m of messages) {
+        const attHtml = renderAttachmentChips(m.attachments);
+        if (m.role === 'user') {
+          turnsHtml += `
+            <div class="flex justify-end">
+              <div class="max-w-[82%] bg-[#24242b] text-zinc-100 rounded-2xl rounded-tr-sm px-4 py-3 text-sm leading-relaxed shadow-sm">
+                ${attHtml}
+                <div class="whitespace-pre-wrap">${escHtml(m.content)}</div>
+              </div>
+            </div>`;
+        } else {
+          turnsHtml += `
+            <div class="flex items-start gap-3.5">
+              ${avatarBadge}
+              <div class="flex-1 min-w-0 space-y-2 pt-0.5">
+                <div class="text-xs font-semibold ${isClaude ? 'text-[#f2a68d]' : 'text-sky-300'}">${isClaude ? 'Claude' : 'Antigravity'}</div>
+                ${attHtml}
+                <div class="text-sm text-zinc-200 leading-relaxed whitespace-pre-wrap">${escHtml(m.content)}</div>
+              </div>
+            </div>`;
+        }
+      }
+
+      document.getElementById('agentChatTimeline').innerHTML = turnsHtml;
+      const scrollArea = document.getElementById('agentChatScrollArea');
+      scrollArea.scrollTop = scrollArea.scrollHeight;
+      loadAgentSessions(false);
+    }
+
+    function renderPendingAttachments() {
+      const strip = document.getElementById('chatAttachmentStrip');
+      if (!pendingAttachments.length) {
+        strip.classList.add('hidden');
+        strip.innerHTML = '';
+        return;
+      }
+      strip.classList.remove('hidden');
+      strip.innerHTML = pendingAttachments.map((a, idx) => {
+        if (a.is_image) {
+          return `<div class="relative group">
+            <img src="${escHtml(a.url)}" alt="${escHtml(a.original_name)}" class="h-16 w-16 object-cover rounded-xl border border-zinc-700" />
+            <button onclick="removePendingAttachment(${idx})" class="absolute -top-1.5 -right-1.5 w-5 h-5 rounded-full bg-zinc-900 border border-zinc-600 text-[10px] text-zinc-200 hover:bg-rose-700">✕</button>
+          </div>`;
+        }
+        return `<div class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-[#141418] border border-zinc-700 text-xs text-zinc-200">
+          <span>📄</span><span class="max-w-[140px] truncate">${escHtml(a.original_name)}</span>
+          <button onclick="removePendingAttachment(${idx})" class="text-zinc-400 hover:text-rose-300 ml-1">✕</button>
+        </div>`;
+      }).join('');
+    }
+
+    function removePendingAttachment(idx) {
+      pendingAttachments.splice(idx, 1);
+      renderPendingAttachments();
+    }
+
+    async function uploadAttachmentFile(file) {
+      const fd = new FormData();
+      fd.append('file', file, file.name || 'pasted_image.png');
+      const res = await fetch('/api/agent/attachments', { method: 'POST', body: fd });
+      if (!res.ok) {
+        showToast('Failed to upload attachment', true);
+        return;
+      }
+      const meta = await res.json();
+      pendingAttachments.push(meta);
+      renderPendingAttachments();
+      showToast(`Attached ${meta.original_name}`);
+    }
+
+    async function handleChatFileInput(event) {
+      const files = Array.from(event.target.files || []);
+      for (const f of files) await uploadAttachmentFile(f);
+      event.target.value = '';
+    }
+
+    async function handleComposerPaste(event) {
+      const items = Array.from(event.clipboardData?.items || []);
+      for (const item of items) {
+        if (item.kind === 'file') {
+          const file = item.getAsFile();
+          if (file) {
+            event.preventDefault();
+            await uploadAttachmentFile(file);
+          }
+        }
+      }
+    }
+
+    function handleComposerKeydown(event) {
+      if (event.key === 'Enter' && !event.shiftKey) {
+        event.preventDefault();
+        sendChatMessage();
+      }
+    }
+
+    // Drag & Drop attachments anywhere on Tab 5 center canvas
+    (function initChatDragDrop() {
+      const zone = document.getElementById('agentChatDropZone');
+      const overlay = document.getElementById('chatDropOverlay');
+      if (!zone || !overlay) return;
+      zone.addEventListener('dragover', (e) => { e.preventDefault(); overlay.classList.remove('hidden'); });
+      zone.addEventListener('dragleave', (e) => {
+        if (!zone.contains(e.relatedTarget)) overlay.classList.add('hidden');
+      });
+      zone.addEventListener('drop', async (e) => {
+        e.preventDefault();
+        overlay.classList.add('hidden');
+        const files = Array.from(e.dataTransfer?.files || []);
+        for (const f of files) await uploadAttachmentFile(f);
+      });
+    })();
+
+    async function sendChatMessage() {
+      const input = document.getElementById('chatComposerInput');
+      const rawText = input.value.trim();
+      const skill = document.getElementById('chatSkillInject').value;
+      if (!rawText && !pendingAttachments.length) return;
+      const content = skill ? `[Skill: skills/${skill}.md]\n${rawText}` : rawText;
+      const agent = document.getElementById('activeChatAgentSelect').value || 'claude';
+
+      if (!selectedAgentSessionId) {
+        const title = (rawText || pendingAttachments[0]?.original_name || 'New Chat').slice(0, 60);
+        const createRes = await fetch('/api/agent/sessions', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            agent_name: agent,
+            session_title: title,
+            user_intent: '',
+            agent_response_summary: '',
+          }),
+        });
+        if (!createRes.ok) return showToast('Could not create chat session', true);
+        const created = await createRes.json();
+        selectedAgentSessionId = created.id;
+      }
+
+      const attachmentsToSend = [...pendingAttachments];
+      input.value = '';
+      pendingAttachments = [];
+      renderPendingAttachments();
+
+      const res = await fetch(`/api/agent/sessions/${selectedAgentSessionId}/messages`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          role: 'user',
+          content: content || '(Attached files)',
+          attachments: attachmentsToSend,
+          pty_session_id: activePtyId,
+        }),
+      });
+      if (!res.ok) return showToast('Failed to send message', true);
+      const saved = await res.json();
+      if (saved.forwarded_to_pty) {
+        showToast(`Sent to live ${activePtyId} CLI terminal`);
+      }
+      await selectAgentSession(selectedAgentSessionId);
+    }
+
+    function openRemoteConnectModal(provider) {
+      if (provider) {
+        document.getElementById('activeChatAgentSelect').value = provider === 'agy' ? 'agy' : 'claude';
+      }
+      document.getElementById('remoteUrlInput').value = currentRemoteUrl || '';
+      document.getElementById('remoteConnectModal').classList.remove('hidden');
+    }
+
+    function closeRemoteConnectModal() {
+      document.getElementById('remoteConnectModal').classList.add('hidden');
+    }
+
+    function launchRemoteProvider(provider) {
+      const defaultUrl = provider === 'claude' ? 'https://claude.ai/code' : 'https://antigravity.google/';
+      document.getElementById('remoteUrlInput').value = defaultUrl;
+      if (ptySocket && ptySocket.readyState === 1) {
+        ptySocket.send('/remote-control\n');
+        showToast(`Triggered /remote-control in ${provider} PTY`);
+      } else {
+        window.open(defaultUrl, '_blank', 'noopener');
+      }
+    }
+
+    function sendRemoteControlCommand() {
+      if (ptySocket && ptySocket.readyState === 1) {
+        ptySocket.send('/remote-control\n');
+        showToast('Sent /remote-control to active CLI terminal');
+      } else {
+        openRemoteConnectModal();
+      }
+    }
+
+    async function saveRemoteSessionUrl() {
+      const url = document.getElementById('remoteUrlInput').value.trim();
+      if (!url) return showToast('Enter a Claude Web or Antigravity Web URL', true);
+      const agent = url.includes('antigravity') ? 'agy' : (document.getElementById('activeChatAgentSelect').value || 'claude');
+      if (!selectedAgentSessionId) {
+        const res = await fetch('/api/agent/sessions', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            agent_name: agent,
+            session_title: agent === 'claude' ? 'Claude Web Remote Session' : 'Antigravity Web Remote Session',
+            user_intent: 'Connected remote web session',
+            agent_response_summary: `Linked live remote session: ${url}`,
+            remote_url: url,
+          }),
+        });
+        if (res.ok) {
+          const created = await res.json();
+          selectedAgentSessionId = created.id;
+        }
+      } else {
+        await fetch(`/api/agent/sessions/${selectedAgentSessionId}/remote`, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ remote_url: url }),
+        });
+      }
+      closeRemoteConnectModal();
+      showToast('Remote Web Session connected!');
+      if (selectedAgentSessionId) await selectAgentSession(selectedAgentSessionId);
     }
 
     async function viewCommitDiff(sha) {
@@ -1434,6 +1910,7 @@
     }
 
     async function connectPty(cmd) {
+      document.getElementById('ptyDrawerPanel').classList.remove('hidden');
       if (ptySocket) ptySocket.close();
       activePtyId = `web_${cmd}`;
       const host = document.getElementById('ptyTerminalHost');
@@ -1444,7 +1921,7 @@
       if (!ptyTerm && window.XtermTerminal) {
         host.innerHTML = '';
         ptyTerm = new window.XtermTerminal({
-          theme: { background: '#020617', foreground: '#e2e8f0' },
+          theme: { background: '#09090b', foreground: '#e4e4e7' },
           fontSize: 12,
           cursorBlink: true,
         });
@@ -1462,8 +1939,9 @@
       ptySocket = new WebSocket(`${proto}//${location.host}/ws/pty?cmd=${encodeURIComponent(cmd)}&session_id=${encodeURIComponent(activePtyId)}&persist=true`);
       ptySocket.onopen = () => {
         badge.textContent = `live: ${cmd}`;
-        badge.className = 'text-[10px] px-1.5 py-0.5 rounded bg-emerald-900/60 text-emerald-300 border border-emerald-700';
-        ptySocket.send(JSON.stringify({ type: 'resize', cols: 80, rows: 24 }));
+        badge.className = 'text-[10px] px-2 py-0.5 rounded-full bg-emerald-950 text-emerald-300 border border-emerald-700/70';
+        document.getElementById('chatForwardPtyHint').textContent = `Live -> ${cmd} PTY`;
+        ptySocket.send(JSON.stringify({ type: 'resize', cols: 72, rows: 24 }));
         if (useXterm && ptyTerm) {
           ptyTerm.onData(d => { if (ptySocket && ptySocket.readyState === 1) ptySocket.send(d); });
         }
@@ -1474,10 +1952,20 @@
           const pre = document.getElementById('ptyFallbackOut');
           if (pre) { pre.textContent += e.data; pre.scrollTop = pre.scrollHeight; }
         }
+        // Auto-capture Claude Web / Antigravity Web /remote-control URLs from PTY output
+        const match = String(e.data).match(/https:\/\/(claude\.ai\/code\/[^\s\x1b]+|antigravity\.google\/[^\s\x1b]+)/);
+        if (match && selectedAgentSessionId) {
+          fetch(`/api/agent/sessions/${selectedAgentSessionId}/remote`, {
+            method: 'PATCH',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ remote_url: match[0] }),
+          }).then(() => selectAgentSession(selectedAgentSessionId));
+        }
       };
       ptySocket.onclose = () => {
         badge.textContent = 'detached';
-        badge.className = 'text-[10px] px-1.5 py-0.5 rounded bg-slate-800 text-slate-300';
+        badge.className = 'text-[10px] px-2 py-0.5 rounded-full bg-zinc-800 text-zinc-400';
+        document.getElementById('chatForwardPtyHint').textContent = 'Enter to send';
       };
     }
 
@@ -1496,8 +1984,11 @@
 
     async function killPty() {
       if (ptySocket) ptySocket.close();
-      await fetch(`/api/pty/sessions/${encodeURIComponent(activePtyId)}`, { method: 'DELETE' });
-      showToast(`Killed terminal session ${activePtyId}`);
+      if (activePtyId) {
+        await fetch(`/api/pty/sessions/${encodeURIComponent(activePtyId)}`, { method: 'DELETE' });
+        showToast(`Killed terminal session ${activePtyId}`);
+      }
+      activePtyId = null;
     }
 
     // --- TAB 6: PaperOrchestra & .paper_materials/ ---

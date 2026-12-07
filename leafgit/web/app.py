@@ -109,6 +109,17 @@ class AgentSessionCreateRequest(BaseModel):
     remote_url: str | None = None
 
 
+class AgentMessageCreateRequest(BaseModel):
+    role: str = "user"
+    content: str
+    attachments: list[dict[str, Any]] = []
+    pty_session_id: str | None = None
+
+
+class RemoteSessionUpdateRequest(BaseModel):
+    remote_url: str
+
+
 def _safe_path(root: Path, rel_path: str) -> Path:
     resolved_root = root.resolve()
     target = (resolved_root / rel_path).resolve()
@@ -904,6 +915,75 @@ def create_app(config_dir: Path | None = None, auth_token: str | None = None) ->
         if detail is None:
             raise HTTPException(status_code=404, detail=f"Session {session_id} not found.")
         return detail
+
+    @fastapi_app.post("/api/agent/sessions/{session_id}/messages", status_code=201)
+    def post_agent_message(session_id: int, req: AgentMessageCreateRequest) -> dict[str, Any]:
+        if session_store.get_session_detail(session_id) is None:
+            raise HTTPException(status_code=404, detail=f"Session {session_id} not found.")
+        msg = session_store.add_message(
+            session_id=session_id,
+            role=req.role,
+            content=req.content,
+            attachments=req.attachments,
+        )
+        forwarded = False
+        if req.pty_session_id:
+            sess = pty_manager._sessions.get(req.pty_session_id)
+            if sess is not None and sess.alive:
+                att_refs = " ".join(
+                    f"@{a['rel_path']}" for a in req.attachments if a.get("rel_path")
+                )
+                line = f"{req.content} {att_refs}".strip()
+                sess.write(line + "\n")
+                forwarded = True
+        return {**msg.model_dump(), "forwarded_to_pty": forwarded}
+
+    @fastapi_app.patch("/api/agent/sessions/{session_id}/remote")
+    def update_agent_remote_url(session_id: int, req: RemoteSessionUpdateRequest) -> dict[str, Any]:
+        updated = session_store.update_remote_url(session_id, req.remote_url.strip())
+        if updated is None:
+            raise HTTPException(status_code=404, detail=f"Session {session_id} not found.")
+        return updated.model_dump()
+
+    @fastapi_app.post("/api/agent/attachments", status_code=201)
+    async def upload_agent_attachment(file: UploadFile = File(...)) -> dict[str, Any]:  # noqa: B008
+        import uuid
+
+        proj = _active_project()
+        att_dir = proj.path.resolve() / ".paper_materials" / "chat_attachments"
+        att_dir.mkdir(parents=True, exist_ok=True)
+        raw_name = Path(file.filename or "paste.png").name
+        safe_name = "".join(c if c.isalnum() or c in "._-" else "_" for c in raw_name)
+        unique_name = f"{uuid.uuid4().hex[:8]}_{safe_name}"
+        target = att_dir / unique_name
+        data = await file.read()
+        target.write_bytes(data)
+        ctype = file.content_type or "application/octet-stream"
+        is_image = ctype.startswith("image/") or target.suffix.lower() in {
+            ".png",
+            ".jpg",
+            ".jpeg",
+            ".webp",
+            ".gif",
+        }
+        return {
+            "filename": unique_name,
+            "original_name": raw_name,
+            "rel_path": f".paper_materials/chat_attachments/{unique_name}",
+            "url": f"/api/agent/attachments/{unique_name}",
+            "content_type": ctype,
+            "size": len(data),
+            "is_image": is_image,
+        }
+
+    @fastapi_app.get("/api/agent/attachments/{filename}")
+    def get_agent_attachment(filename: str) -> FileResponse:
+        proj = _active_project()
+        att_dir = proj.path.resolve() / ".paper_materials" / "chat_attachments"
+        target = _safe_path(att_dir, filename)
+        if not target.is_file():
+            raise HTTPException(status_code=404, detail=f"Attachment not found: {filename}")
+        return FileResponse(path=target)
 
     @fastapi_app.get("/api/agent/actions")
     def list_agent_actions(
