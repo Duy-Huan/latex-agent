@@ -16,6 +16,7 @@ from leafgit.cli import app as cli_app
 from leafgit.mcp_server import (
     MCP_TOOL_FUNCTIONS,
     notebooklm_bind,
+    notebooklm_delete_source,
     notebooklm_query,
     notebooklm_research_prompt,
     notebooklm_status,
@@ -263,3 +264,122 @@ def test_notebooklm_studio_notes_and_rest_api(tmp_path: Path, monkeypatch: Any) 
     assert client.delete("/api/notebooklm/notes/missing-id").status_code == 404
     assert client.delete(f"/api/notebooklm/notes/{note_id}").status_code == 200
     assert client.get("/api/notebooklm/status").json()["studio_notes"] == []
+
+
+def test_notebooklm_two_way_sync_and_delete(tmp_path: Path, monkeypatch: Any) -> None:
+    cfg_dir, repo_dir = _init_paper_repo(tmp_path, monkeypatch)
+    bridge = NotebookLMBridge(repo_dir)
+    bridge.bind_notebook("nb-2way", title="2-Way Notebook")
+
+    # Parser edge cases
+    assert bridge._parse_remote_sources("") == []
+    assert bridge._parse_remote_sources("{bad") == []
+    assert bridge._parse_remote_sources('"not-a-list"') == []
+    parsed = bridge._parse_remote_sources(
+        json.dumps(
+            {
+                "sources": [
+                    "not-a-dict",
+                    {"id": "", "title": "", "url": ""},
+                    {
+                        "id": "src-web-1",
+                        "title": "Remote Web Paper",
+                        "url": "https://arxiv.org/abs/2501.00001",
+                        "type": "url",
+                    },
+                ]
+            }
+        )
+    )
+    assert len(parsed) == 1
+    assert parsed[0]["remote_id"] == "src-web-1"
+
+    # Invalid direction raises ValueError
+    with pytest.raises(ValueError, match="direction must be one of"):
+        bridge.sync_sources(direction="invalid")
+
+    # _append_remote_url_to_bib skips non-http and duplicates
+    assert bridge._append_remote_url_to_bib("Local", "/tmp/a.pdf", "r1") is False
+    assert (
+        bridge._append_remote_url_to_bib("Dup", "https://arxiv.org/abs/1706.03762", "r2") is False
+    )
+
+    monkeypatch.setattr(shutil, "which", lambda name: "/usr/local/bin/notebooklm")
+
+    remote_state: list[dict[str, str]] = [
+        {
+            "id": "src-web-1",
+            "title": "Remote Web Paper",
+            "url": "https://arxiv.org/abs/2501.00001",
+            "type": "url",
+        },
+        {
+            "id": "src-web-2",
+            "title": "Uploaded Lecture.pdf",
+            "url": "",
+            "type": "pdf",
+        },
+    ]
+    fail_delete = {"flag": False}
+
+    class _FakeProc:
+        def __init__(self, rc: int = 0, out: str = "", err: str = "") -> None:
+            self.returncode = rc
+            self.stdout = out
+            self.stderr = err
+
+    def fake_run(cmd: list[str], **kwargs: Any) -> _FakeProc:
+        if cmd[1:3] == ["source", "list"]:
+            return _FakeProc(0, json.dumps(remote_state))
+        if cmd[1:3] == ["source", "add"]:
+            return _FakeProc(0, "ok")
+        if cmd[1:3] == ["source", "delete"]:
+            if fail_delete["flag"]:
+                return _FakeProc(1, "", "remote delete failed")
+            return _FakeProc(0, "deleted")
+        return _FakeProc(0, "{}")
+
+    monkeypatch.setattr(subprocess, "run", fake_run)
+
+    # 1. Full 2-way sync (pull remote -> local + pull_to_bib + push refs.bib -> remote)
+    res1 = bridge.sync_sources(direction="both", pull_to_bib=True)
+    assert len(res1["pulled"]) == 2
+    assert "https://arxiv.org/abs/2501.00001" in res1["added_to_bib"]
+    assert len(res1["added"]) >= 2
+    assert (repo_dir / ".paper_materials" / "notebooklm_sources_index.md").is_file()
+    assert "nlm_srcweb1" in (repo_dir / "refs.bib").read_text(encoding="utf-8")
+
+    # 2. Second pull when src-web-2 was deleted on NotebookLM Web -> pruned locally!
+    remote_state.pop(1)
+    res2 = bridge.sync_sources(direction="pull")
+    assert res2["pulled"] == []
+    assert "Uploaded Lecture.pdf" in res2["removed_remote"]
+
+    # 3. delete_source: missing -> ValueError, remote error captured, remote success via MCP & REST
+    with pytest.raises(ValueError, match="not found"):
+        bridge.delete_source("nonexistent")
+
+    fail_delete["flag"] = True
+    del_err = bridge.delete_source("src-web-1", delete_remote=True)
+    assert del_err["remote_deleted"] is False
+    assert "remote delete failed" in del_err["remote_error"]
+
+    # Re-pull src-web-1 and delete via MCP tool (success)
+    fail_delete["flag"] = False
+    bridge.sync_sources(direction="pull")
+    assert "notebooklm_delete_source" in MCP_TOOL_FUNCTIONS
+    mcp_del = notebooklm_delete_source("src-web-1", delete_remote=True)
+    assert mcp_del["remote_deleted"] is True
+
+    # Re-pull src-web-1 and delete via Web REST API (200 & 404)
+    bridge.sync_sources(direction="pull")
+    client = TestClient(create_app(config_dir=cfg_dir))
+    assert (
+        client.delete("/api/notebooklm/sources", params={"source_key": "missing"}).status_code
+        == 404
+    )
+    ok_del = client.delete(
+        "/api/notebooklm/sources", params={"source_key": "src-web-1", "delete_remote": "true"}
+    )
+    assert ok_del.status_code == 200
+    assert ok_del.json()["remote_deleted"] is True

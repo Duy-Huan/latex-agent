@@ -971,22 +971,32 @@ def nlm_bind_cmd(
 
 @nlm_app.command("sync")
 def nlm_sync_cmd(
+    direction: str = typer.Option(
+        "both", "--direction", "-d", help="Sync direction: both (2-way), pull, or push."
+    ),
     no_bib: bool = typer.Option(False, "--no-bib", help="Skip extracting URLs from *.bib files."),
     materials: bool = typer.Option(
         False, "--materials", help="Also upload PDFs/Markdown/CSV from .paper_materials/."
     ),
+    pull_to_bib: bool = typer.Option(
+        False, "--pull-to-bib", help="Append newly pulled NotebookLM web URLs into refs.bib."
+    ),
     project: str | None = typer.Option(None, "--project", "-p", help="Target project name."),
 ) -> None:
-    """Sync reference URLs from refs.bib and/or .paper_materials/ to the bound NotebookLM."""
+    """2-way sync sources between LeafGit (refs.bib/.paper_materials) and bound NotebookLM."""
     from leafgit.notebooklm_bridge import NotebookLMBridge
 
     proj = ProjectRegistry().get_project(project)
     res = NotebookLMBridge(proj.path).sync_sources(
-        sync_bib_urls=not no_bib, sync_materials=materials
+        sync_bib_urls=not no_bib,
+        sync_materials=materials,
+        direction=direction,
+        pull_to_bib=pull_to_bib,
     )
     console.print(
-        f"[green]NotebookLM sync complete:[/green] "
-        f"{len(res['added'])} added, {len(res['skipped'])} skipped, {len(res['errors'])} errors."
+        f"[green]NotebookLM 2-way sync ({res['direction']}):[/green] "
+        f"{len(res['pulled'])} pulled, {len(res['added'])} pushed, "
+        f"{len(res['removed_remote'])} pruned, {len(res['errors'])} errors."
     )
 
 
