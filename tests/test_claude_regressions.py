@@ -347,3 +347,26 @@ def test_upload_and_download(sample_git_repo: Path, config_dir: Path) -> None:
     assert res.content == payload
     assert "attachment" in res.headers["content-disposition"]
     assert client.get("/api/files/download", params={"path": "nope"}).status_code == 404
+
+
+@pytest.mark.parametrize("exit_code", [0, 1])
+def test_latexmk_reports_final_pass_only(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, exit_code: int
+) -> None:
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    fake = bin_dir / "latexmk"
+    fake.write_text(
+        "#!/bin/sh\necho 'LaTeX Warning: Citation x undefined'\necho '! Early failure'\n"
+        f"echo 'LaTeX Warning: Final warning' > main.log\necho pdf > main.pdf\nexit {exit_code}\n",
+        encoding="utf-8",
+    )
+    fake.chmod(0o755)
+    (tmp_path / "main.tex").write_text("x", encoding="utf-8")
+    monkeypatch.setenv("PATH", f"{bin_dir}:/usr/bin:/bin")
+    result = LatexCompiler().compile(tmp_path, engine="latexmk")
+    if exit_code == 0:
+        assert [w.message for w in result.warnings] == ["Final warning"]
+        assert result.errors == []
+    else:
+        assert [e.message for e in result.errors] == ["Early failure"]

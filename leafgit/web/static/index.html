@@ -240,9 +240,9 @@
       <div class="px-3 py-2 border-b border-slate-800 flex items-center justify-between">
         <span class="text-xs font-semibold uppercase tracking-wider text-slate-400 truncate">Files</span>
         <div class="flex items-center gap-2">
-          <button id="newFileBtn" onclick="showNewEntry('file')" class="text-sm hover:opacity-75" title="New file">📄<span class="text-emerald-400 font-bold">+</span></button>
-          <button id="newFolderBtn" onclick="showNewEntry('folder')" class="text-sm hover:opacity-75" title="New folder">📁<span class="text-sky-400 font-bold">+</span></button>
-          <button id="uploadBtn" onclick="pickUpload()" class="text-sm hover:opacity-75" title="Upload files">⬆️</button>
+          <button id="newFileBtn" onclick="showNewEntry('file')" class="text-emerald-400 hover:text-emerald-300" title="New file" aria-label="New file"><svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 3H6a1 1 0 0 0-1 1v16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V8z"/><path d="M14 3v5h5M12 11v6M9 14h6"/></svg></button>
+          <button id="newFolderBtn" onclick="showNewEntry('folder')" class="text-sky-400 hover:text-sky-300" title="New folder" aria-label="New folder"><svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6a1 1 0 0 1 1-1h5l2 2h9a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1z"/><path d="M12 10v6M9 13h6"/></svg></button>
+          <button id="uploadBtn" onclick="pickUpload()" class="text-slate-300 hover:text-white" title="Upload files" aria-label="Upload files"><svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 16V4M7 9l5-5 5 5M4 20h16"/></svg></button>
           <input id="uploadInput" type="file" multiple class="hidden" onchange="uploadFiles(this.files)" />
           <button onclick="loadFiles()" class="text-xs text-slate-400 hover:text-emerald-400" title="Refresh files">↻</button>
         </div>
@@ -1426,11 +1426,31 @@
       }
     });
 
+    // Inline SVG: renders without emoji fonts and tells file types apart by shape and colour.
+    const svgIcon = (name, colour, body) =>
+      `<svg data-icon="${name}" class="w-4 h-4 shrink-0 ${colour}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${body}</svg>`;
+    const PAGE = '<path d="M14 3H6a1 1 0 0 0-1 1v16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V8z"/><path d="M14 3v5h5"/>';
+    const label = text => `<text x="12" y="17.5" text-anchor="middle" font-size="7" font-weight="700" fill="currentColor" stroke="none">${text}</text>`;
+    const FILE_ICONS = [
+      [/\.tex$/i, 'tex', 'text-emerald-400', PAGE + label('TeX')],
+      [/\.bib$/i, 'bib', 'text-amber-400', '<path d="M5 19V5a2 2 0 0 1 2-2h12v15H7a2 2 0 0 0-2 2 2 2 0 0 0 2 2h12"/><path d="M9 7h6"/>'],
+      [/\.(cls|sty|bst)$/i, 'style', 'text-sky-400', PAGE + '<path d="m10 12-2 3 2 3M14 12l2 3-2 3"/>'],
+      [/\.pdf$/i, 'pdf', 'text-rose-400', PAGE + label('PDF')],
+      [/\.(png|jpe?g|gif|webp|svg|eps)$/i, 'image', 'text-violet-400', '<rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="1.6"/><path d="m4 18 5-5 4 4 3-3 4 4"/>'],
+      [/\.(csv|tsv|xlsx?|dat)$/i, 'table', 'text-teal-300', '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 10h18M3 15h18M10 4v16"/>'],
+      [/\.(zip|gz|tar)$/i, 'archive', 'text-orange-300', '<path d="M4 7h16v13H4zM3 4h18v3H3zM10 11h4"/>'],
+      [/\.(md|txt)$/i, 'text', 'text-slate-300', PAGE + '<path d="M8 12h8M8 15h8M8 18h5"/>'],
+    ];
+
     function fileIcon(path) {
-      if (path.endsWith('.tex')) return '📄';
-      if (path.endsWith('.bib')) return '📚';
-      if (path.endsWith('.pdf')) return '📕';
-      return '📝';
+      const [, name, colour, body] = FILE_ICONS.find(([re]) => re.test(path)) || [null, 'file', 'text-slate-400', PAGE];
+      return svgIcon(name, colour, body);
+    }
+
+    function folderIcon(open) {
+      return open
+        ? svgIcon('folder-open', 'text-sky-400', '<path d="M3 19V6a1 1 0 0 1 1-1h5l2 2h8a1 1 0 0 1 1 1v2"/><path d="M3 19l3-9h16l-3 9z"/>')
+        : svgIcon('folder', 'text-sky-400', '<path fill="currentColor" fill-opacity="0.25" d="M3 6a1 1 0 0 1 1-1h5l2 2h9a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1z"/>');
     }
 
     async function loadProjects() {
@@ -1528,7 +1548,7 @@
         <button data-${isFolder ? 'folder' : 'file'}="${escHtml(path)}" title="${escHtml(path)}" style="padding-left:${6 + depth * 14}px"
           class="flex-1 min-w-0 text-left py-1 pr-1 flex items-center gap-1.5 ${path === currentFile ? 'text-emerald-400 font-semibold' : 'text-slate-300'}">
           <span class="w-3 text-[10px] text-slate-500">${isFolder ? (open ? '▼' : '▶') : ''}</span>
-          <span>${isFolder ? (open ? '📂' : '📁') : fileIcon(path)}</span>
+          ${isFolder ? folderIcon(open) : fileIcon(path)}
           <span class="truncate">${escHtml(nameOf(path))}</span>
         </button>
         <button data-menu="${escHtml(path)}" title="Actions" class="px-1.5 text-slate-500 hover:text-slate-100 opacity-0 group-hover:opacity-100 focus:opacity-100">⋮</button>`;
@@ -1745,15 +1765,15 @@
         document.getElementById('compileStatusLabel').textContent = `Compiled in ${data.duration_ms}ms`;
         document.getElementById('compileStatusLabel').className = 'text-emerald-400 font-semibold';
         diag.innerHTML = `<div class="text-emerald-400">✓ Compiled successfully with ${data.engine} in ${data.duration_ms}ms (${data.warnings.length} warnings)</div>` +
-          (data.warnings || []).map(w => `<div class="text-amber-300">⚠ line ${w.line || '?'}: ${w.message}</div>`).join('');
+          (data.warnings || []).map(w => `<div class="text-amber-300">⚠ line ${w.line || '?'}: ${escHtml(w.message)}</div>`).join('');
         await refreshPdf();
         showToast('Compiled successfully');
       } else {
         document.getElementById('compileStatusLabel').textContent = 'Compile failed';
         document.getElementById('compileStatusLabel').className = 'text-rose-400 font-semibold';
         diag.innerHTML = (data.errors || [])
-          .map(e => `<div class="text-rose-400">✗ ${e.file || ''}:${e.line || '?'} — ${e.message}</div>`)
-          .join('') || `<pre class="text-rose-300">${data.raw_log_excerpt || 'Error'}</pre>`;
+          .map(e => `<div class="text-rose-400">✗ ${escHtml(e.file)}:${e.line || '?'} — ${escHtml(e.message)}</div>`)
+          .join('') || `<pre class="text-rose-300">${escHtml(data.raw_log_excerpt || 'Error')}</pre>`;
         showToast('Compilation failed — see diagnostics', true);
       }
     }
@@ -2999,7 +3019,7 @@
     });
 
     function escHtml(str) {
-      return String(str || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+      return String(str || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
     }
 
     function openImageLightbox(url) {
@@ -3488,7 +3508,7 @@
         const ctxRes = await fetch(`/api/agent/sessions/${selectedAgentSessionId}/context`).catch(() => null);
         const mods = ctxRes && ctxRes.ok ? ((await ctxRes.json()).modified_files || []) : [];
         filesBox.innerHTML = mods.length
-          ? mods.map(f => `<button type="button" onclick="switchTab('ide'); openFile('${escHtml(f)}')" class="w-full text-left px-2 py-1 rounded-lg bg-[#101014] hover:bg-zinc-800 border border-zinc-800/80 text-zinc-300 truncate transition">${escHtml(f)}</button>`).join('')
+          ? mods.map(f => `<button type="button" onclick="switchTab('ide'); openFile(${escHtml(JSON.stringify(f))})" class="w-full text-left px-2 py-1 rounded-lg bg-[#101014] hover:bg-zinc-800 border border-zinc-800/80 text-zinc-300 truncate transition">${escHtml(f)}</button>`).join('')
           : '<div class="text-zinc-600">No files modified via MCP yet.</div>';
       } else if (filesBox) {
         filesBox.innerHTML = '<div class="text-zinc-600">Select a session to inspect touched files.</div>';
@@ -4308,7 +4328,7 @@
             <div class="flex items-center justify-between gap-2">
               <span class="text-[10px] font-semibold text-amber-300">${escHtml(h.op.toUpperCase())} · ${escHtml(range)}</span>
               <div class="flex items-center gap-1.5">
-                <button type="button" onclick="selectLinesInEditor('${escHtml(currentFile)}', ${Math.max(1, h.new_start)}, ${Math.max(1, h.new_end || h.new_start)})" class="px-1.5 py-0.5 rounded bg-zinc-800 hover:bg-zinc-700 text-[10px] text-zinc-300">↗ Jump</button>
+                <button type="button" onclick="selectLinesInEditor(${escHtml(JSON.stringify(currentFile))}, ${Math.max(1, h.new_start)}, ${Math.max(1, h.new_end || h.new_start)})" class="px-1.5 py-0.5 rounded bg-zinc-800 hover:bg-zinc-700 text-[10px] text-zinc-300">↗ Jump</button>
                 <button type="button" data-revert-hunk="${escHtml(h.hunk_id)}" onclick="revertSingleDiffHunk('${escHtml(h.hunk_id)}')" class="px-2 py-0.5 rounded bg-rose-950 hover:bg-rose-900 border border-rose-700/70 text-[10px] text-rose-200 font-semibold">↩ Revert</button>
               </div>
             </div>
@@ -4775,9 +4795,9 @@
         return;
       }
       box.innerHTML = data.matches
-        .map(m => `<button onclick="jumpToMatch('${m.path.replace(/'/g, "\\'")}', ${m.line})" class="w-full text-left px-1.5 py-0.5 rounded hover:bg-slate-800 flex items-center gap-2">
-          <span class="text-emerald-400 shrink-0">${m.path}:${m.line}</span>
-          <span class="text-slate-300 truncate">${m.text.replace(/</g, '&lt;')}</span>
+        .map(m => `<button onclick="jumpToMatch(${escHtml(JSON.stringify(m.path))}, ${m.line})" class="w-full text-left px-1.5 py-0.5 rounded hover:bg-slate-800 flex items-center gap-2">
+          <span class="text-emerald-400 shrink-0">${escHtml(m.path)}:${m.line}</span>
+          <span class="text-slate-300 truncate">${escHtml(m.text)}</span>
         </button>`)
         .join('');
       jumpToMatch(data.matches[0].path, data.matches[0].line);

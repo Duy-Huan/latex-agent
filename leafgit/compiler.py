@@ -166,7 +166,12 @@ class LatexCompiler:
             log_path.read_text(encoding="utf-8", errors="replace") if log_path.exists() else ""
         )
         combined = f"{proc.stdout}\n{proc.stderr}\n{log_content}".strip()
-        errors, warnings = parse_latex_log(combined)
+        # latexmk's stdout holds every pass, including "undefined reference" warnings that a
+        # later pass resolves; its .log describes the final pass only.
+        final_log = log_content if engine == "latexmk" else ""
+        errors, warnings = parse_latex_log(final_log or combined)
+        if proc.returncode != 0 and not errors:
+            errors, _ = parse_latex_log(combined)
 
         pdf_candidate = tex_path.with_suffix(".pdf")
         success = proc.returncode == 0 and pdf_candidate.exists()
