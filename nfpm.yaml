@@ -52,6 +52,7 @@ depends:
   - texlive-standalone
   - texlive-subfig
   - texlive-xcolor
+  - texlive-vntex
   - texlive-collection-fontsrecommended
 scripts:
   postinstall: packaging/postinstall.sh

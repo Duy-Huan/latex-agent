@@ -759,7 +759,17 @@ class SyncEngine:
         if push_github and (conflict := self._merge_github(user_branch)):
             return conflict
 
-        pulled = self._pull_snapshot(user_branch)
+        try:
+            pulled = self._pull_snapshot(user_branch)
+        except OverleafError as exc:
+            saved = ""
+            if push_github:
+                self.git.push(branch=user_branch)
+                saved = " Your commits were pushed to GitHub."
+            raise type(exc)(
+                f"{exc}{saved} Without Overleaf you can still compile, and `lgit export-zip` "
+                "packs the paper to upload by hand."
+            ) from exc
         merge = ["merge", "--no-edit", "--allow-unrelated-histories", OVERLEAF_BRANCH]
         merge_proc = self.git.run_raw(merge)
         if merge_proc.returncode != 0:

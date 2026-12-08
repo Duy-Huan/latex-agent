@@ -90,6 +90,8 @@ class PaperOrchestra:
         self, path: str, caption: str, source_script: str | None = None
     ) -> OrchestraState:
         """Step 2 (Plotting Agent): register a generated figure/diagram."""
+        if not (self.repo_path / path).resolve().is_relative_to(self.repo_path):
+            raise ValueError(f"The figure must be inside the paper: {path}")
         state = self._load()
         state.figures.append(
             {

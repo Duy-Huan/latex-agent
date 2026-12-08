@@ -137,11 +137,17 @@ class ScopedEditStore:
             "readonly_context_after": "\n".join(after),
         }
 
+    def _refuse_applied(self, task: ScopedEditTask) -> None:
+        """An applied edit is in the file: its record must keep saying so."""
+        if task.status == "accepted":
+            raise ValueError(f"Scoped edit task '{task.edit_id}' is already accepted.")
+
     def submit_proposal(
         self, edit_id: str, replacement_latex: str, explanation: str = ""
     ) -> ScopedEditTask:
         """Record an AI's scoped replacement proposal and compute a locked unified diff."""
         tasks, task = self._find(edit_id)
+        self._refuse_applied(task)
         clean_replacement = replacement_latex.rstrip("\n")
         diff_lines = list(
             difflib.unified_diff(
@@ -166,6 +172,9 @@ class ScopedEditStore:
         tasks, task = self._find(edit_id)
         if task.proposed_latex is None:
             raise ValueError(f"Scoped edit task '{edit_id}' has no proposed replacement yet.")
+        if task.status != "ready":
+            # Re-applying an insertion would duplicate it; a rejected proposal must stay rejected.
+            raise ValueError(f"Scoped edit task '{edit_id}' is already {task.status}.")
         target = self._resolve_target(task.file_path)
         raw_text = target.read_text(encoding="utf-8")
         had_trailing_nl = raw_text.endswith("\n")
@@ -176,9 +185,6 @@ class ScopedEditStore:
                 f"File '{task.file_path}' changed outside locked span "
                 f"L{task.start_line}-L{task.end_line}."
             )
-        if task.status != "ready":
-            # Re-applying an insertion would duplicate it; a rejected proposal must stay rejected.
-            raise ValueError(f"Scoped edit task '{edit_id}' is already {task.status}.")
         replacement_lines = task.proposed_latex.splitlines()
         new_lines = lines[: task.start_line - 1] + replacement_lines + lines[task.end_line :]
         new_text = "\n".join(new_lines) + ("\n" if had_trailing_nl else "")
@@ -190,6 +196,7 @@ class ScopedEditStore:
     def reject_task(self, edit_id: str) -> ScopedEditTask:
         """Reject a proposed scoped edit without modifying the LaTeX file."""
         tasks, task = self._find(edit_id)
+        self._refuse_applied(task)
         task.status = "rejected"
         self._save_all(tasks)
         return task

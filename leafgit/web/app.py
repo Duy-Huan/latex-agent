@@ -8,15 +8,17 @@ import ipaddress
 import os
 import re
 import shutil
+import tempfile
 import threading
 from collections.abc import AsyncIterator, Callable, Mapping
 from pathlib import Path
 from typing import Any, Literal
 from urllib.parse import urlsplit
 
-from fastapi import FastAPI, File, HTTPException, Query, UploadFile, WebSocket
-from fastapi.responses import FileResponse, HTMLResponse
-from pydantic import BaseModel
+from fastapi import FastAPI, File, HTTPException, Query, Request, UploadFile, WebSocket
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
+from pydantic import BaseModel, Field
+from starlette.background import BackgroundTask
 from starlette.routing import Route
 
 from leafgit.compiler import LATEXMK_RC_NAMES, LatexCompiler
@@ -36,7 +38,7 @@ STATIC_DIR = Path(__file__).parent / "static"
 class AddProjectRequest(BaseModel):
     name: str
     local_path: str
-    overleaf_id: str
+    overleaf_id: str = "local_only"
     main_tex: str = "main.tex"
     engine: LatexEngine = "pdflatex"
 
@@ -84,7 +86,7 @@ class Sync3WayRequest(BaseModel):
 
 
 class DaemonStartRequest(BaseModel):
-    interval_seconds: int = 300
+    interval_seconds: int = Field(default=300, ge=1)
     push_github: bool = True
 
 
@@ -386,7 +388,6 @@ def _iter_text_files(root: Path, file_path: str | None = None) -> list[Path]:
 
 def create_app(config_dir: Path | None = None, auth_token: str | None = None) -> FastAPI:
     """Application factory for the LeafGit FastAPI Web IDE server."""
-    from fastapi import Request
     from fastapi.responses import JSONResponse
 
     from leafgit.agent_sessions import AgentSessionStore
@@ -402,7 +403,7 @@ def create_app(config_dir: Path | None = None, auth_token: str | None = None) ->
             yield
 
     fastapi_app = FastAPI(
-        title="LeafGit Web IDE & Sync Dashboard", version="1.8.0", lifespan=lifespan
+        title="LeafGit Web IDE & Sync Dashboard", version="1.9.0", lifespan=lifespan
     )
     bus = EventBus(config_dir=config_dir)
     session_store = AgentSessionStore(config_dir=config_dir)
@@ -466,6 +467,14 @@ def create_app(config_dir: Path | None = None, auth_token: str | None = None) ->
         html_path = STATIC_DIR / "index.html"
         return HTMLResponse(content=html_path.read_text(encoding="utf-8"))
 
+    @fastapi_app.exception_handler(FileNotFoundError)
+    def missing_file(_request: Request, exc: FileNotFoundError) -> JSONResponse:
+        return JSONResponse({"detail": str(exc)}, status_code=404)
+
+    @fastapi_app.exception_handler(ValueError)
+    def bad_value(_request: Request, exc: ValueError) -> JSONResponse:
+        return JSONResponse({"detail": str(exc)}, status_code=400)
+
     @fastapi_app.get("/api/projects")
     def list_projects() -> dict[str, Any]:
         reg = _registry()
@@ -478,6 +487,8 @@ def create_app(config_dir: Path | None = None, auth_token: str | None = None) ->
     @fastapi_app.post("/api/projects", status_code=201)
     def add_project(req: AddProjectRequest) -> dict[str, Any]:
         reg = _registry()
+        if not Path(req.local_path).expanduser().is_dir():
+            raise HTTPException(status_code=400, detail=f"No such folder: {req.local_path}")
         try:
             proj = reg.add_project(
                 name=req.name,
@@ -680,6 +691,10 @@ def create_app(config_dir: Path | None = None, auth_token: str | None = None) ->
     def search_replace(req: ReplaceRequest) -> dict[str, Any]:
         proj = _active_project()
         pattern = _compile_search_pattern(req.query, req.regex, req.case_sensitive)
+        if pattern.search("") is not None:
+            raise HTTPException(
+                status_code=400, detail="The search must not match an empty string."
+            )
         files_modified: list[str] = []
         total_replacements = 0
         if req.file_path is not None:
@@ -737,6 +752,25 @@ def create_app(config_dir: Path | None = None, auth_token: str | None = None) ->
             )
         )
         return res.model_dump()
+
+    @fastapi_app.get("/api/export-zip")
+    def export_zip_api() -> FileResponse:
+        from leafgit.export import export_zip
+
+        proj = _active_project()
+        folder = Path(tempfile.mkdtemp(prefix="leafgit-export-"))
+        target = folder / f"{proj.name}.zip"
+        try:
+            export_zip(proj.path, target)
+        except Exception:
+            shutil.rmtree(folder, ignore_errors=True)
+            raise
+        return FileResponse(
+            target,
+            media_type="application/zip",
+            filename=target.name,
+            background=BackgroundTask(shutil.rmtree, folder, ignore_errors=True),
+        )
 
     @fastapi_app.get("/api/pdf")
     def get_pdf() -> FileResponse:

@@ -11,7 +11,7 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any, Literal
 
-from leafgit.compiler import LATEXMK_RC_NAMES
+from leafgit.compiler import LATEXMK_RC_NAMES, with_vietnamese_fontenc
 from leafgit.fsutil import atomic_write_text
 from leafgit.materials import MaterialsManager
 from leafgit.overleaf_wrapper import DATA_DIR, IGNORED_DIRS, MAX_DOC_CHARS, TEXT_SUFFIXES
@@ -34,6 +34,7 @@ _BUILD_LINES = (
     "*.synctex.gz",
     "*.nav",
     "*.snm",
+    "*.xdv",
 )
 _DATA_FOLDERS = (DATA_DIR, ".paper_materials")
 # A training log or a program's output in these folders is data, not a LaTeX leftover.
@@ -145,7 +146,9 @@ def _skeleton(kind: ProjectKind, title: str) -> dict[str, str]:
             f"\\input{{sections/{name}}}" for name in ("abstract", *_PAPER_SECTIONS)
         )
         parts = {
-            "": _MAIN_TEMPLATE.replace("@TITLE@", title).replace("@SECTIONS@", imports),
+            "": with_vietnamese_fontenc(_MAIN_TEMPLATE, title)
+            .replace("@TITLE@", title)
+            .replace("@SECTIONS@", imports),
             "sections/abstract.tex": "\\begin{abstract}\n\\end{abstract}\n",
         }
         for name in _PAPER_SECTIONS:
@@ -154,7 +157,9 @@ def _skeleton(kind: ProjectKind, title: str) -> dict[str, str]:
         return parts
     imports = "\n".join(f"\\include{{chapters/{name}}}" for name in _THESIS_CHAPTERS)
     parts = {
-        "": _THESIS_TEMPLATE.replace("@TITLE@", title).replace("@CHAPTERS@", imports),
+        "": with_vietnamese_fontenc(_THESIS_TEMPLATE, title)
+        .replace("@TITLE@", title)
+        .replace("@CHAPTERS@", imports),
         "frontmatter/abstract.tex": "\\begin{abstract}\n\\end{abstract}\n",
     }
     for name in _THESIS_CHAPTERS:

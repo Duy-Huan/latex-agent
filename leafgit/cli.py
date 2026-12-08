@@ -118,12 +118,15 @@ def _redact_url_creds(text: str) -> str:
 def project_add(
     name: str = typer.Argument(..., help="Short project alias (e.g. icml2026)."),
     local_path: Path = typer.Argument(..., help="Path to local GitHub LaTeX repository."),
-    overleaf_id: str = typer.Option(..., "--overleaf-id", help="Overleaf project ID."),
+    overleaf_id: str = typer.Option("local_only", "--overleaf-id", help="Overleaf project ID."),
     main_tex: str = typer.Option("main.tex", "--main-tex", help="Main .tex entry file."),
     engine: str = typer.Option("pdflatex", "--engine", help="pdflatex|xelatex|lualatex|latexmk"),
 ) -> None:
     """Register a local GitHub LaTeX repo linked to an Overleaf project."""
     reg = ProjectRegistry()
+    if not local_path.expanduser().is_dir():
+        console.print(f"No such folder: {local_path}", style="red", markup=False)
+        raise typer.Exit(code=1)
     with _cli_errors(ProjectAlreadyExistsError, ValueError):
         proj = reg.add_project(
             name=name,
@@ -273,6 +276,8 @@ def bib_enrich(
     console.print(
         f"[green]Enriched {len(report['enriched'])}/{report['total']} entry(ies).[/green]"
     )
+    for key, reason in report["failed"].items():
+        console.print(f"{key}: {reason}", style="yellow", markup=False)
 
 
 @bib_app.command("read")
@@ -287,6 +292,9 @@ def bib_read(
     proj = _get_project(project)
     bib_path = _safe_repo_path(proj.path, bib_file)
     info = PaperReader(proj.path).read_paper(cite_key, bib_path)
+    if info.get("error"):
+        console.print(info["error"], style="red", markup=False)
+        raise typer.Exit(code=1)
     console.print(f"[bold green]{info['title'] or cite_key}[/bold green] ({info['year']})")
     console.print(f"Citations: {info['citation_count']} | PDF cached: {info['pdf_cached']}")
     if info["tldr"]:
@@ -637,7 +645,7 @@ def _require_person() -> None:
     if not sys.stdin.isatty():
         console.print(
             "[red]Only the author links or unlocks a paper.[/red] Run this in a terminal, "
-            "or use the Accounts dialog of the Web UI."
+            "or use Settings > Active paper in the Web UI."
         )
         raise typer.Exit(code=1)
 
@@ -853,6 +861,23 @@ def push(
         console.print("Could not verify what arrived on Overleaf; run sync later.")
 
 
+@app.command("export-zip")
+def export_zip_cmd(
+    output: Path | None = typer.Option(
+        None, "--output", "-o", help="Zip to write (default: ~/Downloads)."
+    ),
+    project: str | None = typer.Option(None, "--project", "-p", help="Target project name."),
+) -> None:
+    """Pack the paper's sources and figures to upload to Overleaf by hand (needs no sign-in)."""
+    from leafgit.export import default_zip_path, export_zip
+
+    proj = _get_project(project)
+    target = output or default_zip_path(proj.name)
+    with _cli_errors(OSError, ValueError, OverleafError):
+        files = export_zip(proj.path, target)
+    console.print(f"{len(files)} file(s) -> {target.expanduser().resolve()}", markup=False)
+
+
 @app.command("compile")
 def compile_cmd(
     project: str | None = typer.Option(None, "--project", "-p", help="Target project name."),
@@ -860,7 +885,10 @@ def compile_cmd(
 ) -> None:
     """Compile the active LaTeX project locally using TeX Live."""
     proj = _get_project(project)
-    res = LatexCompiler().compile(proj.path, main_tex=proj.main_tex, engine=engine or proj.engine)
+    with _cli_errors(ValueError):  # an unknown --engine
+        res = LatexCompiler().compile(
+            proj.path, main_tex=proj.main_tex, engine=engine or proj.engine
+        )
     EventBus().publish_sync(
         SyncEvent(
             event_type="compile_finished",
@@ -1078,13 +1106,14 @@ def remote_publish(
     reg = ProjectRegistry()
     proj = _get_project(project)
     dev = reg.get_node_config().get("device_name") or get_device_id()
-    entry = save_active_remote(
-        repo_path=proj.path,
-        provider=provider,
-        url=url,
-        device_id=dev,
-        model_name=model,
-    )
+    with _cli_errors(ValueError):
+        entry = save_active_remote(
+            repo_path=proj.path,
+            provider=provider,
+            url=url,
+            device_id=dev,
+            model_name=model,
+        )
     console.print(f"[green]Published {provider} remote URL ({dev}):[/green] {entry['url']}")
     if push:
         gm = GitManager(proj.path)
@@ -1354,6 +1383,9 @@ def nlm_ask_cmd(
     proj = _get_project(project)
     with _cli_errors(ValueError, NotebookLMError):
         res = NotebookLMBridge(proj.path).query(question=question, use_cache=not no_cache)
+    if res.degraded:
+        console.print(res.answer, markup=False)
+        return
     tag = "[cyan](cached)[/cyan]" if res.cached else "[green](live notebooklm-py)[/green]"
     console.print(f"{tag} {res.answer}")
 
@@ -1461,7 +1493,7 @@ def orca_send_cmd(
 
 @app.command("up")
 def up_cmd(
-    port: int | None = typer.Option(None, "--port", help="Port (default 8765)."),
+    port: int | None = typer.Option(None, "--port", min=1, max=65535, help="Port (default 8765)."),
 ) -> None:
     """Start the Web IDE and MCP server in the background, on localhost only."""
     from leafgit import server

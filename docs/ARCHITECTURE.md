@@ -86,6 +86,7 @@ Ba giao diện dùng chung các module nghiệp vụ; logic không viết riêng
 | | `reviews_manager.py` | Ý kiến reviewer, bảng giải trình |
 | | `orchestra.py`, `materials.py` | Quy trình PaperOrchestra, kho nguyên liệu |
 | | `notebooklm_bridge.py` | Hỏi đáp có trích dẫn, đồng bộ nguồn |
+| | `export.py` | Đóng gói zip để tải tay lên Overleaf; đọc tài liệu tham khảo cục bộ khi NotebookLM hỏng |
 | Agent | `agent_sessions.py` | Nhật ký phiên làm việc |
 | | `remote_bridge.py`, `orca_pool.py`, `model_pool.py` | Kết nối phiên agent bên ngoài, danh sách model |
 | Nền | `event_bus.py`, `fsutil.py` | Sự kiện, khóa file, ghi file nguyên tử |
@@ -165,7 +166,7 @@ Danh sách lấy từ chính tài khoản đang đăng nhập. `link` chỉ nh�
 
 ## 5. MCP server
 
-55 tool. Cấu hình client bằng `lgit mcp-config`; thêm `?agent=<tên>` để ghi nhật ký đúng agent.
+57 tool. Cấu hình client bằng `lgit mcp-config`; thêm `?agent=<tên>` để ghi nhật ký đúng agent.
 
 | Nhóm | Tool |
 |---|---|
@@ -237,6 +238,10 @@ Ngoài skill theo từng repo (`skills/`), gói có 6 skill chung cho agent vi�
 - Khi `main` nhận một phiên bản chưa có tag `v<version>`, CI tạo tag và GitHub Release kèm RPM. Phiên bản ghi ở `pyproject.toml`, `leafgit/__init__.py` và `leafgit/web/app.py`.
 
 ## 9. Giới hạn đã biết
+
+- **Hạ cấp an toàn:** `overleaf-cli` và `notebooklm-py` đi kèm trong cùng một RPM nhưng chỉ được gọi khi cần. Chúng hỏng thì MCP, biên dịch và Git vẫn chạy: `sync` vẫn đẩy GitHub rồi báo lỗi Overleaf, `export-zip` thay cho việc đẩy lên Overleaf, `notebooklm_query` trả lời từ `.bib` và `REFERENCES.md` kèm lý do trong `degraded`.
+- Chưa có adapter Git Bridge chính thức của Overleaf Premium.
+- TeX Live là gói Fedora của toolbox (Fedora 45: TeX Live 2026), LeafGit chưa tự khóa phiên bản.
 
 - Đăng nhập bằng Firefox, chọn thư mục bằng `zenity` và `lgit update` mới được kiểm bằng test giả lập cho tới khi thử trên máy thật.
 - Gói dựng cho Fedora 45. Nâng toolbox lên Fedora mới thì cần kiểm tra lại phụ thuộc.

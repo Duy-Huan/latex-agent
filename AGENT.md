@@ -28,7 +28,9 @@ lgit register --name <project> --overleaf-id <OVERLEAF_ID>
 
 If a repository is missing the standard folders/files, call `init_repo_layout(project=..., title=..., kind="paper")` (or `kind="thesis"`) — it only adds what is missing and never moves, renames, or overwrites existing files.
 
-**The author owns the links — never create or choose one:** which Overleaf project and which NotebookLM notebook a paper uses is the author's decision. **Never create** an Overleaf project or a notebook (not through LeafGit, `overleaf`, `notebooklm` or any other tool), and never link, unlock or relink one. `lgit ps --json` shows what each paper is linked to (`overleaf_name`, `notebook_title`, `*_locked`). If a link is missing or looks wrong, stop and ask the author to run `lgit link overleaf|notebooklm -p <name>` or to use the Accounts dialog.
+**The author owns the links — never create or choose one:** which Overleaf project and which NotebookLM notebook a paper uses is the author's decision. **Never create** an Overleaf project or a notebook (not through LeafGit, `overleaf`, `notebooklm` or any other tool), and never link, unlock or relink one. `lgit ps --json` shows what each paper is linked to (`overleaf_name`, `notebook_title`, `*_locked`). If a link is missing or looks wrong, stop and ask the author to run `lgit link overleaf|notebooklm -p <name>` or to use Settings > Active paper.
+
+**When Overleaf or NotebookLM is unavailable, keep working.** Compiling, checks and Git do not need either. `notebooklm_query` answers from the local `.bib` files and `materials/REFERENCES.md` and says why in `degraded`. If a sync fails, tell the author, and use `export_zip()` (`lgit export-zip`) when the paper has to be uploaded to Overleaf by hand. Never work around a failed sign-in yourself.
 
 ## 2. Where Every File Goes
 

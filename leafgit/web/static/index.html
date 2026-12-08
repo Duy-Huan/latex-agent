@@ -8,6 +8,19 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
   <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    // Neutrals flip as a whole; accents only where a shade is a tinted surface or text on one.
+    (() => {
+      const v = (name) => `rgb(var(--${name}) / <alpha-value>)`;
+      const flip = (c) => Object.fromEntries([50, 100, 200, 300, 400, 500, 600, 700, 800, 900, 950].map((n) => [n, v(`${c}-${n}`)]));
+      tailwind.config = { theme: { extend: {
+        colors: { zinc: flip('zinc'), slate: flip('slate') },
+        backgroundColor: { emerald: { 950: v('bg-emerald-950'), 900: v('bg-emerald-900') }, amber: { 950: v('bg-amber-950'), 900: v('bg-amber-900') }, sky: { 950: v('bg-sky-950'), 900: v('bg-sky-900') }, rose: { 950: v('bg-rose-950'), 900: v('bg-rose-900') }, indigo: { 950: v('bg-indigo-950'), 900: v('bg-indigo-900') }, teal: { 950: v('bg-teal-950'), 900: v('bg-teal-900') }, purple: { 950: v('bg-purple-950'), 900: v('bg-purple-900') }, violet: { 950: v('bg-violet-950'), 900: v('bg-violet-900') }, orange: { 950: v('bg-orange-950'), 900: v('bg-orange-900') } },
+        borderColor: { emerald: { 950: v('border-emerald-950'), 900: v('border-emerald-900'), 800: v('border-emerald-800'), 700: v('border-emerald-700') }, amber: { 950: v('border-amber-950'), 900: v('border-amber-900'), 800: v('border-amber-800'), 700: v('border-amber-700') }, sky: { 950: v('border-sky-950'), 900: v('border-sky-900'), 800: v('border-sky-800'), 700: v('border-sky-700') }, rose: { 950: v('border-rose-950'), 900: v('border-rose-900'), 800: v('border-rose-800'), 700: v('border-rose-700') }, indigo: { 950: v('border-indigo-950'), 900: v('border-indigo-900'), 800: v('border-indigo-800'), 700: v('border-indigo-700') }, teal: { 950: v('border-teal-950'), 900: v('border-teal-900'), 800: v('border-teal-800'), 700: v('border-teal-700') }, purple: { 950: v('border-purple-950'), 900: v('border-purple-900'), 800: v('border-purple-800'), 700: v('border-purple-700') }, violet: { 950: v('border-violet-950'), 900: v('border-violet-900'), 800: v('border-violet-800'), 700: v('border-violet-700') }, orange: { 950: v('border-orange-950'), 900: v('border-orange-900'), 800: v('border-orange-800'), 700: v('border-orange-700') } },
+        textColor: { emerald: { 100: v('text-emerald-100'), 200: v('text-emerald-200'), 300: v('text-emerald-300'), 400: v('text-emerald-400') }, amber: { 100: v('text-amber-100'), 200: v('text-amber-200'), 300: v('text-amber-300'), 400: v('text-amber-400') }, sky: { 100: v('text-sky-100'), 200: v('text-sky-200'), 300: v('text-sky-300'), 400: v('text-sky-400') }, rose: { 100: v('text-rose-100'), 200: v('text-rose-200'), 300: v('text-rose-300'), 400: v('text-rose-400') }, indigo: { 100: v('text-indigo-100'), 200: v('text-indigo-200'), 300: v('text-indigo-300'), 400: v('text-indigo-400') }, teal: { 100: v('text-teal-100'), 200: v('text-teal-200'), 300: v('text-teal-300'), 400: v('text-teal-400') }, purple: { 100: v('text-purple-100'), 200: v('text-purple-200'), 300: v('text-purple-300'), 400: v('text-purple-400') }, violet: { 100: v('text-violet-100'), 200: v('text-violet-200'), 300: v('text-violet-300'), 400: v('text-violet-400') }, orange: { 100: v('text-orange-100'), 200: v('text-orange-200'), 300: v('text-orange-300'), 400: v('text-orange-400') } },
+      } } };
+    })();
+  </script>
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@xterm/xterm@5.5.0/css/xterm.css" />
   <style>
     :root {
@@ -43,13 +56,145 @@
     .bg-slate-900 { background-color: var(--bg-surface) !important; }
     .bg-slate-800 { background-color: var(--bg-elevated) !important; }
     .border-slate-800, .border-slate-700 { border-color: var(--border-subtle) !important; }
-    html.light .text-slate-100, html.light .text-slate-200, html.light .text-zinc-100, html.light .text-zinc-200 { color: #18181b !important; }
-    html.light .text-slate-300, html.light .text-slate-400, html.light .text-zinc-300, html.light .text-zinc-400 { color: #52525b !important; }
-    html.light .bg-\[\#111113\], html.light .bg-\[\#141417\], html.light .bg-\[\#17171a\], html.light .bg-\[\#18181b\], html.light .bg-\[\#18181c\], html.light .bg-\[\#1b1b20\], html.light .bg-\[\#1c1c21\] {
-      background-color: #ffffff !important;
-      border-color: #e4e4e7 !important;
+    /* Light mode: the palette variables flip, so every utility class follows (tailwind.config below). */
+    :root { color-scheme: dark;
+      --zinc-50: 250 250 250; --zinc-100: 244 244 245; --zinc-200: 228 228 231; --zinc-300: 212 212 216; --zinc-400: 161 161 170; --zinc-500: 113 113 122; --zinc-600: 82 82 91; --zinc-700: 63 63 70; --zinc-800: 39 39 42; --zinc-900: 24 24 27; --zinc-950: 9 9 11;
+      --slate-50: 248 250 252; --slate-100: 241 245 249; --slate-200: 226 232 240; --slate-300: 203 213 225; --slate-400: 148 163 184; --slate-500: 100 116 139; --slate-600: 71 85 105; --slate-700: 51 65 85; --slate-800: 30 41 59; --slate-900: 15 23 42; --slate-950: 2 6 23;
+      --bg-emerald-950: 2 44 34; --bg-emerald-900: 6 78 59;
+      --bg-amber-950: 69 26 3; --bg-amber-900: 120 53 15;
+      --bg-sky-950: 8 47 73; --bg-sky-900: 12 74 110;
+      --bg-rose-950: 76 5 25; --bg-rose-900: 136 19 55;
+      --bg-indigo-950: 30 27 75; --bg-indigo-900: 49 46 129;
+      --bg-teal-950: 4 47 46; --bg-teal-900: 19 78 74;
+      --bg-purple-950: 59 7 100; --bg-purple-900: 88 28 135;
+      --bg-violet-950: 46 16 101; --bg-violet-900: 76 29 149;
+      --bg-orange-950: 67 20 7; --bg-orange-900: 124 45 18;
+      --border-emerald-950: 2 44 34; --border-emerald-900: 6 78 59; --border-emerald-800: 6 95 70; --border-emerald-700: 4 120 87;
+      --border-amber-950: 69 26 3; --border-amber-900: 120 53 15; --border-amber-800: 146 64 14; --border-amber-700: 180 83 9;
+      --border-sky-950: 8 47 73; --border-sky-900: 12 74 110; --border-sky-800: 7 89 133; --border-sky-700: 3 105 161;
+      --border-rose-950: 76 5 25; --border-rose-900: 136 19 55; --border-rose-800: 159 18 57; --border-rose-700: 190 18 60;
+      --border-indigo-950: 30 27 75; --border-indigo-900: 49 46 129; --border-indigo-800: 55 48 163; --border-indigo-700: 67 56 202;
+      --border-teal-950: 4 47 46; --border-teal-900: 19 78 74; --border-teal-800: 17 94 89; --border-teal-700: 15 118 110;
+      --border-purple-950: 59 7 100; --border-purple-900: 88 28 135; --border-purple-800: 107 33 168; --border-purple-700: 126 34 206;
+      --border-violet-950: 46 16 101; --border-violet-900: 76 29 149; --border-violet-800: 91 33 182; --border-violet-700: 109 40 217;
+      --border-orange-950: 67 20 7; --border-orange-900: 124 45 18; --border-orange-800: 154 52 18; --border-orange-700: 194 65 12;
+      --text-emerald-100: 209 250 229; --text-emerald-200: 167 243 208; --text-emerald-300: 110 231 183; --text-emerald-400: 52 211 153;
+      --text-amber-100: 254 243 199; --text-amber-200: 253 230 138; --text-amber-300: 252 211 77; --text-amber-400: 251 191 36;
+      --text-sky-100: 224 242 254; --text-sky-200: 186 230 253; --text-sky-300: 125 211 252; --text-sky-400: 56 189 248;
+      --text-rose-100: 255 228 230; --text-rose-200: 254 205 211; --text-rose-300: 253 164 175; --text-rose-400: 251 113 133;
+      --text-indigo-100: 224 231 255; --text-indigo-200: 199 210 254; --text-indigo-300: 165 180 252; --text-indigo-400: 129 140 248;
+      --text-teal-100: 204 251 241; --text-teal-200: 153 246 228; --text-teal-300: 94 234 212; --text-teal-400: 45 212 191;
+      --text-purple-100: 243 232 255; --text-purple-200: 233 213 255; --text-purple-300: 216 180 254; --text-purple-400: 192 132 252;
+      --text-violet-100: 237 233 254; --text-violet-200: 221 214 254; --text-violet-300: 196 181 253; --text-violet-400: 167 139 250;
+      --text-orange-100: 255 237 213; --text-orange-200: 254 215 170; --text-orange-300: 253 186 116; --text-orange-400: 251 146 60;
     }
+    html.light { color-scheme: light;
+      --zinc-50: 9 9 11; --zinc-100: 24 24 27; --zinc-200: 39 39 42; --zinc-300: 63 63 70; --zinc-400: 82 82 91; --zinc-500: 113 113 122; --zinc-600: 161 161 170; --zinc-700: 212 212 216; --zinc-800: 228 228 231; --zinc-900: 244 244 245; --zinc-950: 250 250 250;
+      --slate-50: 2 6 23; --slate-100: 15 23 42; --slate-200: 30 41 59; --slate-300: 51 65 85; --slate-400: 71 85 105; --slate-500: 100 116 139; --slate-600: 148 163 184; --slate-700: 203 213 225; --slate-800: 226 232 240; --slate-900: 241 245 249; --slate-950: 248 250 252;
+      --bg-emerald-950: 236 253 245; --bg-emerald-900: 209 250 229;
+      --bg-amber-950: 255 251 235; --bg-amber-900: 254 243 199;
+      --bg-sky-950: 240 249 255; --bg-sky-900: 224 242 254;
+      --bg-rose-950: 255 241 242; --bg-rose-900: 255 228 230;
+      --bg-indigo-950: 238 242 255; --bg-indigo-900: 224 231 255;
+      --bg-teal-950: 240 253 250; --bg-teal-900: 204 251 241;
+      --bg-purple-950: 250 245 255; --bg-purple-900: 243 232 255;
+      --bg-violet-950: 245 243 255; --bg-violet-900: 237 233 254;
+      --bg-orange-950: 255 247 237; --bg-orange-900: 255 237 213;
+      --border-emerald-950: 209 250 229; --border-emerald-900: 167 243 208; --border-emerald-800: 167 243 208; --border-emerald-700: 110 231 183;
+      --border-amber-950: 254 243 199; --border-amber-900: 253 230 138; --border-amber-800: 253 230 138; --border-amber-700: 252 211 77;
+      --border-sky-950: 224 242 254; --border-sky-900: 186 230 253; --border-sky-800: 186 230 253; --border-sky-700: 125 211 252;
+      --border-rose-950: 255 228 230; --border-rose-900: 254 205 211; --border-rose-800: 254 205 211; --border-rose-700: 253 164 175;
+      --border-indigo-950: 224 231 255; --border-indigo-900: 199 210 254; --border-indigo-800: 199 210 254; --border-indigo-700: 165 180 252;
+      --border-teal-950: 204 251 241; --border-teal-900: 153 246 228; --border-teal-800: 153 246 228; --border-teal-700: 94 234 212;
+      --border-purple-950: 243 232 255; --border-purple-900: 233 213 255; --border-purple-800: 233 213 255; --border-purple-700: 216 180 254;
+      --border-violet-950: 237 233 254; --border-violet-900: 221 214 254; --border-violet-800: 221 214 254; --border-violet-700: 196 181 253;
+      --border-orange-950: 255 237 213; --border-orange-900: 254 215 170; --border-orange-800: 254 215 170; --border-orange-700: 253 186 116;
+      --text-emerald-100: 6 78 59; --text-emerald-200: 6 95 70; --text-emerald-300: 4 120 87; --text-emerald-400: 5 150 105;
+      --text-amber-100: 120 53 15; --text-amber-200: 146 64 14; --text-amber-300: 180 83 9; --text-amber-400: 217 119 6;
+      --text-sky-100: 12 74 110; --text-sky-200: 7 89 133; --text-sky-300: 3 105 161; --text-sky-400: 2 132 199;
+      --text-rose-100: 136 19 55; --text-rose-200: 159 18 57; --text-rose-300: 190 18 60; --text-rose-400: 225 29 72;
+      --text-indigo-100: 49 46 129; --text-indigo-200: 55 48 163; --text-indigo-300: 67 56 202; --text-indigo-400: 79 70 229;
+      --text-teal-100: 19 78 74; --text-teal-200: 17 94 89; --text-teal-300: 15 118 110; --text-teal-400: 13 148 136;
+      --text-purple-100: 88 28 135; --text-purple-200: 107 33 168; --text-purple-300: 126 34 206; --text-purple-400: 147 51 234;
+      --text-violet-100: 76 29 149; --text-violet-200: 91 33 182; --text-violet-300: 109 40 217; --text-violet-400: 124 58 237;
+      --text-orange-100: 124 45 18; --text-orange-200: 154 52 18; --text-orange-300: 194 65 12; --text-orange-400: 234 88 12;
+    }
+    /* Hand-picked colours need their own light value; tests/test_web_theme.py checks none is missed. */
+    html.light .bg-\[\#0b0b0e\] { background-color: #fafafa !important; }
+    html.light .bg-\[\#0c0c10\] { background-color: #fafafa !important; }
+    html.light .bg-\[\#0d0d10\] { background-color: #fafafa !important; }
+    html.light .bg-\[\#0e0e11\] { background-color: #fafafa !important; }
+    html.light .bg-\[\#0e0e12\] { background-color: #fafafa !important; }
+    html.light .bg-\[\#101014\] { background-color: #ffffff !important; }
+    html.light .bg-\[\#101015\] { background-color: #ffffff !important; }
+    html.light .bg-\[\#111113\] { background-color: #ffffff !important; }
+    html.light .bg-\[\#111113\]\/90 { background-color: rgb(255 255 255 / 0.9) !important; }
+    html.light .bg-\[\#111113\]\/95 { background-color: rgb(255 255 255 / 0.95) !important; }
+    html.light .bg-\[\#111216\] { background-color: #ffffff !important; }
+    html.light .bg-\[\#121216\] { background-color: #ffffff !important; }
+    html.light .bg-\[\#121317\] { background-color: #ffffff !important; }
+    html.light .bg-\[\#121318\] { background-color: #ffffff !important; }
+    html.light .bg-\[\#122620\] { background-color: #e7f4f0 !important; }
+    html.light .bg-\[\#131316\] { background-color: #ffffff !important; }
+    html.light .bg-\[\#131317\] { background-color: #ffffff !important; }
+    html.light .bg-\[\#132430\] { background-color: #e5eef5 !important; }
+    html.light .bg-\[\#141417\] { background-color: #ffffff !important; }
+    html.light .bg-\[\#141418\] { background-color: #ffffff !important; }
+    html.light .bg-\[\#15161b\] { background-color: #ffffff !important; }
+    html.light .bg-\[\#16161b\] { background-color: #ffffff !important; }
+    html.light .bg-\[\#16161c\] { background-color: #ffffff !important; }
+    html.light .bg-\[\#16171b\] { background-color: #ffffff !important; }
+    html.light .bg-\[\#161a24\] { background-color: #ffffff !important; }
+    html.light .bg-\[\#17171a\] { background-color: #ffffff !important; }
+    html.light .bg-\[\#17171b\] { background-color: #ffffff !important; }
+    html.light .bg-\[\#17171c\] { background-color: #ffffff !important; }
+    html.light .bg-\[\#17181d\] { background-color: #ffffff !important; }
+    html.light .bg-\[\#18181b\] { background-color: #ffffff !important; }
+    html.light .bg-\[\#18181c\] { background-color: #ffffff !important; }
+    html.light .bg-\[\#18181d\] { background-color: #ffffff !important; }
+    html.light .bg-\[\#181920\] { background-color: #ffffff !important; }
+    html.light .bg-\[\#1a1b20\] { background-color: #ffffff !important; }
+    html.light .bg-\[\#1a1c24\] { background-color: #ffffff !important; }
+    html.light .bg-\[\#1a2636\] { background-color: #e7ecf3 !important; }
+    html.light .bg-\[\#1b1b20\] { background-color: #ffffff !important; }
+    html.light .bg-\[\#1b1b21\] { background-color: #ffffff !important; }
+    html.light .bg-\[\#1c1c21\] { background-color: #ffffff !important; }
+    html.light .bg-\[\#1c1c22\] { background-color: #ffffff !important; }
+    html.light .bg-\[\#1c1d22\] { background-color: #f4f4f5 !important; }
+    html.light .bg-\[\#1f1d18\] { background-color: #ffffff !important; }
+    html.light .bg-\[\#22242c\] { background-color: #f4f4f5 !important; }
     html.light .bg-\[\#24242b\] { background-color: #f4f4f5 !important; }
+    html.light .bg-\[\#24262d\] { background-color: #f4f4f5 !important; }
+    html.light .bg-\[\#24262e\] { background-color: #f4f4f5 !important; }
+    html.light .bg-\[\#25252d\] { background-color: #f4f4f5 !important; }
+    html.light .bg-\[\#272a34\] { background-color: #e4e4e7 !important; }
+    html.light .bg-\[\#2a1f1a\] { background-color: #f1ece9 !important; }
+    html.light .from-\[\#111113\] { --tw-gradient-from: #ffffff !important; }
+    html.light .hover\:bg-\[\#18352c\]:hover { background-color: #e6f4f0 !important; }
+    html.light .hover\:bg-\[\#193040\]:hover { background-color: #cfe0ec !important; }
+    html.light .hover\:bg-\[\#1e1e24\]:hover { background-color: #f4f4f5 !important; }
+    html.light .hover\:bg-\[\#1e1e25\]:hover { background-color: #f4f4f5 !important; }
+    html.light .hover\:bg-\[\#202026\]:hover { background-color: #f4f4f5 !important; }
+    html.light .hover\:bg-\[\#213147\]:hover { background-color: #d2dcea !important; }
+    html.light .hover\:bg-\[\#22222a\]:hover { background-color: #f4f4f5 !important; }
+    html.light .hover\:bg-\[\#22242c\]:hover { background-color: #f4f4f5 !important; }
+    html.light .hover\:bg-\[\#24242c\]:hover { background-color: #f4f4f5 !important; }
+    html.light .hover\:bg-\[\#27272e\]:hover { background-color: #f4f4f5 !important; }
+    html.light .hover\:bg-\[\#2b2e38\]:hover { background-color: #e4e4e7 !important; }
+    html.light .hover\:bg-\[\#2c2f3a\]:hover { background-color: #e4e4e7 !important; }
+    html.light .hover\:bg-\[\#2d3038\]:hover { background-color: #e4e4e7 !important; }
+    html.light .hover\:bg-\[\#2e313c\]:hover { background-color: #e4e4e7 !important; }
+    html.light .hover\:bg-\[\#2f323d\]:hover { background-color: #e4e4e7 !important; }
+    html.light .hover\:bg-\[\#382720\]:hover { background-color: #e7dad5 !important; }
+    html.light .hover\:text-\[\#f2a68d\]:hover { color: #a8492a !important; }
+    html.light .text-\[\#f2a68d\] { color: #a8492a !important; }
+    html.light .via-\[\#111113\] { --tw-gradient-stops: var(--tw-gradient-from), #ffffff, var(--tw-gradient-to) !important; }
+    html.light :is([class~="bg-emerald-500"],[class~="bg-emerald-600"],[class~="bg-emerald-700"],[class~="bg-emerald-800"],[class~="bg-amber-500"],[class~="bg-amber-600"],[class~="bg-amber-700"],[class~="bg-amber-800"],[class~="bg-sky-500"],[class~="bg-sky-600"],[class~="bg-sky-700"],[class~="bg-sky-800"],[class~="bg-rose-500"],[class~="bg-rose-600"],[class~="bg-rose-700"],[class~="bg-rose-800"],[class~="bg-indigo-500"],[class~="bg-indigo-600"],[class~="bg-indigo-700"],[class~="bg-indigo-800"],[class~="bg-teal-500"],[class~="bg-teal-600"],[class~="bg-teal-700"],[class~="bg-teal-800"],[class~="bg-purple-500"],[class~="bg-purple-600"],[class~="bg-purple-700"],[class~="bg-purple-800"],[class~="bg-violet-500"],[class~="bg-violet-600"],[class~="bg-violet-700"],[class~="bg-violet-800"],[class~="bg-orange-500"],[class~="bg-orange-600"],[class~="bg-orange-700"],[class~="bg-orange-800"],[class~="bg-[#d97757]"]) { color: #fff !important; }
+    html.light [class~="text-white"]:not(:is([class~="bg-emerald-500"],[class~="bg-emerald-600"],[class~="bg-emerald-700"],[class~="bg-emerald-800"],[class~="bg-amber-500"],[class~="bg-amber-600"],[class~="bg-amber-700"],[class~="bg-amber-800"],[class~="bg-sky-500"],[class~="bg-sky-600"],[class~="bg-sky-700"],[class~="bg-sky-800"],[class~="bg-rose-500"],[class~="bg-rose-600"],[class~="bg-rose-700"],[class~="bg-rose-800"],[class~="bg-indigo-500"],[class~="bg-indigo-600"],[class~="bg-indigo-700"],[class~="bg-indigo-800"],[class~="bg-teal-500"],[class~="bg-teal-600"],[class~="bg-teal-700"],[class~="bg-teal-800"],[class~="bg-purple-500"],[class~="bg-purple-600"],[class~="bg-purple-700"],[class~="bg-purple-800"],[class~="bg-violet-500"],[class~="bg-violet-600"],[class~="bg-violet-700"],[class~="bg-violet-800"],[class~="bg-orange-500"],[class~="bg-orange-600"],[class~="bg-orange-700"],[class~="bg-orange-800"],[class~="bg-[#d97757]"])) { color: #18181b !important; }
+    html.light [class~="hover:text-white"]:not(:is([class~="bg-emerald-500"],[class~="bg-emerald-600"],[class~="bg-emerald-700"],[class~="bg-emerald-800"],[class~="bg-amber-500"],[class~="bg-amber-600"],[class~="bg-amber-700"],[class~="bg-amber-800"],[class~="bg-sky-500"],[class~="bg-sky-600"],[class~="bg-sky-700"],[class~="bg-sky-800"],[class~="bg-rose-500"],[class~="bg-rose-600"],[class~="bg-rose-700"],[class~="bg-rose-800"],[class~="bg-indigo-500"],[class~="bg-indigo-600"],[class~="bg-indigo-700"],[class~="bg-indigo-800"],[class~="bg-teal-500"],[class~="bg-teal-600"],[class~="bg-teal-700"],[class~="bg-teal-800"],[class~="bg-purple-500"],[class~="bg-purple-600"],[class~="bg-purple-700"],[class~="bg-purple-800"],[class~="bg-violet-500"],[class~="bg-violet-600"],[class~="bg-violet-700"],[class~="bg-violet-800"],[class~="bg-orange-500"],[class~="bg-orange-600"],[class~="bg-orange-700"],[class~="bg-orange-800"],[class~="bg-[#d97757]"])):hover { color: #18181b !important; }
+    html.light [class~="hover:bg-white"]:hover { background-color: #3f3f46 !important; }
+    html.light :is(#ptyTerminalHost, #ptyFallbackInput) { color: #e4e4e7; }
+    html.light .cm-editor { background-color: #fff; }
     .split-resizer { width: 5px; cursor: col-resize; background: var(--border-subtle); transition: background 0.15s; }
     .split-resizer:hover { background: #10b981; }
     .cm-editor { height: 100%; font-size: 13.5px; }
@@ -154,6 +299,9 @@
           <button id="btnPushOverleaf" onclick="document.getElementById('syncDropdownMenu').classList.add('hidden'); overleafPush()" class="w-full text-left px-2.5 py-1.5 rounded-lg hover:bg-zinc-800 text-xs text-zinc-200 flex items-center gap-2">
             <span class="text-amber-400">⬆</span><span>Push Overleaf</span>
           </button>
+          <a id="btnExportZip" href="/api/export-zip" onclick="document.getElementById('syncDropdownMenu').classList.add('hidden')" class="w-full text-left px-2.5 py-1.5 rounded-lg hover:bg-zinc-800 text-xs text-zinc-200 flex items-center gap-2" title="Sources and figures, to upload to Overleaf by hand">
+            <span class="text-emerald-400">📦</span><span>Download zip</span>
+          </a>
         </div>
       </div>
       <button id="btnOpenAuthModal" type="button" onclick="openAuthModal()" class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#1b1b21] hover:bg-[#24242c] border border-zinc-800 text-xs font-medium text-zinc-200 transition" title="Configure GitHub & Overleaf Accounts for Auto-Sync">
@@ -1456,6 +1604,7 @@
       const isLight = html.classList.toggle('light');
       document.getElementById('btnThemeToggle').textContent = isLight ? '☾' : '☀';
       localStorage.setItem('leafgit_theme', isLight ? 'light' : 'dark');
+      if (window.applyEditorTheme) window.applyEditorTheme();
     }
 
     (function restoreTheme() {
@@ -1584,7 +1733,7 @@
     });
 
     // ── Project file tree (Overleaf-style) ──────────────────────────────────
-    const BUILD_FILE_RE = /\.(aux|bbl|blg|fdb_latexmk|fls|log|out|toc|lof|lot|nav|snm|synctex\.gz)$/i;
+    const BUILD_FILE_RE = /\.(aux|bbl|blg|fdb_latexmk|fls|log|out|toc|lof|lot|nav|snm|xdv|synctex\.gz)$/i;
     const BINARY_FILE_RE = /\.(pdf|png|jpe?g|gif|webp|eps|zip|gz|docx?|xlsx?|pptx?)$/i;
     const openFolders = new Set();
     let selectedFolder = '';
@@ -2280,13 +2429,13 @@
       const data = await res.json();
       document.getElementById('branchBadge').textContent = `branch: ${data.status.branch}`;
       document.getElementById('gitSummary').innerHTML = `
-        <div>Branch: <strong class="text-slate-100">${data.status.branch}</strong> (${data.status.clean ? 'clean' : 'modified'})</div>
-        <div>Modified: ${data.status.modified.join(', ') || 'none'}</div>
-        <div>Untracked: ${data.status.untracked.join(', ') || 'none'}</div>
+        <div>Branch: <strong class="text-slate-100">${escHtml(data.status.branch)}</strong> (${data.status.clean ? 'clean' : 'modified'})</div>
+        <div>Modified: ${escHtml(data.status.modified.join(', ')) || 'none'}</div>
+        <div>Untracked: ${escHtml(data.status.untracked.join(', ')) || 'none'}</div>
       `;
       document.getElementById('gitDiff').textContent = data.diff || '(working tree clean)';
       document.getElementById('gitLog').innerHTML = data.log
-        .map(c => `<li><span class="text-emerald-400">${c.sha}</span> <span class="text-slate-500">${c.date}</span> ${c.message}</li>`)
+        .map(c => `<li><span class="text-emerald-400">${escHtml(c.sha)}</span> <span class="text-slate-500">${escHtml(c.date)}</span> ${escHtml(c.message)}</li>`)
         .join('');
       await loadGitTree();
       await loadDaemonStatus();
@@ -2365,10 +2514,10 @@
           b === data.current_branch
             ? 'bg-emerald-900/60 text-emerald-300 border border-emerald-600/60 font-semibold'
             : 'bg-slate-800 text-slate-300 border border-slate-700'
-        }">⎇ ${b}</span>`
+        }">⎇ ${escHtml(b)}</span>`
       );
       const tagPills = (data.tags || []).map(t =>
-        `<span class="px-2 py-0.5 rounded bg-amber-900/50 text-amber-300 border border-amber-700/50">🏷 ${t}</span>`
+        `<span class="px-2 py-0.5 rounded bg-amber-900/50 text-amber-300 border border-amber-700/50">🏷 ${escHtml(t)}</span>`
       );
       btEl.innerHTML = [...branchPills, ...tagPills].join('');
 
@@ -2384,15 +2533,15 @@
             const cls = isTag
               ? 'bg-amber-900/60 text-amber-300 border-amber-700/60'
               : 'bg-emerald-900/60 text-emerald-300 border-emerald-700/60';
-            return `<span class="px-1.5 py-0.2 rounded border text-[10px] ${cls}">${r}</span>`;
+            return `<span class="px-1.5 py-0.2 rounded border text-[10px] ${cls}">${escHtml(r)}</span>`;
           }).join(' ');
         const topo = (entry.graph || '* ').replace(/\*/g, '●').replace(/\|/g, '│');
         return `<div class="flex items-center gap-2 py-1 px-1.5 rounded hover:bg-slate-900/80">
           <span class="text-emerald-400 whitespace-pre select-none font-bold">${topo}</span>
-          <span class="text-amber-300 shrink-0">${entry.sha}</span>
+          <span class="text-amber-300 shrink-0">${escHtml(entry.sha)}</span>
           ${refBadges}
-          <span class="text-slate-100 truncate flex-1">${entry.message}</span>
-          <span class="text-slate-500 shrink-0">${entry.date}</span>
+          <span class="text-slate-100 truncate flex-1">${escHtml(entry.message)}</span>
+          <span class="text-slate-500 shrink-0">${escHtml(entry.date)}</span>
         </div>`;
       }).join('') || '<div class="text-slate-500">No commits yet.</div>';
 
@@ -2407,7 +2556,7 @@
       };
       document.getElementById('gitWorktreeList').innerHTML = wt.map(item =>
         `<li class="flex items-center justify-between gap-2 py-1 px-1.5 rounded hover:bg-slate-900">
-          <span class="truncate text-slate-200">${item.path}</span>
+          <span class="truncate text-slate-200">${escHtml(item.path)}</span>
           ${badgeMap[item.status] || ''}
         </li>`
       ).join('');
@@ -2432,13 +2581,16 @@
       const name = document.getElementById('newProjName').value.trim();
       const local_path = document.getElementById('newProjPath').value.trim();
       const overleaf_id = document.getElementById('newProjOlId').value.trim();
-      if (!name || !local_path || !overleaf_id) return showToast('Fill all fields', true);
+      if (!name || !local_path) return showToast('Enter a name and a folder', true);
       const res = await fetch('/api/projects', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ name, local_path, overleaf_id }),
+        body: JSON.stringify({ name, local_path, overleaf_id: overleaf_id || 'local_only' }),
       });
-      if (!res.ok) return showToast('Could not add project', true);
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        return showToast(typeof err.detail === 'string' ? err.detail : 'Could not add project', true);
+      }
       showToast(`Added project ${name}`);
       loadProjects();
     }
@@ -2447,7 +2599,7 @@
       const ul = document.getElementById('eventLog');
       const li = document.createElement('li');
       li.className = 'p-1.5 rounded bg-slate-950 border border-slate-800';
-      li.innerHTML = `<span class="text-emerald-400">[${ev.event_type}]</span> <span class="text-slate-400">${ev.project || '-'}</span> ${ev.message}`;
+      li.innerHTML = `<span class="text-emerald-400">[${escHtml(ev.event_type)}]</span> <span class="text-slate-400">${escHtml(ev.project) || '-'}</span> ${escHtml(ev.message)}`;
       ul.prepend(li);
     }
 
@@ -2977,8 +3129,8 @@
       const box = document.getElementById('bibVerifyBox');
       box.classList.remove('hidden');
       box.innerHTML = d.all_valid
-        ? `<span class="text-emerald-400">✓ All ${d.valid_keys.length} cited keys verified in ${bib_file}</span> (metadata verified: ${d.verified_metadata.length})`
-        : `<span class="text-rose-400">✗ Missing in ${bib_file}: ${d.missing_in_bib.join(', ')}</span> | Valid: ${d.valid_keys.length}`;
+        ? `<span class="text-emerald-400">✓ All ${d.valid_keys.length} cited keys verified in ${escHtml(bib_file)}</span> (metadata verified: ${d.verified_metadata.length})`
+        : `<span class="text-rose-400">✗ Missing in ${escHtml(bib_file)}: ${escHtml(d.missing_in_bib.join(', '))}</span> | Valid: ${d.valid_keys.length}`;
     }
 
     async function readSelectedPaper() {
@@ -4040,8 +4192,10 @@
         badge.textContent = `live: ${cmd}`;
         badge.className = 'text-[10px] px-2 py-0.5 rounded-full bg-emerald-950 text-emerald-300 border border-emerald-700/70';
         document.getElementById('chatForwardPtyHint').textContent = `Live -> ${cmd} PTY`;
-        ptySocket.send(JSON.stringify({ type: 'resize', cols: 72, rows: 24 }));
+        // The shell must wrap at the width the terminal really has.
+        ptySocket.send(JSON.stringify({ type: 'resize', cols: ptyTerm?.cols || 80, rows: ptyTerm?.rows || 24 }));
         if (useXterm && ptyTerm) {
+          ptyTerm.focus();
           ptyTerm.onData(d => { if (ptySocket && ptySocket.readyState === 1) ptySocket.send(d); });
         }
       };
@@ -4102,8 +4256,8 @@
         document.getElementById('materialsList').innerHTML = mats.map(m =>
           `<li class="flex items-center justify-between gap-2 p-2 rounded bg-slate-950 border border-slate-800 hover:border-slate-700">
             <button onclick="openMaterial(${jsArg(m.kind)}, ${jsArg(m.name)})" class="text-left flex-1 truncate">
-              <span class="px-1.5 py-0.5 rounded bg-slate-800 text-sky-300 text-[10px] mr-1.5">${m.kind}</span>
-              <span class="text-slate-100">${m.name}</span>
+              <span class="px-1.5 py-0.5 rounded bg-slate-800 text-sky-300 text-[10px] mr-1.5">${escHtml(m.kind)}</span>
+              <span class="text-slate-100">${escHtml(m.name)}</span>
             </button>
             <button onclick="deleteMaterial(${jsArg(m.kind)}, ${jsArg(m.name)})" class="text-rose-400 hover:text-rose-300 text-[11px]">✕</button>
           </li>`
@@ -4132,8 +4286,8 @@
         revBox.innerHTML = reviews.length ? reviews.map(r => {
           const cls = r.verdict === 'improvement' ? 'text-emerald-400' : (r.verdict === 'degradation' ? 'text-rose-400' : 'text-amber-300');
           return `<div class="p-2 rounded bg-slate-900 border border-slate-800">
-            <div class="flex justify-between"><span class="font-semibold ${cls}">Round ${r.round}: ${r.verdict}${r.rolled_back ? ' (Auto-Rolled Back)' : ''}</span><span class="text-slate-500">score: ${r.score ?? '-'}</span></div>
-            <div class="text-slate-300 mt-0.5">${r.feedback}</div>
+            <div class="flex justify-between"><span class="font-semibold ${cls}">Round ${escHtml(r.round)}: ${escHtml(r.verdict)}${r.rolled_back ? ' (Auto-Rolled Back)' : ''}</span><span class="text-slate-500">score: ${escHtml(String(r.score ?? '-'))}</span></div>
+            <div class="text-slate-300 mt-0.5">${escHtml(r.feedback)}</div>
           </div>`;
         }).join('') : '<div class="text-slate-500">No review rounds recorded yet.</div>';
       }
@@ -5550,18 +5704,23 @@
         { oneDark },
         { StreamLanguage },
         { stex },
+        { Compartment },
       ] = await Promise.all([
         import('https://esm.sh/codemirror@6.0.1'),
         import('https://esm.sh/@codemirror/theme-one-dark@6.1.2'),
         import('https://esm.sh/@codemirror/language@6.10.2'),
         import('https://esm.sh/@codemirror/legacy-modes@6.4.1/mode/stex'),
+        import('https://esm.sh/@codemirror/state@6'),
       ]);
       const fallback = document.getElementById('fallbackEditor');
       const initial = fallback.value;
       fallback.classList.add('hidden');
+      const editorTheme = new Compartment();
+      const themeNow = () => (document.documentElement.classList.contains('light') ? [] : oneDark);
+      window.applyEditorTheme = () => window.cmView.dispatch({ effects: editorTheme.reconfigure(themeNow()) });
       window.cmView = new EditorView({
         doc: initial,
-        extensions: [basicSetup, oneDark, StreamLanguage.define(stex)],
+        extensions: [basicSetup, editorTheme.of(themeNow()), StreamLanguage.define(stex)],
         parent: document.getElementById('editorHost'),
       });
     } catch (_) {

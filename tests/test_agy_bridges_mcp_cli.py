@@ -30,7 +30,7 @@ from leafgit.bib_manager import (
     parse_bibtex,
     verify_citations,
 )
-from leafgit.notebooklm_bridge import NotebookLMBridge, NotebookLMError
+from leafgit.notebooklm_bridge import NotebookLMBridge
 from leafgit.orca_pool import OrcaPoolClient, export_sidecar_script
 from leafgit.overleaf_wrapper import OverleafCommandError
 from leafgit.registry import ProjectRegistry
@@ -141,12 +141,10 @@ def test_notebooklm_bridge_hardening_and_timeouts(
         "run",
         MagicMock(side_effect=subprocess.TimeoutExpired(cmd="notebooklm", timeout=60)),
     )
-    with pytest.raises(NotebookLMError, match="timed out"):
-        bridge.query("What is the accuracy?")
+    assert "timed out" in bridge.query("What is the accuracy?").degraded
 
     monkeypatch.setattr(subprocess, "run", MagicMock(side_effect=PermissionError("no exec")))
-    with pytest.raises(NotebookLMError, match="Failed to execute"):
-        bridge.query("What is the accuracy?")
+    assert "Failed to execute" in bridge.query("What is the accuracy?").degraded
 
     # Deduplicate colliding nlm_* cite keys and sanitize braces in title
     assert bridge._append_remote_url_to_bib("Title {A}", "https://example.org/1", "sameid") is True

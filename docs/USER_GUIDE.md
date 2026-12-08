@@ -1,6 +1,6 @@
 # LeafGit v1.4.2 — Tài Liệu Hướng Dẫn Sử Dụng Toàn Tập (Web UI & CLI)
 
-Tài liệu này hướng dẫn chi tiết cách sử dụng **LeafGit** — nền tảng viết & phản biện bài báo khoa học LaTeX local-first tích hợp trọn bộ: **gói RPM cài trong Fedora Toolbx** (`lgit` / `leafgit`), **Google NotebookLM (`notebooklm-py`) Grounded Research Bridge** (gắn 1-1 mỗi paper với 1 NotebookLM riêng, đồng bộ tự động URL arXiv/DOI từ `refs.bib` & `.paper_materials/`, truy cứu kiến thức có trích dẫn + Local Q&A Cache), **Real-Time Minor-Segment Git Diff & Per-Hunk Revert**, **Unified Auth Manager (`🔐 Accounts`)**, **Overleaf AI-Mode (Pinpoint Selection Edit + PDF.js TextLayer + Reverse SyncTeX + Hard Scope Lock)**, **Two-Tier Skills (`🔒 Core MCP Skills` + `🧩 Repo Custom Skills`)**, **Deep `/leafgit-revise` Multi-Reviewer Revision & Experiment-Gap Engine**, **Dual-Mode MCP Server (55 công cụ)** qua Streamable HTTP / SSE / `stdio`, giao diện **Thin CLI Chatbot Shell** + bảng **⚡ Live Agent Processes**, kiểm tra cấu trúc chuẩn (`lgit repo init` / `lgit repo check`), và quy trình chuẩn **Google Research PaperOrchestra**.
+Tài liệu này hướng dẫn chi tiết cách sử dụng **LeafGit** — nền tảng viết & phản biện bài báo khoa học LaTeX local-first tích hợp trọn bộ: **gói RPM cài trong Fedora Toolbx** (`lgit` / `leafgit`), **Google NotebookLM (`notebooklm-py`) Grounded Research Bridge** (gắn 1-1 mỗi paper với 1 NotebookLM riêng, đồng bộ tự động URL arXiv/DOI từ `refs.bib` & `.paper_materials/`, truy cứu kiến thức có trích dẫn + Local Q&A Cache), **Real-Time Minor-Segment Git Diff & Per-Hunk Revert**, **Unified Auth Manager (`🔐 Accounts`)**, **Overleaf AI-Mode (Pinpoint Selection Edit + PDF.js TextLayer + Reverse SyncTeX + Hard Scope Lock)**, **Two-Tier Skills (`🔒 Core MCP Skills` + `🧩 Repo Custom Skills`)**, **Deep `/leafgit-revise` Multi-Reviewer Revision & Experiment-Gap Engine**, **Dual-Mode MCP Server (57 công cụ)** qua Streamable HTTP / SSE / `stdio`, giao diện **Thin CLI Chatbot Shell** + bảng **⚡ Live Agent Processes**, kiểm tra cấu trúc chuẩn (`lgit repo init` / `lgit repo check`), và quy trình chuẩn **Google Research PaperOrchestra**.
 
 ---
 
@@ -148,7 +148,7 @@ Hiển thị **Git Diff** trực quan, cây lịch sử commit (**GitTree**), tr
 
 ### Tab 3: Kiểm thử MCP Server (`3. MCP`)
 
-Liệt kê toàn bộ **55 công cụ MCP chính thức** mà LeafGit cung cấp cho AI Agent (`list_projects`, `check_repo_layout`, `init_repo_layout`, `git_status_and_diff`, `write_latex_file`, `compile_project`, `create_and_compile_tikz_figure`, `apply_reviewer_revision`, `orchestra_get_stage_prompt`, `read_cited_paper`, `notebooklm_query`, ...). Bạn có thể chọn bất kỳ tool nào, truyền tham số JSON và chạy thử trực tiếp ngay trên trình duyệt, đồng thời sao chép cấu hình kết nối cho `claude`, `agy` và `codex`.
+Liệt kê toàn bộ **57 công cụ MCP chính thức** mà LeafGit cung cấp cho AI Agent (`list_projects`, `check_repo_layout`, `init_repo_layout`, `git_status_and_diff`, `write_latex_file`, `compile_project`, `create_and_compile_tikz_figure`, `apply_reviewer_revision`, `orchestra_get_stage_prompt`, `read_cited_paper`, `notebooklm_query`, ...). Bạn có thể chọn bất kỳ tool nào, truyền tham số JSON và chạy thử trực tiếp ngay trên trình duyệt, đồng thời sao chép cấu hình kết nối cho `claude`, `agy` và `codex`.
 
 ![Tab 3: MCP Server Inspector và Playground](screenshots/leafgit_mcp_server.png)
 
@@ -293,6 +293,7 @@ Trên Web UI: mở **⚙ Settings → Active paper**, mục **Links of the activ
 | `lgit pull [-p <project>] [--no-backup]` | Tự động backup Git cục bộ rồi kéo bản mới nhất từ Overleaf (giữ nguyên `others/`, `.paper_materials/`, `skills/`, `AGENT.md`, `AGENTS.md`, `CLAUDE.md` và tệp bị `.gitignore`). |
 | `lgit push [-p <project>] [-m "<msg>"] [--no-github] [--force]` | Commit thay đổi cục bộ, đẩy lên GitHub và đẩy file LaTeX (kèm hình PDF được `\includegraphics`) lên Overleaf; bỏ qua tệp bị `.gitignore`, `others/`, `.paper_materials/`, `skills/`, `AGENT.md`, `AGENTS.md`, `CLAUDE.md`. File đã bị sửa/xóa trên Overleaf được giữ nguyên và báo lại (nên chạy `lgit sync`; `--force` để ghi đè). File văn bản > 2 MB bị bỏ qua và báo tên. |
 | `lgit sync [-p <project>] [-d 3way\|pull\|push\|both] [-m "<msg>"] [--dry-run] [--no-github]` | Đồng bộ 2 chiều an toàn bằng thuật toán **3-way Git merge** giữa GitHub và Overleaf. |
+| `lgit export-zip [-o <file.zip>] [-p <project>]` | Đóng gói nguồn và hình thành zip để tải tay lên Overleaf (không gồm `others/`, ghi chú agent, file bị Git bỏ qua, file ẩn). Mặc định lưu ở `~/Downloads`. |
 | `lgit daemon [-i <giây>] [--once] [--no-github]` | Chạy nền Auto-Sync Daemon (mặc định 300 giây/lần). |
 | `lgit monitor [-p <project>] [-n <số_sự_kiện>]` | Hiển thị dashboard trạng thái đồng bộ, đối chiếu Worktree Parity và đồ thị GitTree ngay trên terminal. |
 
@@ -384,7 +385,7 @@ Quy ước: repo theo chuẩn LeafGit để hình trong `images/`; repo đã dù
 
 ## 4. Hai phương thức (2 Options) sử dụng AI Agent với LeafGit
 
-LeafGit hỗ trợ song song **2 cách làm việc** tùy theo thói quen của bạn — cả hai đều dùng chung bộ **55 công cụ MCP chính thức**, MCP Prompt `/leafgit-remote`, chung kho `.paper_materials/` và đồng bộ lịch sử phiên thời gian thực qua WebSocket:
+LeafGit hỗ trợ song song **2 cách làm việc** tùy theo thói quen của bạn — cả hai đều dùng chung bộ **57 công cụ MCP chính thức**, MCP Prompt `/leafgit-remote`, chung kho `.paper_materials/` và đồng bộ lịch sử phiên thời gian thực qua WebSocket:
 
 | Tiêu chí | Option 1: Kết nối MCP trực tiếp qua AI CLI (`ai-agents` / host) | Option 2: Dùng Chatbox MCP ngay trên Web UI (Tab 5) |
 |---|---|---|
@@ -439,6 +440,8 @@ Trong phiên `claude` / `agy` / `codex` đang sống:
 ## 6. Xử lý sự cố thường gặp (Troubleshooting)
 
 - **Web UI (`http://127.0.0.1:8765`) không phản hồi:** `lgit info`, `lgit logs`, rồi `lgit up`. Cổng bận thì `lgit up --port <khác>`.
+- **Overleaf hỏng sát hạn nộp:** vẫn biên dịch và commit bình thường; `lgit sync` vẫn đẩy GitHub trước khi báo lỗi. Chạy `lgit export-zip` (hoặc **Sync → Download zip**) rồi trên Overleaf chọn **New Project → Upload Project**.
+- **NotebookLM hỏng:** `lgit nlm ask` và tool `notebooklm_query` tự chuyển sang đọc file `.bib` và `materials/REFERENCES.md` (hoặc `.paper_materials/REFERENCES.md`) trong repo, kèm lý do.
 - **`lgit register` từ chối:** thư mục phải nằm trong một Git repo; tên dự án chỉ gồm chữ, số, `.`, `_`, `-`.
 - **`lgit ps` báo `missing` hoặc `no git`:** thư mục đã bị xóa/di chuyển, hoặc không còn là Git repo. `lgit project remove <tên>` rồi đăng ký lại.
 - **Nút "Sign in with Firefox" bị khóa:** server không có phiên đồ họa. Chạy `lgit down && lgit up` từ terminal trên desktop. GitHub vẫn đăng nhập được bằng `lgit auth github`.

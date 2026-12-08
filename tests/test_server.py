@@ -59,8 +59,10 @@ def test_up_down_with_a_real_server(app_dir: Path, monkeypatch: pytest.MonkeyPat
 def test_up_refuses_a_busy_port_and_reports_a_crash(
     app_dir: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(server, "answers", lambda address: True)
-    res = runner.invoke(cli_app, ["up"])
+    with socket.socket() as other:  # not a web server: it only holds the port
+        other.bind(("127.0.0.1", 0))
+        other.listen()
+        res = runner.invoke(cli_app, ["up", "--port", str(other.getsockname()[1])])
     assert res.exit_code == 1
     assert "Something else" in res.output
     monkeypatch.setattr(server, "answers", lambda address: False)
@@ -105,6 +107,7 @@ def test_installed_copy_sets_up_its_environment(
             pass
 
     monkeypatch.setattr(server.subprocess, "Popen", Crashed)
+    monkeypatch.setattr(server, "listens", lambda port: False)
     monkeypatch.setattr(server, "answers", lambda address: False)
     with pytest.raises(server.ServiceError):
         server.up()

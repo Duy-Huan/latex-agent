@@ -3,7 +3,7 @@
 **Local-first LaTeX authoring, GitHub version control, and Overleaf Free sync platform** — an RPM installed inside a Fedora **Toolbx**, next to your agent CLIs, with:
 
 1. **CLI (`lgit`, also `leafgit`)**: Run the server, register local Git paper repos (`lgit register`), compile locally with TeX Live, lint/initialize repo layouts (`lgit repo init` / `check`), and run safe 3-way Git <-> Overleaf Free sync (powered by [`dylantmoore/overleaf-cli`](https://github.com/dylantmoore/overleaf-cli)).
-2. **MCP Server (`FastMCP`, 55 tools)**: Serves Streamable HTTP (`/mcp`, `/mcp/http`), SSE (`/mcp/sse`), and `stdio` so AI agents (Claude Code, Antigravity, Codex) can read/write `.tex`/`.bib`, compile locally, check repo layout, commit/push to GitHub, and sync with Overleaf.
+2. **MCP Server (`FastMCP`, 57 tools)**: Serves Streamable HTTP (`/mcp`, `/mcp/http`), SSE (`/mcp/sse`), and `stdio` so AI agents (Claude Code, Antigravity, Codex) can read/write `.tex`/`.bib`, compile locally, check repo layout, commit/push to GitHub, and sync with Overleaf.
 3. **Web IDE & Sync Dashboard (`FastAPI` + `WebSocket`, 7 Tabs)**: LaTeX IDE + live PDF preview, 3-Way Git & Overleaf Sync Monitor, MCP Playground, Visual Reference Manager (Google/Semantic Scholar), AI Sessions & Live Model Pool, PaperOrchestra / Skills / Reviewer Revision Matrix, and NotebookLM 3-Pane Studio.
 
 > **Documentation:**
@@ -16,12 +16,60 @@
 
 ## 1. Install (inside a Fedora Toolbx)
 
-Download `leafgit-<version>-1.noarch.rpm` from the latest [GitHub Release](https://github.com/Duy-Huan/leafgit/releases) and install it **inside the toolbox** your agents use (e.g. `ai-agents`). Nothing is installed on the host.
+LeafGit is one `noarch` RPM that you install **inside** the toolbox your agent CLIs run in. Nothing is installed on the host.
+
+### Requirements
+
+- Fedora with `toolbox`, and a Fedora 45 toolbox (the release CI installs the RPM in `fedora-toolbox:45`).
+- `sudo` inside that toolbox.
+- Firefox on the **host**, for the Overleaf and NotebookLM sign-ins.
+- Internet access and a few GB of free disk if the toolbox does not have TeX Live yet.
+
+The examples use a toolbox named `ai-agents`; replace it with yours (`toolbox list`). To make a new one: `toolbox create ai-agents`.
+
+### Step 1: download
 
 ```bash
 toolbox enter ai-agents
-sudo dnf install ./leafgit-*.noarch.rpm   # pulls TeX Live, git, gh, nodejs, zenity, ...
+cd ~/Downloads
+gh release download -R Duy-Huan/leafgit -p '*.noarch.rpm'    # latest release
 ```
+
+Without a signed-in `gh`, download `leafgit-<version>-1.noarch.rpm` in a browser from [GitHub Releases](https://github.com/Duy-Huan/leafgit/releases).
+
+Check the file: the two sha256 values must be identical. The RPM is not GPG-signed.
+
+```bash
+sha256sum leafgit-*.noarch.rpm
+gh release view -R Duy-Huan/leafgit --json assets -q '.assets[] | .name + "  " + .digest'
+```
+
+### Step 2: install
+
+```bash
+sudo dnf install ./leafgit-<version>-1.noarch.rpm
+```
+
+dnf lists what it will add (TeX Live, git, gh, nodejs, zenity, the Python libraries, ...) before you confirm. Packages you already have are reused. To preview without changing anything, add `--assumeno`.
+
+### Step 3: start and check
+
+```bash
+lgit up      # prints the Web UI and MCP addresses
+lgit info    # version and server state
+```
+
+Open <http://127.0.0.1:8765> in a browser on the host, then [sign in](#3-sign-in-github-overleaf-notebooklm).
+
+### Step 4: connect your agent (optional)
+
+```bash
+claude mcp add --scope user leafgit -- lgit mcp   # Claude Code, run inside the toolbox
+claude mcp list                                   # leafgit should be connected
+lgit mcp-config                                   # settings for other agents (stdio or HTTP)
+```
+
+The stdio form does not need `lgit up`; the HTTP form does.
 
 ### Coming from 1.5–1.7 (host RPM or container)
 
@@ -50,17 +98,66 @@ There is no autostart: run `lgit up` again after a reboot. The toolbox sees the 
 
 ### Update
 
-**⚙ Settings → Updates** shows a dot when a newer release exists. In a toolbox terminal run `lgit update`: it downloads the RPM, checks its sha256, runs `sudo dnf install` and restarts the server.
+**⚙ Settings → Updates** shows a dot when a newer release exists. In a toolbox terminal run:
+
+```bash
+lgit update --check    # only report
+lgit update            # download, check sha256, sudo dnf install, restart the server
+```
+
+By hand it is the same as installing: download the newer RPM, `sudo dnf install ./leafgit-<version>-1.noarch.rpm`, then `lgit up`, which restarts a server still running the old version. To go back, download the older release and run `sudo dnf downgrade ./leafgit-<version>-1.noarch.rpm`. Settings, sign-ins and registered projects are kept.
 
 ### Uninstall
 
+Run these inside the toolbox, **in this order**. Steps 1–3 need LeafGit to still be installed.
+
 ```bash
+# 1. Stop the server (waits for a running sync)
 lgit down
-/usr/share/leafgit/global-skills/install-global-skills.sh --uninstall   # only if you installed the skills
-sudo dnf remove leafgit            # also removes the packages that came with it
+
+# 2. Remove the global paper skills, only if you installed them
+/usr/share/leafgit/global-skills/install-global-skills.sh --uninstall
+
+# 3. Disconnect your agents
+claude mcp remove --scope user leafgit
+
+# 4. Remove the package and the dependencies nothing else needs
+sudo dnf remove leafgit
 ```
 
-dnf never touches your home folder. To drop LeafGit's settings and sign-ins too: `rm -rf ~/.config/leafgit ~/.local/share/leafgit ~/.config/overleaf-cli`. Your `gh` sign-in, Git configuration and paper repos stay.
+Read dnf's list before confirming step 4: it should show `leafgit` and the packages that came with it. Anything you had installed yourself stays.
+
+**Your data stays.** dnf never touches your home folder. Delete these only if you also want to drop LeafGit's settings and sign-ins:
+
+| Path | Content |
+|---|---|
+| `~/.config/leafgit` | Project list, links, NotebookLM sign-in, agent session history |
+| `~/.config/overleaf-cli` | Overleaf sign-in |
+| `~/.local/share/leafgit` | Server log and LeafGit's Firefox profile (browser sessions) |
+
+```bash
+rm -rf ~/.config/leafgit ~/.config/overleaf-cli ~/.local/share/leafgit
+```
+
+Inside each paper repo, `.leafgit/` (sync state), `.paper_materials/`, `skills/` and `others/` are part of your project and are left as they are. If you ran `lgit remote init-hooks`, also remove the `/leafgit-remote` command and the LeafGit hooks from that repo's `.claude/` folder (`commands/`, `settings.local.json`). Your `gh` sign-in, Git configuration and papers are not touched.
+
+**Check that it is gone:**
+
+```bash
+rpm -q leafgit                 # "package leafgit is not installed"
+command -v lgit leafgit        # prints nothing
+curl -sS http://127.0.0.1:8765 # connection refused
+```
+
+### Troubleshooting
+
+| Symptom | What to do |
+|---|---|
+| `lgit: command not found` | You are on the host or in another toolbox: `toolbox enter ai-agents`. |
+| `Something else already listens on port 8765` | An old LeafGit container is the usual cause (`podman rm -f leafgit` on the host). Or `lgit up --port 8766`. |
+| `LeafGit did not start` | Read `~/.local/share/leafgit/server.log`, or `lgit logs`. |
+| Web UI unreachable after a reboot | There is no autostart: run `lgit up`. |
+| **Sign in with Firefox** or **Open Project** does nothing | They need your desktop session. Run `lgit down && lgit up` from a terminal opened on the desktop, not over SSH. |
 
 ## 3. Sign In (GitHub, Overleaf, NotebookLM)
 
@@ -88,6 +185,19 @@ lgit repo init-lfs                             # configure Git LFS for .paper_ma
 - All of the above (except Git-ignored files) **do** go to GitHub.
 
 See [`docs/PROJECT_LAYOUT.md`](docs/PROJECT_LAYOUT.md) for the full paper/thesis tree and every `lgit repo check` rule.
+
+---
+
+## When Overleaf or NotebookLM Breaks
+
+Both are reached through unofficial tools, so either can stop working at any time. Writing does not stop with them:
+
+| What broke | What still works | What to do |
+|---|---|---|
+| Overleaf sign-in or `overleaf-cli` | Editing, compiling, checks, commits. `lgit sync` still pushes your commits to GitHub, then reports the Overleaf error. | `lgit export-zip` (or **Sync → Download zip**) packs the sources and figures; upload the zip to Overleaf by hand (**New Project → Upload Project**). |
+| NotebookLM sign-in or `notebooklm-py` | Everything else. `notebooklm_query` / `lgit nlm ask` answer from the repository's `.bib` files and `materials/REFERENCES.md` (or `.paper_materials/REFERENCES.md`) and say why. | Sign in again in **Settings → Accounts** when convenient. |
+
+`lgit export-zip [-o FILE] [-p PROJECT]` leaves out what a sync leaves out (`others/`, agent notes, Git-ignored files) and dotfiles.
 
 ---
 
