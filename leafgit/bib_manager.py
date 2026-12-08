@@ -152,7 +152,9 @@ def format_bibtex_entry(entry: BibEntry) -> str:
     present = [k for k in _SCHOLAR_FIELD_ORDER if entry.fields.get(k)]
     present += sorted(k for k, v in entry.fields.items() if v and k not in _SCHOLAR_FIELD_ORDER)
     body = ",\n".join(f"  {_FIELD_CASE.get(k, k)}={{{entry.fields[k]}}}" for k in present)
-    return "\n".join(part for part in (f"@{entry.entry_type}{{{entry.cite_key},", body, "}") if part)
+    return "\n".join(
+        part for part in (f"@{entry.entry_type}{{{entry.cite_key},", body, "}") if part
+    )
 
 
 def parse_bibtex(text: str) -> list[BibEntry]:
