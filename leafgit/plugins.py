@@ -131,10 +131,20 @@ def newer(current: Plugin, release: Release) -> bool:
 
 
 def _run(command: list[str], home: Path) -> str:
+    """Test-run downloaded code, only ever after the user agreed to it."""
     env = {"PATH": os.environ.get("PATH", ""), "HOME": str(home)}  # no sign-ins to reach
     try:
         proc = subprocess.run(
-            command, capture_output=True, text=True, timeout=120, check=False, env=env, cwd=home
+            command,
+            capture_output=True,
+            text=True,
+            timeout=120,
+            check=False,
+            env=env,
+            cwd=home,
+            # no terminal to read from, and none of the caller's sudo ticket
+            stdin=subprocess.DEVNULL,
+            start_new_session=True,
         )
     except (OSError, subprocess.SubprocessError) as exc:
         raise PluginError(f"The new version does not run: {exc}") from exc
@@ -238,17 +248,17 @@ def update(name: str, say: Callable[[str], None], confirm: Callable[[str], bool]
         return
     if not sys.stdin.isatty():
         raise PluginError("Run this in a terminal: it asks you first, and for your password.")
+    question = (
+        f"Download, test-run and install {name} {short(release.version)} "
+        f"(now {short(current.version)})? It is third-party code that uses your sign-in, "
+        "not reviewed by LeafGit."
+    )
+    if not confirm(question):  # before any of the new code runs
+        say(f"{name} stays at {short(current.version)}.")
+        return
     with tempfile.TemporaryDirectory() as tmp:
         say(f"Downloading and testing {name} {short(release.version)}...")
-        staged = stage(name, release, Path(tmp))
-        question = (
-            f"Install {name} {short(release.version)} (now {short(current.version)})? It is "
-            "third-party code that uses your sign-in, not reviewed by LeafGit."
-        )
-        if not confirm(question):
-            say(f"{name} stays at {short(current.version)}.")
-            return
-        _install(name, staged)
+        _install(name, stage(name, release, Path(tmp)))
     say(f"{name} is now {short(release.version)}.")
 
 
