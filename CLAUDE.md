@@ -68,7 +68,7 @@ MCP tools construct `ProjectRegistry()` with no arguments, so they find config t
 
 `sync_engine.py` does the 3-way sync: auto-backup commit, mirror the Overleaf zip onto the `leafgit/overleaf-remote` branch, merge into the user's branch (abort on conflict), optionally push to GitHub, then push changed files to Overleaf by hash.
 
-These paths are destructive: mirror mode deletes local files absent from the Overleaf zip, and pushing deletes remote files removed locally. Front ends go through `SyncEngine` (`sync_bidirectional`, `mirror_pull`, `mirror_push`), which keeps Git-ignored files and only deletes remotely what an earlier sync had merged here; calling `OverleafClient.pull`/`push` with `mirror=True` directly skips those guards. A write is trusted only after downloading Overleaf again. `.pdf` is in `IGNORED_SUFFIXES`, so PDFs are never pushed.
+These paths are destructive: mirror mode deletes local files absent from the Overleaf zip, and pushing deletes remote files removed locally. Front ends go through `SyncEngine` (`sync_bidirectional`, `mirror_pull`, `mirror_push`), which keeps Git-ignored files and only deletes remotely what an earlier sync had merged here; calling `OverleafClient.pull`/`push` with `mirror=True` directly skips those guards. A write is trusted only after downloading Overleaf again. `mirror_push` reads Overleaf first and leaves what was edited or deleted there unless `force` is set; what it did not do is in `push_report()`, which every front end must show. `.pdf` is in `IGNORED_SUFFIXES`; only PDFs that the sources include (`referenced_pdfs`) are synced. Documents over `MAX_DOC_CHARS` (Overleaf's 2 MB limit) are skipped and reported.
 
 ### Embedded scripts
 

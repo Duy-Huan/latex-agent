@@ -225,13 +225,16 @@ def sync_pull_overleaf(project: str | None = None, auto_backup: bool = True) -> 
 
 
 @mcp.tool()
-def sync_push_overleaf(project: str | None = None) -> dict[str, Any]:
-    """Push local files to Overleaf; delete only files removed here since the last sync."""
+def sync_push_overleaf(project: str | None = None, force: bool = False) -> dict[str, Any]:
+    """Push local files to Overleaf; delete only files removed here since the last sync.
+
+    Files changed on Overleaf are not overwritten unless `force` is set (prefer sync_3way).
+    """
     proj = _resolve_project(project)
     from leafgit.sync_engine import SyncEngine
 
     engine = SyncEngine(proj.path, proj.overleaf_id, proj.name, OverleafClient(), EventBus())
-    files = engine.mirror_push()
+    files = engine.mirror_push(force=force)
     EventBus().publish_sync(
         SyncEvent(
             event_type="overleaf_push",
@@ -240,7 +243,7 @@ def sync_push_overleaf(project: str | None = None) -> dict[str, Any]:
             payload={"files": files},
         )
     )
-    return {"project": proj.name, "files": files, "kept_remote": engine.kept_remote}
+    return {"project": proj.name, "files": files, **engine.push_report()}
 
 
 @mcp.tool()

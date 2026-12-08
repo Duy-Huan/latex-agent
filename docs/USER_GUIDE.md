@@ -167,7 +167,7 @@ Toàn bộ chức năng trên Web UI đều có lệnh CLI tương ứng thông 
 |---|---|
 | `lgit compile [-p <project>] [-e pdflatex\|xelatex\|lualatex]` | Biên dịch dự án LaTeX cục bộ bằng TeX Live. |
 | `lgit pull [-p <project>] [--no-backup]` | Tự động backup Git cục bộ rồi kéo bản mới nhất từ Overleaf (tự bỏ qua `.paper_materials/` và `skills/`). |
-| `lgit push [-p <project>] [-m "<msg>"] [--no-github]` | Commit thay đổi cục bộ, đẩy lên GitHub và đẩy file LaTeX (kèm `images/`) lên Overleaf. |
+| `lgit push [-p <project>] [-m "<msg>"] [--no-github] [--force]` | Commit thay đổi cục bộ, đẩy lên GitHub và đẩy file LaTeX (kèm hình PDF được `\includegraphics`) lên Overleaf. File đã bị người khác sửa/xóa trên Overleaf sẽ được giữ nguyên và báo lại (nên chạy `lgit sync`); `--force` để ghi đè. File `.tex` quá 2 MB bị bỏ qua và báo tên. |
 | `lgit sync [-p <project>] [-d 3way\|pull\|push\|both] [-m "<msg>"] [--dry-run] [--no-github]` | Đồng bộ 2 chiều an toàn bằng thuật toán **3-way Git merge** giữa GitHub và Overleaf. |
 | `lgit daemon [-i <giây>] [--once] [--no-github]` | Chạy nền Auto-Sync Daemon (mặc định 300 giây/lần). |
 | `lgit monitor [-p <project>] [-n <số_sự_kiện>]` | Hiển thị dashboard trạng thái đồng bộ, đối chiếu Worktree Parity và đồ thị GitTree ngay trên terminal. |

@@ -185,8 +185,12 @@ def test_compile_pdf_git_overleaf_and_websocket(
     assert events_res.status_code == 200
     assert len(events_res.json()["events"]) >= 1
 
+    # A push reads Overleaf first, so an expired session stops it before anything is sent.
+    assert client.post("/api/overleaf/push").status_code == 401
+    fake_ol.pull.side_effect = None
+
     with client.websocket_connect("/ws/events") as ws:
-        client.post("/api/overleaf/push")
+        assert client.post("/api/overleaf/push").status_code == 200
         msg = ws.receive_json()
         assert msg["event_type"] == "overleaf_push"
 
