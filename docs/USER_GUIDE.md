@@ -412,6 +412,33 @@ PC và laptop cài LeafGit giống nhau trong toolbox. Mã nguồn, TeX Live, Gi
 - Khi bật chế độ server, MCP qua HTTP trên PC cần `Authorization: Bearer <token>`; MCP stdio không đổi.
 - Ai SSH được vào PC thì dùng được, và giao diện có terminal, nên coi quyền đó như quyền shell.
 
+### 3.9. Tạo bài mới (`lgit new`)
+
+`lgit new <tên> (--template article|ieee|thesis | --from-overleaf <ID>) [--parent <thư mục>] [--with-memory|--no-memory]`, hoặc nút **+ New Project**.
+
+- Template của bạn đặt ở `~/.config/leafgit/templates/<tên>/` được ưu tiên hơn bản đi kèm; `@TITLE@` trong file `.tex` được thay bằng tên bài.
+- Commit đầu trên `main`, làm việc trên `dev`. Cấu trúc: `sections/`, `.paper_materials/`, `others/raw_outputs/`, `images/exp/`; với memory có thêm `AGENTS.md` và `.agents/{skills,memory,issues}` (không bao giờ lên Overleaf).
+- LeafGit không tạo và không tự liên kết project Overleaf. `--from-overleaf` chỉ chép file; sau đó bạn chạy `lgit link overleaf <ID> -p <tên>`.
+- Template `ieee` để phần thư mục tham khảo ở dạng chú thích; bỏ chú thích khi đã có trích dẫn.
+
+### 3.10. Revision Ticket (`lgit issue`)
+
+Mỗi nhận xét là một file `.agents/issues/REV-xxx.md`. Giữ nguyên ba tiêu đề trong file.
+
+| Lệnh | Việc |
+|---|---|
+| `lgit issue list [--status] [--source]` | Danh sách |
+| `lgit issue new --source … --type … --target "file#L1-L9" [--request --conflicts-with --depends-on]` | Tạo (`minor-wording`, `major-method`, `new-exp`, `figure`) |
+| `lgit issue show <ID> [--diff]` | Chi tiết, kèm diff theo từ của commit sửa |
+| `lgit issue approve <ID>`, `reject <ID> --note …` | Chỉ chạy trong terminal |
+| `lgit issue export-rebuttal [--with-latexdiff <commit>]` | Ra `response_to_reviewers.tex` (và `manuscript_diff.tex`) |
+
+- Trạng thái: `open`/`blocked` → `in_progress` → `needs_review` → `resolved`. Agent (MCP `leafgit_issue_*`) chỉ nộp tới `needs_review`.
+- Ticket có conflict bị khóa cho tới khi bạn viết mục **Hướng dẫn sửa** (trong file hoặc ở tab Issues).
+- Thư rebuttal chỉ lấy phản hồi của ticket `resolved`; văn bản được escape nên công thức LaTeX trong phản hồi in ra nguyên chữ.
+- Tab **Issues**: lọc, cảnh báo đỏ khi conflict, bôi đen dòng LaTeX rồi bấm **+ Ticket**, xem diff cạnh PDF, **Approve** / **Request Changes**.
+- Đây là rào quy trình, không phải rào bảo mật: agent có terminal vẫn sửa được file.
+
 ## 4. Hai phương thức (2 Options) sử dụng AI Agent với LeafGit
 
 LeafGit hỗ trợ song song **2 cách làm việc** tùy theo thói quen của bạn — cả hai đều dùng chung bộ **57 công cụ MCP chính thức**, MCP Prompt `/leafgit-remote`, chung kho `.paper_materials/` và đồng bộ lịch sử phiên thời gian thực qua WebSocket:

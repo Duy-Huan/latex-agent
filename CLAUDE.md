@@ -78,6 +78,11 @@ LeafGit runs directly in a Fedora Toolbx next to the agent CLIs: no host install
 
 `lgit serve on` makes the PC's server require a token; `lgit connect <name>` opens `ssh -L` and a relay on the laptop. The relay answers only `/api/hosts` itself and forwards everything else with the token; without a tunnel it errors and never does the work locally. Keep its Host/Origin guards equal to `web/app.py` (a test compares them). Names, addresses, users and toolbox names reach `ssh`, so validate them in `remote.py`. No MCP tool may manage servers. Sign-ins for a server run Firefox on the laptop and send cookies over SSH on stdin only (never argv, never kept on the laptop). Web terminals run in `tmux -L leafgit` (`web/pty_manager.py`, `tests/test_pty_tmux.py`): only an explicit kill ends a session, and the auth token is stripped from their environment.
 
+### New papers and revision tickets
+
+- `scaffold.py` (`cli_new.py`, `web/new_routes.py`, data in `leafgit/templates/`; `tests/test_new.py`): never creates or links an Overleaf project, never writes into a non-empty folder, rolls back on failure. No MCP tool.
+- `issues.py` (`cli_issues.py`, `web/issue_routes.py`; `tests/test_issues.py`, `test_issue_front_ends.py`): per-repo state in `.agents/issues/`. MCP tools `leafgit_issue_list/get/create/submit_fix` only; none may approve, reject or write guidance, and `write_latex_file` refuses ticket files. Keep it that way. CLI approve/reject need a terminal.
+
 ### Repo layout (`leafgit/repo_layout.py`, tested in `tests/test_repo_layout.py`)
 
 Defines the standard paper (`sections/`) and thesis (`frontmatter/`, `chapters/`) source tree, exposed via `lgit repo init`, `lgit repo check` (`--all`, `--strict`), and MCP tools `init_repo_layout` / `check_repo_layout`. `init_layout` only creates or extends missing skeleton files, `.gitignore` (with negations so logs in `others/` and `.paper_materials/` stay tracked), `.paper_materials/`, `others/data/`, `images/`, and default `skills/`; it never moves, renames, or overwrites existing files. `check_layout` enforces secrets, main `.tex`, broken references (including forbidding imports from `others/`), 2 MB Overleaf doc limit, large files without Git LFS (>50 MB warning, >100 MB error, `lgit repo init-lfs`), ignored data files in `others/` and `.paper_materials/`, loose files/folders, and naming conventions.

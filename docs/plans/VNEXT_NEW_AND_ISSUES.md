@@ -1,6 +1,6 @@
 # Plan vNext: `lgit new` và Revision Ticket
 
-Trạng thái: **bắt đầu sau khi 1.10.0 phát hành và QA xong**. Chưa viết code.
+Trạng thái: **đã viết xong cả 5 phần**, phát hành ở 1.11.0 sau 1.10.0. Làm song song theo yêu cầu của tác giả ngày 2026-12-09.
 
 ## Đã chốt với tác giả (2026-12-09)
 

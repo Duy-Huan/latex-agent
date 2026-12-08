@@ -90,6 +90,8 @@ Ba giao diện dùng chung các module nghiệp vụ; logic không viết riêng
 | | `notebooklm_bridge.py` | Hỏi đáp có trích dẫn, đồng bộ nguồn |
 | | `plugins.py` | Chọn bản plugin đang dùng, cập nhật từ PyPI / GitHub |
 | | `sysinfo.py` | Thông tin phiên bản cho `lgit info` và `GET /api/system/info` |
+| | `scaffold.py`, `templates/` | Dựng bài mới (`lgit new`, `/api/projects/new`) |
+| | `issues.py` | Revision Ticket: file, trạng thái, khóa conflict, xuất rebuttal |
 | | `remote.py` | Server từ xa: quét mạng, đường hầm SSH, token, `lgit serve`/`connect` |
 | | `relay.py`, `web/hosts.py` | Cổng trung chuyển trên laptop; API `/api/hosts` dùng chung với app |
 | | `export.py` | Đóng gói zip để tải tay lên Overleaf; đọc tài liệu tham khảo cục bộ khi NotebookLM hỏng |
