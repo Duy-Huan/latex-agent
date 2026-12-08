@@ -195,9 +195,10 @@ def test_nothing_changes_without_consent_or_terminal(
     installed: Path, net: Net, system: dict[str, Any]
 ) -> None:
     said: list[str] = []
-    plugins.update("notebooklm", said.append, lambda _: False)
-    assert "stays at 0.8.7" in said[-1]
-    assert not [c for c in system["calls"] if c[0] == "sudo"]
+    for name in plugins.NAMES:
+        plugins.update(name, said.append, lambda _: False)
+        assert "stays at" in said[-1]
+    assert system["calls"] == []  # nothing downloaded was run, and nothing used sudo
     system["tty"] = False
     with pytest.raises(plugins.PluginError, match="terminal"):
         plugins.update("notebooklm", said.append, yes)
@@ -306,3 +307,8 @@ def test_update_command_offers_plugins(
         .invoke(app, ["update", "--check", "--no-plugins"])
         .output.split("TeX")[-1]
     )
+
+
+def test_downloaded_code_gets_no_terminal(tmp_path: Path) -> None:
+    code = "import os, sys; print(repr(sys.stdin.read()), os.getsid(0) == os.getpid())"
+    assert plugins._run([sys.executable, "-c", code], tmp_path).split() == ["''", "True"]
