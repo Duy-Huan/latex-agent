@@ -979,3 +979,31 @@ def test_sync_only_deletes_remote_files_it_has_seen_and_git_does_not_ignore(
     _, deleted, _, _ = engine._push_to_overleaf(ol.pull.return_value)
     assert deleted == ["gone.tex"]
     ol._run.assert_called_once_with(["delete-doc", "ol", "d1"])
+
+
+def test_connection_timeouts_are_retried_but_other_errors_are_not(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    errors = ['{"error":"Socket connection timeout"}'] * 2
+
+    def run(cmd: list[str], **kwargs: object) -> subprocess.CompletedProcess[str]:
+        if errors:
+            return subprocess.CompletedProcess(cmd, 1, "", errors.pop())
+        return subprocess.CompletedProcess(cmd, 0, "done", "")
+
+    monkeypatch.setattr(subprocess, "run", run)
+    assert OverleafClient()._run(["edit"]) == "done"
+
+    errors.extend(['{"error":"Socket connection timeout"}'] * 3)
+    with pytest.raises(OverleafCommandError, match="Socket connection timeout"):
+        OverleafClient()._run(["edit"])
+
+    errors.extend(["boom", "boom"])
+    with pytest.raises(OverleafCommandError, match="boom"):
+        OverleafClient()._run(["edit"])
+    assert errors == ["boom"]
+
+
+def test_unlinked_project_says_so(tmp_path: Path) -> None:
+    with pytest.raises(OverleafCommandError, match="not linked to an Overleaf project"):
+        OverleafClient().pull("local_only", tmp_path)

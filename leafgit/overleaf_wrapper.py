@@ -65,6 +65,10 @@ TEXT_SUFFIXES = {
 }
 
 
+# The socket never opened, so nothing was sent: the command is safe to run again.
+_NOT_CONNECTED = "Socket connection timeout"
+_CONNECT_ATTEMPTS = 3
+
 _REDACTED_FLAGS = {"--cookie", "--content"}
 
 
@@ -101,6 +105,8 @@ def is_local_only(rel_posix: str) -> bool:
 
 def _validate_project_id(project_id: str) -> str:
     clean = project_id.strip()
+    if clean == "local_only":
+        raise OverleafCommandError("This project is not linked to an Overleaf project.")
     if not clean or clean.startswith("-") or any(ch.isspace() for ch in clean):
         raise ValueError(f"Invalid Overleaf project ID: {project_id!r}")
     return clean
@@ -137,6 +143,15 @@ class OverleafClient:
         self.folders: dict[str, str] = {}  # folder path -> id, from the last list_files()
 
     def _run(self, args: list[str], stdin: str | None = None) -> str:
+        for _ in range(_CONNECT_ATTEMPTS - 1):
+            try:
+                return self._run_once(args, stdin)
+            except OverleafCommandError as exc:
+                if _NOT_CONNECTED not in str(exc):
+                    raise
+        return self._run_once(args, stdin)
+
+    def _run_once(self, args: list[str], stdin: str | None) -> str:
         cmd = [self.binary, *args]
         try:
             proc = subprocess.run(
