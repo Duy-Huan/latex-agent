@@ -40,10 +40,13 @@ def test_orchestra_five_stage_workflow_and_prompts(sample_git_repo: Path) -> Non
     assert len(st2.figures) == 1
     assert st2.figures[0]["path"] == "figures/arch.pdf"
 
-    # Stage prompts for all 5 stages
+    # Stage prompts for all 5 stages; plotting prompt directs figures to images/
     for stage in ("outline", "plotting", "literature", "writing", "refinement"):
         prompt = orch.get_stage_prompt(stage)
         assert len(prompt) > 40
+    plotting_prompt = orch.get_stage_prompt("plotting")
+    assert "`images/`" in plotting_prompt
+    assert "`figures/`" not in plotting_prompt
 
     with pytest.raises(ValueError, match="Unsupported PaperOrchestra stage"):
         orch.get_stage_prompt("invalid_stage")
@@ -54,7 +57,9 @@ def test_orchestra_agent_review_improvement_and_rollback_on_degradation(
 ) -> None:
     orch = PaperOrchestra(sample_git_repo)
 
-    # Round 1: Improvement -> creates Git checkpoint commit
+    # Round 1: Improvement -> creates Git checkpoint commit (with an initial file in others/)
+    (sample_git_repo / "others").mkdir()
+    (sample_git_repo / "others" / "results.csv").write_text("epoch,loss\n1,0.5\n", encoding="utf-8")
     (sample_git_repo / "main.tex").write_text("Good draft v1\n", encoding="utf-8")
     r1 = orch.record_review(
         verdict="improvement",
@@ -66,8 +71,12 @@ def test_orchestra_agent_review_improvement_and_rollback_on_degradation(
     assert r1["checkpoint_sha"] is not None
     assert orch.status().current_stage == "refinement"
 
-    # Round 2: Degradation -> automatically rolls back main.tex to Round 1 checkpoint!
+    # Round 2: Degradation -> rolls back main.tex to Round 1 checkpoint, leaves others/ alone!
     (sample_git_repo / "main.tex").write_text("Broken degraded draft v2\n", encoding="utf-8")
+    (sample_git_repo / "others" / "results.csv").write_text(
+        "epoch,loss\n1,0.5\n2,0.2\n", encoding="utf-8"
+    )
+    (sample_git_repo / "others" / "new_run.log").write_text("run 2 ok\n", encoding="utf-8")
     r2 = orch.record_review(
         verdict="degradation",
         feedback="Introduced redundant text and dropped key theorem.",
@@ -77,6 +86,10 @@ def test_orchestra_agent_review_improvement_and_rollback_on_degradation(
     assert r2["verdict"] == "degradation"
     assert r2["rolled_back"] is True
     assert (sample_git_repo / "main.tex").read_text(encoding="utf-8") == "Good draft v1\n"
+    assert (sample_git_repo / "others" / "results.csv").read_text(encoding="utf-8") == (
+        "epoch,loss\n1,0.5\n2,0.2\n"
+    )
+    assert (sample_git_repo / "others" / "new_run.log").read_text(encoding="utf-8") == "run 2 ok\n"
 
     # Neutral verdict keeps changes without rollback
     r3 = orch.record_review(verdict="neutral", feedback="Minor wording polish.", score=8.5)

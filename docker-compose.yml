@@ -17,10 +17,11 @@ services:
       start_period: 10s
       retries: 3
     ports:
-      - "${LEAFGIT_PORT:-8765}:8765"
+      - "127.0.0.1:${LEAFGIT_PORT:-8765}:8765"
     environment:
       - LEAFGIT_CONFIG_DIR=/home/leafgit/.config/leafgit
       - LEAFGIT_PORT=8765
+      - GH_CONFIG_DIR=/home/leafgit/.config/leafgit/gh
       # Set a token when exposing Web IDE over Tailscale / remote network:
       - LEAFGIT_AUTH_TOKEN=${LEAFGIT_AUTH_TOKEN:-}
       # Extra public DNS names allowed to reach the server when no token is set:

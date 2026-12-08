@@ -170,12 +170,12 @@
     </div>
   </header>
 
-  <!-- Unified GitHub & Overleaf Accounts Modal -->
+  <!-- Unified Accounts Modal (GitHub, Overleaf, NotebookLM) -->
   <div id="authModal" onclick="if(event.target===this) closeAuthModal()" class="hidden fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4">
-    <div class="w-full max-w-lg bg-[#16161b] border border-zinc-700 rounded-2xl shadow-2xl p-5 space-y-4 text-xs text-zinc-100">
+    <div class="w-full max-w-lg max-h-[90vh] overflow-y-auto bg-[#16161b] border border-zinc-700 rounded-2xl shadow-2xl p-5 space-y-4 text-xs text-zinc-100">
       <div class="flex items-center justify-between">
         <div>
-          <h3 class="text-sm font-semibold text-zinc-100">🔐 GitHub &amp; Overleaf Accounts</h3>
+          <h3 class="text-sm font-semibold text-zinc-100">🔐 Accounts</h3>
           <p class="text-[11px] text-zinc-400">Saved locally (0600) so 3-way auto-sync runs seamlessly without permission prompts.</p>
         </div>
         <button type="button" onclick="closeAuthModal()" class="px-2 py-1 rounded hover:bg-zinc-800 text-zinc-400">✕</button>
@@ -187,14 +187,12 @@
           <span class="font-semibold text-zinc-200">GitHub (Git Push / Pull Auto-Sync)</span>
           <span id="authGithubBadge" class="text-[10px] px-2 py-0.5 rounded-full bg-zinc-800 text-zinc-400">Not connected</span>
         </div>
-        <input id="authGhTokenInput" type="password" placeholder="GitHub Personal Access Token (ghp_... or github_pat_...)" class="w-full bg-[#16161b] border border-zinc-700 rounded-lg px-2.5 py-1.5 text-xs font-mono text-zinc-100 focus:outline-none focus:border-emerald-500" />
-        <div class="grid grid-cols-2 gap-2">
-          <input id="authGhUserInput" type="text" placeholder="GitHub Username" class="bg-[#16161b] border border-zinc-700 rounded-lg px-2.5 py-1.5 text-xs text-zinc-100 focus:outline-none focus:border-emerald-500" />
-          <input id="authGhEmailInput" type="email" placeholder="Git Commit Email" class="bg-[#16161b] border border-zinc-700 rounded-lg px-2.5 py-1.5 text-xs text-zinc-100 focus:outline-none focus:border-emerald-500" />
+        <div class="flex items-center justify-between gap-2">
+          <button id="btnLoginGithub" type="button" onclick="startBrowserLogin('github')" class="px-3 py-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-zinc-100 font-medium disabled:opacity-50 disabled:cursor-not-allowed transition">Sign in with Firefox</button>
         </div>
+        <div id="loginStatusGithub" class="hidden text-[11px] text-zinc-300 space-y-1.5"></div>
         <div class="flex items-center justify-end gap-2">
           <button type="button" onclick="disconnectGithubAuth()" class="px-2.5 py-1 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-300">Disconnect</button>
-          <button id="btnSaveGithubAuth" type="button" onclick="saveGithubAuth()" class="px-3 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-semibold">Save GitHub Auth</button>
         </div>
       </div>
 
@@ -204,11 +202,39 @@
           <span class="font-semibold text-zinc-200">Overleaf Free (2-Way Sync)</span>
           <span id="authOverleafBadge" class="text-[10px] px-2 py-0.5 rounded-full bg-zinc-800 text-zinc-400">Not connected</span>
         </div>
+        <div class="flex items-center justify-between gap-2">
+          <button id="btnLoginOverleaf" type="button" onclick="startBrowserLogin('overleaf')" class="px-3 py-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-zinc-100 font-medium disabled:opacity-50 disabled:cursor-not-allowed transition">Sign in with Firefox</button>
+          <span class="text-[10px] text-zinc-500">Or paste a session cookie below</span>
+        </div>
+        <div id="loginStatusOverleaf" class="hidden text-[11px] text-zinc-300 space-y-1.5"></div>
         <input id="authOlCookieInput" type="password" placeholder="Paste overleaf_session2 cookie from Browser DevTools..." class="w-full bg-[#16161b] border border-zinc-700 rounded-lg px-2.5 py-1.5 text-xs font-mono text-zinc-100 focus:outline-none focus:border-emerald-500" />
         <div class="flex items-center justify-between gap-2">
           <span class="text-[10px] text-zinc-500">DevTools -> Application -> Cookies -> overleaf_session2</span>
           <button id="btnSaveOverleafAuth" type="button" onclick="saveOverleafAuth()" class="px-3 py-1 rounded-lg bg-sky-600 hover:bg-sky-500 text-white font-semibold">Save Overleaf Cookie</button>
         </div>
+      </div>
+
+      <!-- NotebookLM Section -->
+      <div class="p-3.5 rounded-xl bg-[#101014] border border-zinc-800 space-y-2.5">
+        <div class="flex items-center justify-between">
+          <span class="font-semibold text-zinc-200">NotebookLM (Grounded Research)</span>
+          <span id="authNotebookLMBadge" class="text-[10px] px-2 py-0.5 rounded-full bg-zinc-800 text-zinc-400">Not connected</span>
+        </div>
+        <div class="flex items-center justify-between gap-2">
+          <button id="btnLoginNotebookLM" type="button" onclick="startBrowserLogin('notebooklm')" class="px-3 py-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-zinc-100 font-medium disabled:opacity-50 disabled:cursor-not-allowed transition">Sign in with Firefox</button>
+          <span class="text-[10px] text-zinc-500">Google session for notebooklm-py</span>
+        </div>
+        <div id="loginStatusNotebookLM" class="hidden text-[11px] text-zinc-300 space-y-1.5"></div>
+      </div>
+
+      <!-- Which Overleaf project and notebook the active paper uses -->
+      <div class="p-3.5 rounded-xl bg-[#101014] border border-zinc-800 space-y-2.5">
+        <div class="flex items-center justify-between">
+          <span class="font-semibold text-zinc-200">Links of the active paper</span>
+          <span id="linksProject" class="text-[10px] text-zinc-500"></span>
+        </div>
+        <div id="linkRow-overleaf"></div>
+        <div id="linkRow-notebooklm"></div>
       </div>
 
       <div class="flex items-center justify-between pt-1">
@@ -452,7 +478,11 @@
         <input id="newProjName" type="text" placeholder="Alias (e.g. neurips2026)" class="w-full bg-slate-950 border border-slate-700 rounded px-2.5 py-1 text-xs" />
         <input id="newProjPath" type="text" placeholder="/workspace/papers/neurips2026" class="w-full bg-slate-950 border border-slate-700 rounded px-2.5 py-1 text-xs" />
         <input id="newProjOlId" type="text" placeholder="Overleaf Project ID" class="w-full bg-slate-950 border border-slate-700 rounded px-2.5 py-1 text-xs" />
-        <button onclick="addProject()" class="px-3 py-1.5 rounded bg-indigo-700 hover:bg-indigo-600 text-xs font-semibold text-white">Add Project</button>
+        <div class="flex items-center gap-2 flex-wrap">
+          <button onclick="addProject()" class="px-3 py-1.5 rounded bg-indigo-700 hover:bg-indigo-600 text-xs font-semibold text-white">Add Project</button>
+          <button id="btnOpenProject" type="button" onclick="openHostProject()" class="px-3 py-1.5 rounded bg-emerald-700 hover:bg-emerald-600 disabled:opacity-50 disabled:cursor-not-allowed text-xs font-semibold text-white transition">Open Project…</button>
+        </div>
+        <div id="openProjectStatus" class="hidden text-[11px] text-slate-300 font-mono"></div>
       </div>
     </div>
 
@@ -1346,7 +1376,10 @@
           ? 'px-3 py-1 text-xs font-medium rounded-lg bg-zinc-100 text-zinc-950 transition'
           : 'px-3 py-1 text-xs font-medium rounded-lg text-zinc-400 hover:text-zinc-100 transition';
       }
-      if (tab === 'sync') loadGitStatus();
+      if (tab === 'sync') {
+        loadGitStatus();
+        refreshHostBridgeStatus();
+      }
       if (tab === 'mcp') loadMcpTools();
       if (tab === 'bib') loadBibEntries();
       if (tab === 'agents') loadAgentSessions();
@@ -2602,8 +2635,9 @@
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ notebook_id, title }),
       });
-      if (!res.ok) return showToast('Failed to bind NotebookLM', true);
-      showToast(`Bound NotebookLM: ${title || notebook_id}`);
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok) return showToast(typeof body.detail === 'string' ? body.detail : 'Failed to bind NotebookLM', true);
+      showToast(`Linked and locked: ${body.notebook_title || notebook_id}`);
       await loadNotebookLMStatus();
     }
 
@@ -4390,37 +4424,96 @@
         olBadge.textContent = olOk ? `Connected (${st.overleaf.source})` : 'Not connected';
         olBadge.className = `text-[10px] px-2 py-0.5 rounded-full ${olOk ? 'bg-sky-950 text-sky-300 border border-sky-700/60' : 'bg-zinc-800 text-zinc-400'}`;
       }
+      const nlmBadge = document.getElementById('authNotebookLMBadge');
+      if (nlmBadge && st.notebooklm !== undefined) {
+        const nlmOk = Boolean(st.notebooklm?.connected);
+        nlmBadge.textContent = nlmOk
+          ? (st.notebooklm.source ? `Connected (${st.notebooklm.source})` : 'Connected')
+          : 'Not connected';
+        nlmBadge.className = `text-[10px] px-2 py-0.5 rounded-full ${nlmOk ? 'bg-violet-950 text-violet-300 border border-violet-700/60' : 'bg-zinc-800 text-zinc-400'}`;
+      }
+    }
+
+    const LINK_LABELS = { overleaf: 'Overleaf', notebooklm: 'Notebook' };
+
+    // Titles come from the remote account: textContent only.
+    function renderLinkRow(service, data, error) {
+      const row = document.getElementById(`linkRow-${service}`);
+      if (!row) return;
+      const make = (tag, cls, text) => {
+        const el = document.createElement(tag);
+        el.className = cls;
+        if (text !== undefined) el.textContent = text;
+        return el;
+      };
+      row.replaceChildren();
+      row.className = 'flex items-center gap-2';
+      row.append(make('span', 'w-16 shrink-0 text-zinc-400', LINK_LABELS[service]));
+      if (!data) return row.append(make('span', 'text-[11px] text-zinc-500 break-all', error || 'Loading...'));
+      document.getElementById('linksProject').textContent = data.project;
+      const button = (text, onclick) => {
+        const el = make('button', 'px-2.5 py-1 rounded-lg bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-zinc-100', text);
+        el.type = 'button';
+        el.onclick = onclick;
+        return el;
+      };
+      const { current, choices } = data;
+      if (current.locked) {
+        const name = make('span', 'flex-1 min-w-0 truncate text-zinc-100', `🔒 ${current.title || current.id}`);
+        name.title = current.id;
+        row.append(name, button('Unlock', () => {
+          if (confirm(`Unlock the ${LINK_LABELS[service]} link of ${data.project}?`)) {
+            changeLink(service, `/api/links/${service}/lock`, { method: 'DELETE' });
+          }
+        }));
+        return;
+      }
+      const select = make('select', 'flex-1 min-w-0 bg-[#16161b] border border-zinc-700 rounded-lg px-2 py-1 text-zinc-100');
+      select.append(new Option('Choose...', ''));
+      for (const item of choices) {
+        const used = item.linked_to.length ? ` (used by ${item.linked_to.join(', ')})` : '';
+        select.append(new Option(`${item.title}${used}`, item.id));
+      }
+      select.value = current.id;
+      row.append(select, button('Link & lock', () => {
+        if (!select.value) return showToast('Choose one first', true);
+        changeLink(service, `/api/links/${service}`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ remote_id: select.value }),
+        });
+      }));
+    }
+
+    async function changeLink(service, url, options) {
+      renderLinkRow(service, null);
+      const res = await fetch(url, options).catch(() => null);
+      const body = res ? await res.json().catch(() => ({})) : {};
+      if (res && res.ok) return renderLinkRow(service, body);
+      const detail = typeof body.detail === 'string' ? body.detail : 'Request failed';
+      renderLinkRow(service, null, detail);
+      if (options) showToast(detail, true);
+    }
+
+    function loadProjectLinks() {
+      for (const service of Object.keys(LINK_LABELS)) changeLink(service, `/api/links/${service}`);
     }
 
     function openAuthModal() {
       document.getElementById('authModal').classList.remove('hidden');
+      loadProjectLinks();
       loadAuthStatus();
+      refreshHostBridgeStatus();
     }
 
     function closeAuthModal() {
       document.getElementById('authModal').classList.add('hidden');
     }
 
-    async function saveGithubAuth() {
-      const token = (document.getElementById('authGhTokenInput').value || '').trim();
-      const username = (document.getElementById('authGhUserInput').value || '').trim();
-      const email = (document.getElementById('authGhEmailInput').value || '').trim();
-      if (!token) return showToast('Enter a GitHub PAT first', true);
-      const res = await fetch('/api/auth/github', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ token, username, email }),
-      });
-      if (!res.ok) return showToast('Failed to save GitHub PAT', true);
-      document.getElementById('authGhTokenInput').value = '';
-      await loadAuthStatus();
-      showToast('GitHub PAT saved securely (0600) for auto-sync!');
-    }
-
     async function disconnectGithubAuth() {
       await fetch('/api/auth/github', { method: 'DELETE' });
       await loadAuthStatus();
-      showToast('Disconnected GitHub PAT');
+      showToast('Signed out of GitHub');
     }
 
     async function saveOverleafAuth() {
@@ -4447,6 +4540,449 @@
     }
 
     loadAuthStatus();
+
+    // ------------------------------------------------------------------
+    // Host Bridge: Browser Sign-In (Firefox) & Open Project from Host
+    // ------------------------------------------------------------------
+    const BROWSER_LOGIN_POLL_MS = 2000;
+    const BROWSER_LOGIN_TIMEOUT_MS = 6 * 60 * 1000;
+    const OPEN_PROJECT_POLL_MS = 2000;
+    const OPEN_PROJECT_TIMEOUT_MS = 3 * 60 * 1000;
+    const HOST_BRIDGE_LOGIN_TOOLTIP = 'Install the LeafGit RPM on the host to sign in with Firefox';
+    const HOST_BRIDGE_PROJECT_TOOLTIP = 'Install the LeafGit RPM on the host to open projects from the host';
+    const BROWSER_LOGIN_CONFIG = {
+      github: { btnId: 'btnLoginGithub', statusId: 'loginStatusGithub', label: 'GitHub' },
+      overleaf: { btnId: 'btnLoginOverleaf', statusId: 'loginStatusOverleaf', label: 'Overleaf' },
+      notebooklm: { btnId: 'btnLoginNotebookLM', statusId: 'loginStatusNotebookLM', label: 'NotebookLM' },
+    };
+
+    let hostBridgeAvailable = false;
+    const browserLoginPolls = {};
+    let openProjectPoll = null;
+
+    function updateHostBridgeButtons() {
+      for (const [provider, cfg] of Object.entries(BROWSER_LOGIN_CONFIG)) {
+        const btn = document.getElementById(cfg.btnId);
+        if (!btn) continue;
+        // GitHub also works without the host helper: type the code in any browser.
+        if (!hostBridgeAvailable && provider !== 'github') {
+          btn.disabled = true;
+          btn.title = HOST_BRIDGE_LOGIN_TOOLTIP;
+        } else {
+          btn.disabled = Boolean(browserLoginPolls[provider]);
+          btn.title = '';
+        }
+      }
+      const openBtn = document.getElementById('btnOpenProject');
+      if (openBtn) {
+        if (!hostBridgeAvailable) {
+          openBtn.disabled = true;
+          openBtn.title = HOST_BRIDGE_PROJECT_TOOLTIP;
+        } else {
+          openBtn.disabled = Boolean(openProjectPoll);
+          openBtn.title = '';
+        }
+      }
+    }
+
+    async function refreshHostBridgeStatus() {
+      let available = false;
+      try {
+        const res = await fetch('/api/host/status');
+        if (res.ok) {
+          const data = await res.json();
+          available = Boolean(data && data.bridge);
+        }
+      } catch (_) {
+        available = false;
+      }
+      hostBridgeAvailable = available;
+      updateHostBridgeButtons();
+      return available;
+    }
+
+    async function copyTextToClipboard(text, toastMsg) {
+      try {
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          await navigator.clipboard.writeText(text);
+          showToast(toastMsg);
+          return;
+        }
+      } catch (_) {
+        // Fallback below
+      }
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      ta.setAttribute('readonly', '');
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      try {
+        document.execCommand('copy');
+        showToast(toastMsg);
+      } catch (_) {
+        showToast('Could not copy to clipboard', true);
+      } finally {
+        document.body.removeChild(ta);
+      }
+    }
+
+    function renderBrowserLoginStatus(provider, state, message, userCode) {
+      const cfg = BROWSER_LOGIN_CONFIG[provider];
+      if (!cfg) return;
+      const el = document.getElementById(cfg.statusId);
+      if (!el) return;
+      el.classList.remove('hidden');
+      el.textContent = '';
+
+      const row = document.createElement('div');
+      row.className = 'flex items-center gap-1.5 flex-wrap';
+
+      const pill = document.createElement('span');
+      const stateText = typeof state === 'string' && state ? state : 'pending';
+      let pillClass = 'px-1.5 py-0.5 rounded font-mono text-[10px] border ';
+      let msgClass = 'text-[11px] ';
+      if (stateText === 'success') {
+        pillClass += 'bg-emerald-950 text-emerald-300 border-emerald-700/60';
+        msgClass += 'text-emerald-300';
+      } else if (stateText === 'error') {
+        pillClass += 'bg-rose-950 text-rose-300 border-rose-700/60';
+        msgClass += 'text-rose-300';
+      } else {
+        pillClass += 'bg-amber-950 text-amber-300 border-amber-700/60';
+        msgClass += 'text-zinc-300';
+      }
+      pill.className = pillClass;
+      pill.textContent = stateText;
+      row.appendChild(pill);
+
+      const defaultMsg = stateText === 'waiting'
+        ? 'Complete sign-in in Firefox…'
+        : stateText === 'success'
+        ? `${cfg.label} signed in`
+        : stateText === 'error'
+        ? 'Sign-in failed'
+        : 'Waiting for host helper…';
+      const msgSpan = document.createElement('span');
+      msgSpan.className = msgClass;
+      msgSpan.textContent = (typeof message === 'string' && message) ? message : defaultMsg;
+      row.appendChild(msgSpan);
+
+      el.appendChild(row);
+
+      if (typeof userCode === 'string' && userCode) {
+        const codeBox = document.createElement('div');
+        codeBox.className = 'flex items-center justify-between gap-2 px-2.5 py-2 rounded-lg bg-[#16161b] border border-zinc-700';
+
+        const left = document.createElement('div');
+        left.className = 'space-y-0.5 min-w-0';
+
+        const hint = document.createElement('div');
+        hint.className = 'text-[10px] text-zinc-400';
+        hint.textContent = 'One-time code (github.com/login/device)';
+        left.appendChild(hint);
+
+        const codeEl = document.createElement('code');
+        codeEl.className = 'block text-base font-mono font-bold tracking-widest text-emerald-300 select-all';
+        codeEl.textContent = userCode;
+        left.appendChild(codeEl);
+
+        const copyBtn = document.createElement('button');
+        copyBtn.type = 'button';
+        copyBtn.className = 'px-2.5 py-1 rounded-lg bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-[11px] font-medium text-zinc-100 shrink-0';
+        copyBtn.textContent = 'Copy';
+        copyBtn.addEventListener('click', () => {
+          copyTextToClipboard(userCode, 'Copied device code');
+        });
+
+        codeBox.appendChild(left);
+        codeBox.appendChild(copyBtn);
+        el.appendChild(codeBox);
+      }
+    }
+
+    function stopBrowserLoginPoll(provider) {
+      const poll = browserLoginPolls[provider];
+      if (!poll) return;
+      poll.cancelled = true;
+      if (poll.timerId) clearTimeout(poll.timerId);
+      delete browserLoginPolls[provider];
+    }
+
+    async function startBrowserLogin(provider) {
+      const cfg = BROWSER_LOGIN_CONFIG[provider];
+      if (!cfg) return;
+      if (browserLoginPolls[provider]) return;
+
+      const poll = {
+        timerId: null,
+        cancelled: false,
+        startedAt: Date.now(),
+        lastRenderKey: '',
+      };
+      browserLoginPolls[provider] = poll;
+      updateHostBridgeButtons();
+      renderBrowserLoginStatus(provider, 'pending', 'Starting Firefox sign-in…', null);
+
+      let res;
+      try {
+        res = await fetch('/api/auth/browser-login', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ provider }),
+        });
+      } catch (_) {
+        stopBrowserLoginPoll(provider);
+        renderBrowserLoginStatus(provider, 'error', 'Could not reach LeafGit server.', null);
+        updateHostBridgeButtons();
+        return;
+      }
+
+      if (!res.ok) {
+        const errData = await res.json().catch(() => ({}));
+        const detail = typeof errData.detail === 'string' && errData.detail
+          ? errData.detail
+          : `Failed to start sign-in (HTTP ${res.status})`;
+        stopBrowserLoginPoll(provider);
+        renderBrowserLoginStatus(provider, 'error', detail, null);
+        updateHostBridgeButtons();
+        return;
+      }
+
+      const initData = await res.json().catch(() => ({}));
+      const initState = typeof initData.state === 'string' && initData.state ? initData.state : 'pending';
+      const initMsg = typeof initData.message === 'string' ? initData.message : '';
+      const initCode = typeof initData.user_code === 'string' && initData.user_code ? initData.user_code : null;
+      poll.lastRenderKey = `${initState}\0${initMsg}\0${initCode || ''}`;
+      renderBrowserLoginStatus(provider, initState, initMsg, initCode);
+
+      const scheduleNext = () => {
+        if (poll.cancelled || browserLoginPolls[provider] !== poll) return;
+        poll.timerId = setTimeout(pollOnce, BROWSER_LOGIN_POLL_MS);
+      };
+
+      const pollOnce = async () => {
+        if (poll.cancelled || browserLoginPolls[provider] !== poll) return;
+        if (Date.now() - poll.startedAt >= BROWSER_LOGIN_TIMEOUT_MS) {
+          stopBrowserLoginPoll(provider);
+          renderBrowserLoginStatus(provider, 'error', 'Timed out waiting for sign-in.', null);
+          updateHostBridgeButtons();
+          return;
+        }
+
+        let pollRes;
+        try {
+          pollRes = await fetch(`/api/auth/browser-login/${encodeURIComponent(provider)}`);
+        } catch (_) {
+          scheduleNext();
+          return;
+        }
+
+        if (!pollRes.ok) {
+          scheduleNext();
+          return;
+        }
+
+        let data;
+        try {
+          data = await pollRes.json();
+        } catch (_) {
+          scheduleNext();
+          return;
+        }
+
+        if (poll.cancelled || browserLoginPolls[provider] !== poll) return;
+
+        const state = typeof data.state === 'string' ? data.state : '';
+        const message = typeof data.message === 'string' ? data.message : '';
+        const userCode = typeof data.user_code === 'string' && data.user_code ? data.user_code : null;
+        const renderKey = `${state}\0${message}\0${userCode || ''}`;
+        if (renderKey !== poll.lastRenderKey) {
+          poll.lastRenderKey = renderKey;
+          renderBrowserLoginStatus(provider, state, message, userCode);
+        }
+
+        if (state === 'success') {
+          stopBrowserLoginPoll(provider);
+          updateHostBridgeButtons();
+          showToast(message || `${cfg.label} signed in`);
+          await loadAuthStatus();
+          loadProjectLinks();
+          return;
+        }
+
+        if (state === 'error') {
+          stopBrowserLoginPoll(provider);
+          updateHostBridgeButtons();
+          return;
+        }
+
+        scheduleNext();
+      };
+
+      scheduleNext();
+    }
+
+    function setOpenProjectStatus(message, tone = 'info') {
+      const el = document.getElementById('openProjectStatus');
+      if (!el) return;
+      el.classList.remove('hidden');
+      const toneClass = tone === 'success'
+        ? 'text-emerald-300'
+        : tone === 'error'
+        ? 'text-rose-300'
+        : tone === 'amber'
+        ? 'text-amber-300'
+        : 'text-slate-300';
+      el.className = `text-[11px] font-mono ${toneClass}`;
+      el.textContent = message;
+    }
+
+    function stopOpenProjectPoll() {
+      if (!openProjectPoll) return;
+      openProjectPoll.cancelled = true;
+      if (openProjectPoll.timerId) clearTimeout(openProjectPoll.timerId);
+      openProjectPoll = null;
+    }
+
+    async function openHostProject() {
+      if (openProjectPoll) return;
+      if (!confirm('LeafGit restarts to mount the project. Running terminals and compiles are interrupted. Continue?')) {
+        return;
+      }
+
+      const rawName = (document.getElementById('newProjName')?.value || '').trim();
+      const rawPath = (document.getElementById('newProjPath')?.value || '').trim();
+      const rawOlId = (document.getElementById('newProjOlId')?.value || '').trim();
+      const payload = {
+        path: rawPath || null,
+        name: rawName || null,
+        overleaf_id: rawOlId || null,
+      };
+
+      const poll = {
+        timerId: null,
+        cancelled: false,
+        startedAt: Date.now(),
+      };
+      openProjectPoll = poll;
+      updateHostBridgeButtons();
+      setOpenProjectStatus(rawPath ? 'Opening project…' : 'Opening host folder picker…', 'amber');
+
+      let res;
+      try {
+        res = await fetch('/api/host/open-project', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload),
+        });
+      } catch (_) {
+        stopOpenProjectPoll();
+        updateHostBridgeButtons();
+        setOpenProjectStatus('Could not reach LeafGit server.', 'error');
+        showToast('Could not reach LeafGit server.', true);
+        return;
+      }
+
+      if (!res.ok) {
+        const errData = await res.json().catch(() => ({}));
+        const detail = typeof errData.detail === 'string' && errData.detail
+          ? errData.detail
+          : `Failed to open project (HTTP ${res.status})`;
+        stopOpenProjectPoll();
+        updateHostBridgeButtons();
+        setOpenProjectStatus(detail, 'error');
+        showToast(detail, true);
+        return;
+      }
+
+      const scheduleNext = () => {
+        if (poll.cancelled || openProjectPoll !== poll) return;
+        poll.timerId = setTimeout(pollOnce, OPEN_PROJECT_POLL_MS);
+      };
+
+      const pollOnce = async () => {
+        if (poll.cancelled || openProjectPoll !== poll) return;
+        if (Date.now() - poll.startedAt >= OPEN_PROJECT_TIMEOUT_MS) {
+          stopOpenProjectPoll();
+          updateHostBridgeButtons();
+          setOpenProjectStatus('Timed out waiting for LeafGit to reopen.', 'error');
+          showToast('Timed out waiting for project to open', true);
+          return;
+        }
+
+        let pollRes;
+        try {
+          pollRes = await fetch('/api/host/open-project');
+        } catch (_) {
+          setOpenProjectStatus('Restarting LeafGit…', 'amber');
+          scheduleNext();
+          return;
+        }
+
+        if (pollRes.status >= 500) {
+          setOpenProjectStatus('Restarting LeafGit…', 'amber');
+          scheduleNext();
+          return;
+        }
+
+        if (!pollRes.ok) {
+          const errData = await pollRes.json().catch(() => ({}));
+          const detail = typeof errData.detail === 'string' && errData.detail
+            ? errData.detail
+            : `Failed to open project (HTTP ${pollRes.status})`;
+          stopOpenProjectPoll();
+          updateHostBridgeButtons();
+          setOpenProjectStatus(detail, 'error');
+          showToast(detail, true);
+          return;
+        }
+
+        let data;
+        try {
+          data = await pollRes.json();
+        } catch (_) {
+          setOpenProjectStatus('Restarting LeafGit…', 'amber');
+          scheduleNext();
+          return;
+        }
+
+        if (poll.cancelled || openProjectPoll !== poll) return;
+
+        const state = typeof data.state === 'string' ? data.state : '';
+        const message = typeof data.message === 'string' ? data.message : '';
+        const projName = typeof data.name === 'string' ? data.name : '';
+        const projPath = typeof data.path === 'string' ? data.path : '';
+
+        if (state === 'success') {
+          stopOpenProjectPoll();
+          const target = projName || projPath;
+          const doneMsg = message || (target ? `Opened project ${target}` : 'Project opened');
+          setOpenProjectStatus(doneMsg, 'success');
+          showToast(doneMsg);
+          setTimeout(() => window.location.reload(), 600);
+          return;
+        }
+
+        if (state === 'error') {
+          stopOpenProjectPoll();
+          updateHostBridgeButtons();
+          const errMsg = message || 'Failed to open project';
+          setOpenProjectStatus(errMsg, 'error');
+          showToast(errMsg, true);
+          return;
+        }
+
+        const waitMsg = message || (state === 'waiting' ? 'Waiting for folder selection…' : 'Opening project…');
+        setOpenProjectStatus(waitMsg, 'amber');
+        scheduleNext();
+      };
+
+      scheduleNext();
+    }
+
+    refreshHostBridgeStatus();
 
     // ── v1.4.0 Pillar A: GitTree Active Worktrees Monitor & Stale-TeX Guard ─────────
     let _staleWarningBranch = '';

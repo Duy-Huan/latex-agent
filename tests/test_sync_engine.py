@@ -93,6 +93,7 @@ def test_three_way_sync_auto_merges_non_overlapping_edits(
         src: Path,
         files: list[str] | None = None,
         mirror: bool = True,
+        **_: object,
     ) -> list[str]:
         pushed_files.append(files)
         return files or ["main.tex"]

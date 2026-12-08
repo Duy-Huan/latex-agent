@@ -3,16 +3,19 @@
 from __future__ import annotations
 
 import contextlib
+import json
 import logging
 import re
+import sys
 from collections.abc import Iterator
 from pathlib import Path
-from typing import cast
+from typing import Any, cast
 
 import typer
 import uvicorn
 from rich.console import Console
 from rich.table import Table
+from rich.text import Text
 
 from leafgit.compiler import LatexCompiler
 from leafgit.event_bus import EventBus, SyncEvent
@@ -26,6 +29,7 @@ from leafgit.registry import (
     ProjectConfig,
     ProjectNotFoundError,
     ProjectRegistry,
+    RegistryError,
 )
 
 app = typer.Typer(
@@ -66,6 +70,8 @@ app.add_typer(auth_app, name="auth")
 
 nlm_app = typer.Typer(help="NotebookLM (notebooklm-py) grounded research bridge.")
 app.add_typer(nlm_app, name="nlm")
+overleaf_app = typer.Typer(help="The signed-in Overleaf account.", no_args_is_help=True)
+app.add_typer(overleaf_app, name="overleaf")
 
 orca_app = typer.Typer(help="Decoupled Orca Pool interface (connects to external ai-agents box).")
 app.add_typer(orca_app, name="orca")
@@ -501,18 +507,21 @@ def auth_status_cmd() -> None:
 
 @auth_app.command("github")
 def auth_github_cmd(
-    token: str = typer.Option(..., "--token", "-t", help="GitHub Personal Access Token (PAT)."),
-    username: str = typer.Option("", "--user", "-u", help="GitHub username."),
-    email: str = typer.Option("", "--email", "-e", help="Git commit email."),
+    logout: bool = typer.Option(False, "--logout", help="Sign out instead."),
 ) -> None:
-    """Save GitHub PAT securely (0600) and configure git credential-store for auto-sync."""
+    """Sign in to GitHub with `gh auth login` (or out); LeafGit's Git then uses it."""
     from leafgit.auth_manager import AuthManager
+    from leafgit.host_bridge import HostBridge, HostBridgeError
 
-    with _cli_errors(ValueError):
-        res = AuthManager().save_github_auth(token=token, username=username, email=email)
-    console.print(
-        f"[green]GitHub credentials saved[/green] ({res['username']} / {res['token_masked']})"
-    )
+    if logout:
+        AuthManager().clear_github_auth()
+        console.print("Signed out of GitHub.")
+        return
+    with _cli_errors(HostBridgeError):
+        user = HostBridge().github_login(
+            lambda text: console.print(text, markup=False, soft_wrap=True)
+        )
+    console.print(f"[green]Signed in to GitHub as {user}.[/green]")
 
 
 @auth_app.command("overleaf")
@@ -525,6 +534,18 @@ def auth_overleaf_cmd(
     with _cli_errors(ValueError, OverleafError):
         res = AuthManager().save_overleaf_auth(cookie=cookie)
     console.print(f"[green]Overleaf cookie saved[/green] ({res['cookie_masked']})")
+
+
+@auth_app.command("import-browser", hidden=True)
+def auth_import_browser_cmd(
+    provider: str = typer.Argument(..., help="overleaf|notebooklm"),
+) -> None:
+    """Save a session from browser cookies (JSON on stdin); used by the host's Firefox sign-in."""
+    from leafgit.host_bridge import HostBridge, HostBridgeError
+
+    with _cli_errors(HostBridgeError):
+        HostBridge().import_cookies(provider, sys.stdin.read())
+    console.print(f"[green]Signed in to {provider}.[/green]")
 
 
 @review_app.command("import")
@@ -568,13 +589,188 @@ def login(
     cookie: str = typer.Option(..., "--cookie", help="Overleaf overleaf_session2 cookie value."),
 ) -> None:
     """Authenticate overleaf-cli using an Overleaf session cookie."""
-    client = OverleafClient()
+    from leafgit.auth_manager import AuthManager
+
     try:
-        client.login_cookie(cookie)
-    except OverleafError as exc:
+        AuthManager().save_overleaf_auth(cookie, client=OverleafClient())
+    except (OverleafError, ValueError) as exc:
         console.print(f"[red]Login failed:[/red] {exc}")
         raise typer.Exit(code=1) from exc
     console.print("[green]Overleaf session saved successfully.[/green]")
+
+
+def _project_row(proj: ProjectConfig, active: bool) -> dict[str, object]:
+    """One line of `lgit ps`: where a project is and whether it can be worked on."""
+    row: dict[str, object] = {
+        "name": proj.name,
+        "active": active,
+        "path": proj.local_path,
+        "main_tex": proj.main_tex,
+        "overleaf_id": None if proj.overleaf_id in ("", "none", "local_only") else proj.overleaf_id,
+        "overleaf_name": proj.overleaf_name or None,
+        "overleaf_locked": proj.overleaf_locked,
+        "notebook_id": None,
+        "notebook_title": None,
+        "notebook_locked": False,
+        "state": "missing",  # not mounted into the container, or deleted
+        "branch": None,
+        "changes": None,
+    }
+    if proj.path.is_dir():
+        from leafgit.links import current
+
+        notebook = current(proj)["notebooklm"]
+        row.update(
+            notebook_id=notebook["id"] or None,
+            notebook_title=notebook["title"] or None,
+            notebook_locked=notebook["locked"],
+        )
+        try:
+            status = GitManager(proj.path).status()
+        except (GitError, OSError):
+            row["state"] = "no git"
+        else:
+            changed = {*status.modified, *status.untracked, *status.staged}
+            row.update(state="ok", branch=status.branch, changes=len(changed))
+    return row
+
+
+def _link_cell(remote_id: object, title: object, locked: object) -> str:
+    if not remote_id:
+        return "-"
+    return f"{title or 'linked'}{' (locked)' if locked else ''}"
+
+
+def _require_person() -> None:
+    """Linking is the author's choice: an agent's shell has no terminal to answer on."""
+    if not sys.stdin.isatty():
+        console.print(
+            "[red]Only the author links or unlocks a paper.[/red] Run this in a terminal, "
+            "or use the Accounts dialog of the Web UI."
+        )
+        raise typer.Exit(code=1)
+
+
+@contextlib.contextmanager
+def _link_errors() -> Iterator[None]:
+    from leafgit.notebooklm_bridge import NotebookLMError
+
+    with _cli_errors(ValueError, OverleafError, NotebookLMError, RegistryError):
+        yield
+
+
+def _show_choices(service: str, as_json: bool) -> list[dict[str, Any]]:
+    from leafgit.links import choices
+
+    with _link_errors():
+        found = choices(ProjectRegistry(), service, OverleafClient())
+    if as_json:
+        typer.echo(json.dumps(found, ensure_ascii=False, indent=2))
+        return found
+    table = Table(box=None, pad_edge=False)
+    for title in ("#", "ID", "TITLE", "USED BY"):
+        table.add_column(title, overflow="fold")
+    for number, item in enumerate(found, 1):
+        table.add_row(
+            str(number),
+            Text(item["id"]),
+            Text(item["title"]),
+            Text(", ".join(item["linked_to"]) or "-"),
+        )
+    console.print(table)
+    return found
+
+
+@overleaf_app.command("list")
+def overleaf_list_cmd(
+    as_json: bool = typer.Option(False, "--json", help="Machine-readable output."),
+) -> None:
+    """List the Overleaf projects of the signed-in account."""
+    _show_choices("overleaf", as_json)
+
+
+@nlm_app.command("list")
+def nlm_list_cmd(
+    as_json: bool = typer.Option(False, "--json", help="Machine-readable output."),
+) -> None:
+    """List the notebooks of the signed-in NotebookLM account."""
+    _show_choices("notebooklm", as_json)
+
+
+@app.command("link")
+def link_cmd(
+    service: str = typer.Argument(..., help="overleaf|notebooklm"),
+    remote_id: str | None = typer.Argument(None, help="ID to link (default: pick from a list)."),
+    project: str | None = typer.Option(None, "--project", "-p", help="Target project name."),
+) -> None:
+    """Pick the paper's Overleaf project or notebook and lock it (asks in a terminal)."""
+    from leafgit.links import link
+
+    _require_person()
+    proj = _get_project(project)
+    if remote_id is None:
+        found = _show_choices(service, False)
+        number = typer.prompt(f"Number to link to '{proj.name}'", type=int)
+        if not 1 <= number <= len(found):
+            console.print("[red]No such number.[/red]")
+            raise typer.Exit(code=1)
+        remote_id = found[number - 1]["id"]
+    with _link_errors():
+        done = link(ProjectRegistry(), proj.name, service, remote_id, OverleafClient())
+    console.print(
+        f"Linked '{done['project']}' to {done['service']} '{done['title']}' "
+        f"({done['id']}) and locked it.",
+        markup=False,
+    )
+
+
+@app.command("unlock")
+def unlock_cmd(
+    service: str = typer.Argument(..., help="overleaf|notebooklm"),
+    project: str | None = typer.Option(None, "--project", "-p", help="Target project name."),
+) -> None:
+    """Allow a paper's link to be changed again (asks in a terminal)."""
+    from leafgit.links import unlock
+
+    _require_person()
+    proj = _get_project(project)
+    if typer.prompt(f"Type the project name to unlock its {service} link") != proj.name:
+        console.print("Nothing changed.")
+        raise typer.Exit(code=1)
+    with _link_errors():
+        unlock(ProjectRegistry(), proj.name, service)
+    console.print(f"Unlocked. Link another one with: lgit link {service} -p {proj.name}")
+
+
+@app.command("ps")
+def ps_cmd(
+    as_json: bool = typer.Option(False, "--json", help="Machine-readable output for agents."),
+) -> None:
+    """List registered projects and their state, like `podman ps`."""
+    reg = ProjectRegistry()
+    active = reg.get_active()
+    current = active.name if active else None
+    rows = [_project_row(p, p.name == current) for p in reg.list_projects()]
+    if as_json:
+        typer.echo(json.dumps(rows, ensure_ascii=False, indent=2))
+        return
+    if not rows:
+        console.print("No projects registered. Run `lgit register` inside a paper repo.")
+        return
+    table = Table(box=None, pad_edge=False)
+    for title in ("NAME", "STATE", "BRANCH", "CHANGES", "OVERLEAF", "NOTEBOOK", "PATH"):
+        table.add_column(title, overflow="fold")
+    for row in rows:
+        table.add_row(
+            f"{row['name']}{' *' if row['active'] else ''}",
+            str(row["state"]),
+            str(row["branch"] or "-"),
+            "-" if row["changes"] is None else str(row["changes"]),
+            _link_cell(row["overleaf_id"], row["overleaf_name"], row["overleaf_locked"]),
+            _link_cell(row["notebook_id"], row["notebook_title"], row["notebook_locked"]),
+            str(row["path"]),
+        )
+    console.print(table)
 
 
 @app.command("status")
@@ -997,7 +1193,7 @@ def bootstrap_cmd(
 def repo_init_lfs(
     project: str | None = typer.Option(None, "--project", "-p", help="Target project name."),
 ) -> None:
-    """Configure .gitattributes for Git LFS on large attachments & logs in .paper_materials/."""
+    """Configure Git LFS for large files in .paper_materials/ and others/."""
     proj = _get_project(project)
     attrs = proj.path / ".gitattributes"
     rules = [
@@ -1006,12 +1202,90 @@ def repo_init_lfs(
         ".paper_materials/**/*.webp filter=lfs diff=lfs merge=lfs -text",
         ".paper_materials/**/*.csv filter=lfs diff=lfs merge=lfs -text",
     ]
+    rules += [
+        f"others/**/*.{suffix} filter=lfs diff=lfs merge=lfs -text"
+        for suffix in [
+            "bin",
+            "csv",
+            "gz",
+            "h5",
+            "mat",
+            "npy",
+            "npz",
+            "parquet",
+            "pdf",
+            "pkl",
+            "png",
+            "tar",
+            "zip",
+        ]
+    ]
     existing = attrs.read_text(encoding="utf-8", errors="replace") if attrs.is_file() else ""
     to_add = [r for r in rules if r not in existing]
     if to_add:
         prefix = existing + ("\n" if existing and not existing.endswith("\n") else "")
         atomic_write_text(attrs, prefix + "\n".join(to_add) + "\n")
     console.print(f"[green]Git LFS rules ready in {attrs} ({len(to_add)} added).[/green]")
+
+
+def _layout_targets(path: Path | None, project: str | None, every: bool) -> list[tuple[Path, str]]:
+    """(repo folder, main file) pairs: all projects, one project, or the repo around `path`."""
+    if every:
+        return [(p.path, p.main_tex) for p in ProjectRegistry().list_projects()]
+    if project:
+        proj = _get_project(project)
+        return [(proj.path, proj.main_tex)]
+    here = (path or Path.cwd()).expanduser().resolve()
+    root = next((f for f in (here, *here.parents) if (f / ".git").exists()), here)
+    known = {p.path: p.main_tex for p in ProjectRegistry().list_projects()}
+    return [(root, known.get(root, "main.tex"))]
+
+
+@repo_app.command("init")
+def repo_init_cmd(
+    path: Path | None = typer.Argument(None, help="Repo folder (default: here)."),
+    project: str | None = typer.Option(None, "--project", "-p", help="Target project name."),
+    title: str = typer.Option("", "--title", help="Title for a new main.tex."),
+    kind: str = typer.Option("paper", "--type", help="paper|thesis, for a new project."),
+) -> None:
+    """Add what the standard paper tree lacks; existing files are never changed or moved."""
+    from leafgit.repo_layout import ProjectKind, RepoLayoutError, init_layout
+
+    root, main_tex = _layout_targets(path, project, False)[0]
+    with _cli_errors(RepoLayoutError, OSError, UnicodeDecodeError):
+        created = init_layout(root, title, main_tex, cast(ProjectKind, kind))
+    for rel in created:
+        console.print(f"  + {rel}", markup=False)
+    console.print(f"[green]Standard layout ready[/green] ({len(created)} added or extended).")
+
+
+@repo_app.command("check")
+def repo_check_cmd(
+    path: Path | None = typer.Argument(None, help="Repo folder (default: here)."),
+    project: str | None = typer.Option(None, "--project", "-p", help="Target project name."),
+    every: bool = typer.Option(False, "--all", help="Check every registered project."),
+    strict: bool = typer.Option(False, "--strict", help="Fail on warnings too."),
+) -> None:
+    """Report where a paper repo differs from the standard tree (exit code 1 on errors)."""
+    from leafgit.repo_layout import RepoLayoutError, check_layout
+
+    failed = False
+    for root, main_tex in _layout_targets(path, project, every):
+        console.print(f"{root}", markup=False, soft_wrap=True)
+        try:
+            found = check_layout(root, main_tex)
+        except (RepoLayoutError, OSError) as exc:
+            console.print(f"  error: {exc}", markup=False, soft_wrap=True)
+            failed = True
+            continue
+        for item in found:
+            line = f"  {item.level}: {item.path}: {item.message}"
+            console.print(line, markup=False, soft_wrap=True)
+        if not found:
+            console.print("  matches the standard layout")
+        failed = failed or any(strict or item.level == "error" for item in found)
+    if failed:
+        raise typer.Exit(code=1)
 
 
 @nlm_app.command("status")
@@ -1039,22 +1313,10 @@ def nlm_status_cmd(
 @nlm_app.command("bind")
 def nlm_bind_cmd(
     notebook_id: str = typer.Argument(..., help="Google NotebookLM notebook ID."),
-    title: str = typer.Option("", "--title", "-t", help="Optional notebook title."),
-    url: str = typer.Option("", "--url", help="Optional full NotebookLM URL."),
     project: str | None = typer.Option(None, "--project", "-p", help="Target project name."),
 ) -> None:
-    """Bind the active paper repository 1-to-1 to a Google NotebookLM notebook."""
-    from leafgit.notebooklm_bridge import NotebookLMBridge
-
-    proj = _get_project(project)
-    with _cli_errors(ValueError):
-        st = NotebookLMBridge(proj.path).bind_notebook(
-            notebook_id=notebook_id, title=title, url=url
-        )
-    console.print(
-        f"[green]Bound '{proj.name}' -> NotebookLM '{st['notebook_title']}'[/green] "
-        f"({st['notebook_url']})"
-    )
+    """Same as `lgit link notebooklm <id>`."""
+    link_cmd("notebooklm", notebook_id, project)
 
 
 @nlm_app.command("sync")

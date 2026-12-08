@@ -13,6 +13,7 @@ from pydantic import BaseModel, Field
 from leafgit.fsutil import atomic_write_text
 from leafgit.git_ops import GitManager
 from leafgit.materials import MATERIALS_DIR_NAME, MaterialsManager
+from leafgit.overleaf_wrapper import DATA_DIR
 
 _GIT_SHA_RE = re.compile(r"^[0-9a-fA-F]{7,40}$")
 
@@ -122,7 +123,7 @@ class PaperOrchestra:
                 f"[PaperOrchestra Step 2 — Plotting Agent]\n"
                 f"Outline keys: {list(state.outline_json.keys())}.\n"
                 "Generate publication-quality figures/diagrams from `.paper_materials/"
-                "02_experimental_logs/` into `figures/` and register each via "
+                "02_experimental_logs/` into `images/` and register each via "
                 "`orchestra_register_figure(path, caption, source_script)`."
             ),
             "literature": (
@@ -158,7 +159,8 @@ class PaperOrchestra:
         """
         self.git.auto_backup("pre-rollback")
         discarded = self.git._run(["rev-parse", "--short", "HEAD"])
-        keep = [":(exclude).paper_materials", ":(exclude).leafgit"]
+        # Inputs and data are not part of the draft being judged.
+        keep = [f":(exclude){name}" for name in (".paper_materials", ".leafgit", DATA_DIR)]
         self.git._run(["restore", f"--source={sha}", "--staged", "--worktree", "--", ".", *keep])
         self.git.commit(f"chore(orchestra): roll back to {sha}", add_all=False)
         return discarded

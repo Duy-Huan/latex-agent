@@ -1,22 +1,60 @@
 # LeafGit AI Agent Operating Guide (`claude` CLI & `agy` CLI)
 
-This repository is managed by **LeafGit (`lgit`)** with Dual-Mode MCP (`stdio` + `SSE/HTTP`) and the **PaperOrchestra** 5-stage scientific writing pipeline.
+This repository is managed by **LeafGit (`lgit`)** with Dual-Mode MCP (Streamable HTTP `/mcp`, SSE `/mcp/sse`, and `stdio`) and the **PaperOrchestra** 5-stage scientific writing pipeline.
 
-## 1. Connect via MCP SSE/HTTP
+## 1. Connect via MCP & Register the Repository
 
-Configure your AI CLI to connect to the running LeafGit container (`:8765`):
+Run `leafgit mcp-config` on the host to print the exact client configuration. With the Fedora RPM install, LeafGit serves MCP over Streamable HTTP at **`http://127.0.0.1:8090/mcp`** (Web UI at `http://127.0.0.1:8080`; development `docker-compose.yml` uses `http://localhost:8765/mcp`):
 
 - **Claude Code (`claude` CLI):**
   ```bash
-  claude mcp add --transport sse leafgit "http://localhost:8765/mcp/sse?agent=claude"
+  claude mcp add --transport http leafgit "http://127.0.0.1:8090/mcp?agent=claude"
   ```
-- **Antigravity (`agy` CLI):**
-  `agy` speaks Streamable HTTP, not SSE:
-  ```bash
-  agy mcp add leafgit "http://localhost:8765/mcp/http?agent=agy"
+- **Antigravity (`agy` CLI):** add to `mcp_config.json`:
+  ```json
+  {
+    "mcpServers": {
+      "leafgit": {
+        "type": "http",
+        "url": "http://127.0.0.1:8090/mcp?agent=agy"
+      }
+    }
+  }
   ```
 
-## 2. Mandatory Skills, PaperOrchestra & TikZ Rules
+**Discover & select the project first:** Before running project-scoped commands or edits, inspect the registered projects with **`lgit ps --json`** (CLI) or **`list_projects()`** (MCP). `lgit ps [--json]` lists every registered project with its state (`ok`, `missing`, `no git`), Git branch, number of changed files, Overleaf link status, path, and active marker (`*`). Pick the target project name and pass **`-p <name>`** on `lgit` CLI calls (or `project="<name>"` on MCP tool calls) so you never accidentally operate on the wrong paper.
+
+**Register before use:** Only explicitly registered Git repositories are mounted inside the LeafGit container. If the repository is missing from `lgit ps --json` (or shows `state: "missing"`), register it on the host first:
+
+```bash
+cd /path/to/paper-repo
+lgit register --name <project> --overleaf-id <OVERLEAF_ID>
+```
+
+Note that `lgit register` **restarts the LeafGit container** to apply the updated mount drop-in (waiting for any running sync to finish). If a repository is missing the standard folders/files, call `init_repo_layout(project=..., title=..., kind="paper")` (or `kind="thesis"`) — it only adds what is missing and never moves, renames, or overwrites existing files.
+
+**The author owns the links — never create or choose one:** which Overleaf project and which NotebookLM notebook a paper uses is the author's decision. **Never create** an Overleaf project or a notebook (not through LeafGit, `overleaf`, `notebooklm` or any other tool), and never link, unlock or relink one. `lgit ps --json` shows what each paper is linked to (`overleaf_name`, `notebook_title`, `*_locked`). If a link is missing or looks wrong, stop and ask the author to run `lgit link overleaf|notebooklm -p <name>` or to use the Accounts dialog.
+
+## 2. Where Every File Goes
+
+Follow the standard repository layout (details in `docs/PROJECT_LAYOUT.md`):
+
+| Content | Location | Synced to GitHub? | Synced to Overleaf? |
+|---|---|---|---|
+| Main entry & bibliography | `main.tex`, `refs.bib` | Yes | Yes |
+| Paper sections (`\input`) | `sections/<name>.tex` | Yes | Yes |
+| Thesis front matter & chapters | `frontmatter/<name>.tex` (`\input`), `chapters/<name>.tex` (`\include`) | Yes | Yes |
+| All figures (raster, vector, standalone TikZ `.tex` & compiled `.pdf`) | `images/` | Yes | Yes (`.pdf` only when referenced by `\includegraphics`) |
+| Standalone LaTeX tables / appendices / style files | `tables/`, `appendices/`, `styles/` | Yes | Yes |
+| Research inputs & AI workflow artifacts read by PaperOrchestra / agents | `.paper_materials/` (`01_idea_summary.md`, `02_experimental_logs/`, `03_latex_template/`, `04_conference_guideline.md`, `reviews/`, `agent_sessions/`) | Yes (except Git-ignored files) | **Never** |
+| All other project data, scripts, notebooks, raw exports | `others/<purpose>/` (e.g. `others/data/`, `others/scripts/`) | Yes (except Git-ignored files) | **Never** (and never `\input`/`\includegraphics` from `others/`) |
+| Mandatory writing & TikZ skills | `skills/` | Yes | **Never** |
+| Agent operating guides | `AGENT.md`, `AGENTS.md`, `CLAUDE.md` | Yes | **Never** |
+| Secrets, tokens, cookies, private keys | **Never inside the repository** | **Never** | **Never** |
+
+Git-ignored files never go to Overleaf (except PDF figures included via `\includegraphics`). Keep filenames ASCII without spaces (`[A-Za-z0-9._/+-]`), keep text files under Overleaf's 2 MB limit, and use Git LFS (`lgit repo init-lfs`) for large files (>50 MB warning, >100 MB error).
+
+## 3. Mandatory Skills, PaperOrchestra, Layout Check & TikZ Rules
 
 1. **Load Paper Skills FIRST (Mandatory):** Before writing or editing any section, call `list_paper_skills()` and `get_paper_skill(<skill_name>)` (e.g. `ieee_conference`, `acm_sigconf`, `thesis_monograph`, `tikz_diagram`) from `<repo>/skills/`.
 2. **Inspect Materials:** Call `orchestra_status()` and `orchestra_get_materials()` to read `.paper_materials/`.
@@ -26,9 +64,9 @@ Configure your AI CLI to connect to the running LeafGit container (`:8765`):
 4. **Literature Grounding:** Run `enrich_bib_metadata()`, `read_cited_paper(cite_key)`, and `verify_citations()` before drafting *Introduction* & *Related Work*.
 5. **Reviewer Revisions (`.paper_materials/reviews/`):**
    - Before editing `.tex` for any reviewer feedback (Stanford Agentic Reviewer, IEEE/Scopus), you **MUST** call `apply_reviewer_revision(paper_name, review_file, revision_matrix=[...])` with the 4-column Point-by-Point Revision Matrix (`reviewer_comment`, `severity`, `target_location`, `response_plan`).
-6. **Commit, Sync & Session Log:** Run `compile_project()`, `git_commit_and_push()`, `sync_3way()`, and **always** call `log_agent_session(...)` at the end of every task.
+6. **Layout Check, Compile, Commit, Sync & Session Log:** Before syncing, call `check_repo_layout()` and resolve all `error` findings (and warnings where practical). Then run `compile_project()`, `git_commit_and_push()`, `sync_3way()`, and **always** call `log_agent_session(...)` at the end of every task.
 
-## 3. Mandatory Session Logging
+## 4. Mandatory Session Logging
 
 After completing **every** writing, editing, or review task, you **MUST** call:
 

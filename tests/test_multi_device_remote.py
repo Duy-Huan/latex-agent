@@ -203,10 +203,15 @@ def test_cli_config_remote_bootstrap_and_lfs(
     assert "https://claude.ai/code/cli_live" in runner.invoke(cli_app, ["remote", "list"]).stdout
     assert "cli_live" in runner.invoke(cli_app, ["remote", "open", "claude"]).stdout
 
-    # lgit repo init-lfs (first run + idempotent second run)
+    # lgit repo init-lfs (first run adds rules for .paper_materials/ and others/; second is no-op)
     lfs1 = runner.invoke(cli_app, ["repo", "init-lfs"])
     assert lfs1.exit_code == 0
-    assert "4 added" in lfs1.stdout
+    assert "17 added" in lfs1.stdout
+    attrs_text = (sample_git_repo / ".gitattributes").read_text(encoding="utf-8")
+    assert ".paper_materials/**/*.pdf filter=lfs" in attrs_text
+    assert "others/**/*.bin filter=lfs" in attrs_text
+    assert "others/**/*.parquet filter=lfs" in attrs_text
+    assert "others/**/*.zip filter=lfs" in attrs_text
     lfs2 = runner.invoke(cli_app, ["repo", "init-lfs"])
     assert "0 added" in lfs2.stdout
 

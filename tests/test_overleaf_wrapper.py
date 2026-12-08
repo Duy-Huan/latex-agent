@@ -6,6 +6,7 @@ import json
 import subprocess
 import zipfile
 from pathlib import Path
+from typing import Any
 from unittest.mock import MagicMock
 
 import pytest
@@ -14,6 +15,7 @@ from leafgit.overleaf_wrapper import (
     OverleafAuthError,
     OverleafClient,
     OverleafCommandError,
+    withheld_files,
 )
 
 
@@ -129,7 +131,10 @@ def test_pull_extracts_zip_and_preserves_git(
     (dest / ".git").mkdir()
     (dest / ".git" / "HEAD").write_text("ref: refs/heads/main\n", encoding="utf-8")
 
-    def fake_run(cmd: list[str], **kwargs: object) -> subprocess.CompletedProcess[str]:
+    def fake_run(cmd: list[str], **kwargs: object) -> subprocess.CompletedProcess[Any]:
+        if cmd[0] == "git":
+            assert "check-ignore" in cmd
+            return subprocess.CompletedProcess(args=cmd, returncode=1, stdout=b"", stderr=b"")
         assert cmd[1] == "zip"
         out_zip = Path(cmd[cmd.index("-o") + 1])
         with zipfile.ZipFile(out_zip, "w") as zf:
@@ -234,7 +239,10 @@ def test_pull_mirror_deletes_stale_local_files_for_exact_parity(
     (dest / "obsolete_dir" / "old.tex").write_text("gone", encoding="utf-8")
     (dest / "main.pdf").write_bytes(b"%PDF-1.4")  # build artifact preserved
 
-    def fake_run(cmd: list[str], **kwargs: object) -> subprocess.CompletedProcess[str]:
+    def fake_run(cmd: list[str], **kwargs: object) -> subprocess.CompletedProcess[Any]:
+        if cmd[0] == "git":
+            assert "check-ignore" in cmd
+            return subprocess.CompletedProcess(args=cmd, returncode=1, stdout=b"", stderr=b"")
         out_zip = Path(cmd[cmd.index("-o") + 1])
         with zipfile.ZipFile(out_zip, "w") as zf:
             zf.writestr("main.tex", "\\documentclass{article}\n")
@@ -306,3 +314,15 @@ def test_check_parity_reports_in_sync_and_divergence(
     assert parity.matched == ["main.tex"]
     assert parity.only_local == ["local_only.tex"]
     assert parity.only_remote == ["remote_only.tex"]
+
+
+def test_withheld_files_fails_closed_on_a_repository_git_cannot_read(tmp_path: Path) -> None:
+    plain = tmp_path / "plain"
+    plain.mkdir()
+    assert withheld_files(plain) == set()
+
+    broken = tmp_path / "broken_repo"
+    broken.mkdir()
+    (broken / ".git").write_text("gitdir: /nonexistent/git/dir\n", encoding="utf-8")
+    with pytest.raises(OverleafCommandError, match="git ls-files failed"):
+        withheld_files(broken)
