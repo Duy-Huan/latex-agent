@@ -178,6 +178,9 @@ Laptop: `trình duyệt → relay 127.0.0.1:880x → ssh -L → LeafGit trên PC
 - SSH: chỉ khóa (`BatchMode`, `StrictHostKeyChecking=yes`), lệnh chạy qua `toolbox run -c <toolbox> lgit …`; tên, địa chỉ, user, toolbox được kiểm chặt trước khi thành tham số.
 - Trạng thái trên laptop: `remotes.yaml`, `remotes/<tên>.*`.
 - Terminal web chạy trong tmux (`tmux -L leafgit`); chỉ thao tác Kill mới kết thúc phiên. Token không được đưa vào môi trường terminal.
+- Relay theo dõi đường hầm và nối lại (giãn dần tới 60 s) cho tới khi người dùng ngắt.
+- Đăng nhập cho server: `/api/hosts/{tên}/login/{overleaf|notebooklm}` do laptop trả lời, không chuyển tiếp. Cookie đi bằng stdin (`lgit serve import-cookies`, `overleaf login --cookie -`), không lưu ở laptop.
+- `GET /api/host/folders`: duyệt thư mục trên server (chỉ thư mục).
 - Không có MCP tool nào thêm, nối hay xóa server.
 
 ## 5. MCP server

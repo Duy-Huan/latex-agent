@@ -8,6 +8,7 @@
    `tree` (paths with ids, folders included) and `delete-file` (uploaded, non-document files).
 3. A full `edit` deletes the whole document and inserts the new one, which drops comments
    and clobbers what a collaborator is typing. Send only the words that changed.
+5. `login --cookie` takes the secret as an argument. With `-` it reads stdin.
 4. `edit` overwrites whatever is there. Add `--expect-file`: refuse with CHANGED_ON_OVERLEAF
    unless the document still holds that text (or already holds the new one).
 """
@@ -176,7 +177,14 @@ CHECK_FIXED = (
 """
 )
 
+# `--cookie -` reads it from stdin: an argument shows in every user's process list.
+LOGIN_ANCHOR = "      cookie = flags.cookie;\n"
+LOGIN_FIXED = (
+    "      cookie = flags.cookie === '-' ? readFileSync(0, 'utf8').trim() : flags.cookie;\n"
+)
+
 PATCHES = (
+    ("bin/overleaf.mjs", LOGIN_ANCHOR, LOGIN_FIXED),
     ("lib/socket.mjs", DECODE_ANCHOR, DECODE_FIXED),
     ("lib/socket.mjs", DIFF_ANCHOR, DIFF_FIXED),
     ("bin/overleaf.mjs", COMMAND_ANCHOR, COMMANDS + COMMAND_ANCHOR),

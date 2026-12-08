@@ -36,7 +36,8 @@ def test_login_cookie_success(monkeypatch: pytest.MonkeyPatch) -> None:
     assert result == {"ok": True}
     mock_run.assert_called_once()
     cmd = mock_run.call_args.args[0]
-    assert cmd == ["overleaf", "login", "--cookie", "overleaf_session2=abc123"]
+    assert cmd == ["overleaf", "login", "--cookie", "-"]  # the secret is not an argument
+    assert mock_run.call_args.kwargs["input"] == "overleaf_session2=abc123"
 
 
 def test_login_cookie_non_json_output(monkeypatch: pytest.MonkeyPatch) -> None:

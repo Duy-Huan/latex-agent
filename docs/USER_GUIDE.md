@@ -406,7 +406,9 @@ PC và laptop cài LeafGit giống nhau trong toolbox. Mã nguồn, TeX Live, Gi
 - Nút tên project trên header liệt kê **This machine** và từng server. Ở server, header đổi màu và ghi tên máy. Project đang chọn trên server dùng chung cho mọi người đang mở.
 - Terminal và agent chạy trong tmux trên PC: gập laptop, mất mạng hay khởi động lại server thì job vẫn chạy; PC ngủ hoặc khởi động lại thì không. Qua SSH: `tmux -L leafgit ls`, `tmux -L leafgit attach -t <phiên>`.
 - `lgit down` và gỡ cài đặt không tắt phiên tmux đang chạy (`tmux -L leafgit kill-server` để tắt).
-- Đứt đường hầm thì trang báo lỗi, không chạy thay trên laptop.
+- Đứt đường hầm thì trang báo lỗi, không chạy thay trên laptop; đường hầm tự nối lại. **Disconnect** / `lgit connect stop` thì giữ nguyên trạng thái ngắt. Khóa SSH có mật khẩu mà không có ssh-agent thì không tự nối được.
+- Đăng nhập Overleaf/NotebookLM khi đang ở server (Settings → Accounts, hoặc `lgit connect login <tên> overleaf|notebooklm`): Firefox mở trên laptop với profile trống, xóa sau khi xong; cookie đi qua SSH, được kiểm tra và chỉ lưu trên PC. Hai máy cần cùng phiên bản.
+- Thêm project trên server: để trống đường dẫn, bấm **Open Project...** rồi chọn thư mục (repo Git được đánh dấu; thư mục ẩn thì gõ đường dẫn).
 - Khi bật chế độ server, MCP qua HTTP trên PC cần `Authorization: Bearer <token>`; MCP stdio không đổi.
 - Ai SSH được vào PC thì dùng được, và giao diện có terminal, nên coi quyền đó như quyền shell.
 

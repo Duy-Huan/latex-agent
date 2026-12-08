@@ -154,6 +154,7 @@ Mức: A = mất dữ liệu hoặc lỗ hổng, B = tính năng hỏng, C = kh�
 | Q37 | G02 | C | `dnf remove` để lại bytecode trong `/usr/lib/leafgit` khi LeafGit từng chạy bằng root | Sửa trong 1.10.0, CI kiểm |
 | Q38 | W01 | C | Lệnh gọi sang host hỏng khi đứng ở thư mục chỉ toolbox có | Sửa trong 1.10.0 |
 | Q39 | Y01 | B | Thư mục `.agents/` của repo bị đồng bộ lên Overleaf, đồng tác giả đọc được ghi chú của agent | Sửa trong 1.10.0 |
+| Q40 | W01 | B | Cookie Overleaf đi qua tham số dòng lệnh khi đăng nhập, user khác trên máy đọc được | Sửa trong 1.10.0 |
 
 ### 4.2. Còn mở
 

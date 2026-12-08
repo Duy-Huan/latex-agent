@@ -625,13 +625,14 @@ from pathlib import Path
 log_path = Path({str(log_path)!r})
 mode = Path({str(mode_file)!r}).read_text(encoding="utf-8").strip()
 home = Path(os.environ["HOME"])
-record = {{"argv": sys.argv[1:], "home": str(home)}}
+secret = sys.stdin.read()
+record = {{"argv": sys.argv[1:], "stdin": secret, "home": str(home)}}
 with log_path.open("a", encoding="utf-8") as fp:
     fp.write(json.dumps(record) + "\\n")
 if mode == "fail":
     print("401 Unauthorized", file=sys.stderr)
     sys.exit(1)
-(home / ".overleaf_session").write_text(sys.argv[-1], encoding="utf-8")
+(home / ".overleaf_session").write_text(secret, encoding="utf-8")
 print(json.dumps({{"ok": True}}))
 """,
     )
@@ -670,11 +671,8 @@ print(json.dumps({{"ok": True}}))
 
     ok_calls = [json.loads(ln) for ln in log_path.read_text(encoding="utf-8").splitlines()]
     assert len(ok_calls) == 2
-    assert ok_calls[0]["argv"] == [
-        "login",
-        "--cookie",
-        "overleaf_session2=s%3Avalid_cookie_12345",
-    ]
+    assert ok_calls[0]["argv"] == ["login", "--cookie", "-"]
+    assert ok_calls[0]["stdin"] == "overleaf_session2=s%3Avalid_cookie_12345"
     assert ok_calls[0]["home"] != str(real_home)
     assert not Path(ok_calls[0]["home"]).exists()
     assert ok_calls[1]["argv"] == ok_calls[0]["argv"]

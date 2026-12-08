@@ -229,6 +229,8 @@ lgit connect list | stop home | remove home
 
 The project button in the header lists "This machine" and each server. On a server the header changes colour and names it. Terminals run in `tmux` on the PC, so closing the laptop or restarting the server leaves jobs running; a PC that sleeps or reboots does not. If the tunnel drops, the page shows an error and nothing is run on the laptop instead.
 
+Signing Overleaf or NotebookLM in while on a server (Settings → Accounts, or `lgit connect login home overleaf`) opens Firefox on the laptop with a fresh profile; the cookies are sent over SSH, tested and stored on the PC only. "Open Project..." on a server browses the PC's folders. A dropped connection comes back by itself; Disconnect stays disconnected.
+
 Whoever can SSH into the PC can use it, and the Web UI has a terminal: treat that access as a shell. `lgit down` and uninstalling do not end running `tmux` sessions (`tmux -L leafgit ls`, `tmux -L leafgit kill-server`).
 
 ## When Overleaf or NotebookLM Breaks
