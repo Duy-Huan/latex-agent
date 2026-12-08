@@ -6,6 +6,7 @@ import json
 import os
 import shutil
 import subprocess
+import threading
 import time
 from datetime import UTC, datetime
 from pathlib import Path
@@ -139,7 +140,11 @@ def _parse_cli_models_output(raw: str, provider: str, source: str) -> list[dict[
         ids = [line.strip().split()[0] for line in text.splitlines() if line.strip()]
         return [_make_entry(mid, mid, provider, source) for mid in ids[:20]]
 
-    items = parsed.get("models", parsed.get("data", [])) if isinstance(parsed, dict) else parsed
+    if isinstance(parsed, dict):
+        raw_models = parsed.get("models")
+        items = raw_models if raw_models is not None else parsed.get("data", [])
+    else:
+        items = parsed
     results: list[dict[str, str]] = []
     if isinstance(items, list):
         for item in items:
@@ -150,14 +155,16 @@ def _parse_cli_models_output(raw: str, provider: str, source: str) -> list[dict[
                 label = str(
                     item.get("display_name") or item.get("label") or item.get("name") or mid
                 )
+                raw_tier = item.get("tier")
+                raw_best = item.get("best_for")
                 results.append(
                     _make_entry(
                         mid,
                         label,
                         provider,
                         source,
-                        tier=item.get("tier"),
-                        best_for=item.get("best_for"),
+                        tier=str(raw_tier) if raw_tier else None,
+                        best_for=str(raw_best) if raw_best else None,
                     )
                 )
     return results
@@ -171,6 +178,7 @@ class LiveModelPool:
         self.timeout = timeout
         self._cache: dict[str, Any] | None = None
         self._cached_at: float = 0.0
+        self._lock = threading.Lock()
 
     def _fetch_claude(self) -> tuple[list[dict[str, str]], str]:
         api_key = os.environ.get("ANTHROPIC_API_KEY", "").strip()
@@ -236,9 +244,11 @@ class LiveModelPool:
 
         cfg_file = Path.home() / ".config" / "agy" / "models.json"
         if cfg_file.is_file():
-            models = _parse_cli_models_output(
-                cfg_file.read_text(encoding="utf-8", errors="replace"), "agy", "agy_config"
-            )
+            try:
+                raw_cfg = cfg_file.read_text(encoding="utf-8", errors="replace")
+            except OSError:
+                raw_cfg = ""
+            models = _parse_cli_models_output(raw_cfg, "agy", "agy_config")
             if models:
                 return models, "agy_config"
 
@@ -274,27 +284,28 @@ class LiveModelPool:
 
     def get_models(self, refresh: bool = False) -> dict[str, Any]:
         """Return live-discovered models across Claude, Antigravity, and Codex (with TTL cache)."""
-        now_mono = time.monotonic()
-        if (
-            not refresh
-            and self._cache is not None
-            and (now_mono - self._cached_at) < self.ttl_seconds
-        ):
-            return self._cache
+        with self._lock:
+            now_mono = time.monotonic()
+            if (
+                not refresh
+                and self._cache is not None
+                and (now_mono - self._cached_at) < self.ttl_seconds
+            ):
+                return self._cache
 
-        claude_models, claude_src = self._fetch_claude()
-        agy_models, agy_src = self._fetch_antigravity()
-        codex_models, codex_src = self._fetch_codex()
+            claude_models, claude_src = self._fetch_claude()
+            agy_models, agy_src = self._fetch_antigravity()
+            codex_models, codex_src = self._fetch_codex()
 
-        payload: dict[str, Any] = {
-            "models": [*claude_models, *agy_models, *codex_models],
-            "providers": {
-                "claude": {"source": claude_src, "count": len(claude_models)},
-                "agy": {"source": agy_src, "count": len(agy_models)},
-                "codex": {"source": codex_src, "count": len(codex_models)},
-            },
-            "fetched_at": datetime.now(UTC).isoformat(),
-        }
-        self._cache = payload
-        self._cached_at = now_mono
-        return payload
+            payload: dict[str, Any] = {
+                "models": [*claude_models, *agy_models, *codex_models],
+                "providers": {
+                    "claude": {"source": claude_src, "count": len(claude_models)},
+                    "agy": {"source": agy_src, "count": len(agy_models)},
+                    "codex": {"source": codex_src, "count": len(codex_models)},
+                },
+                "fetched_at": datetime.now(UTC).isoformat(),
+            }
+            self._cache = payload
+            self._cached_at = now_mono
+            return payload

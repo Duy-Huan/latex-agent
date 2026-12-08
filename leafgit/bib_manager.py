@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import html
 import json
 import os
@@ -15,6 +16,8 @@ from typing import Any
 import httpx
 from pydantic import BaseModel, Field
 
+from leafgit.fsutil import atomic_write_bytes, atomic_write_text
+
 USER_AGENTS = (
     "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 "
     "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
@@ -23,6 +26,21 @@ USER_AGENTS = (
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:132.0) Gecko/20100101 Firefox/132.0",
     "Mozilla/5.0 (X11; Fedora; Linux x86_64; rv:131.0) Gecko/20100101 Firefox/131.0",
 )
+
+_SCHOLAR_FIELD_ORDER = (
+    "title",
+    "author",
+    "journal",
+    "booktitle",
+    "volume",
+    "number",
+    "pages",
+    "year",
+    "organization",
+    "publisher",
+)
+# Field names are parsed case-insensitively; these are conventionally written in camel case.
+_FIELD_CASE = {"archiveprefix": "archivePrefix", "primaryclass": "primaryClass"}
 
 _ENTRY_START_RE = re.compile(r"@([a-zA-Z]+)\s*\{\s*([^,\s]+)\s*,")
 _CID_RE = re.compile(r'data-cid="([^"]+)"')
@@ -99,14 +117,27 @@ def _parse_fields(body: str) -> dict[str, str]:
                 elif body[i] == "}":
                     depth -= 1
                 i += 1
-            value = body[val_start : i - 1].strip()
+            end = i - 1 if depth == 0 else i
+            value = body[val_start:end].strip()
         elif body[i] == '"':
             i += 1
             val_start = i
-            while i < n and body[i] != '"':
+            brace_depth = 0
+            while i < n:
+                ch = body[i]
+                if ch == "\\" and i + 1 < n:
+                    i += 2
+                    continue
+                if ch == "{":
+                    brace_depth += 1
+                elif ch == "}" and brace_depth > 0:
+                    brace_depth -= 1
+                elif ch == '"' and brace_depth == 0:
+                    break
                 i += 1
             value = body[val_start:i].strip()
-            i += 1
+            if i < n and body[i] == '"':
+                i += 1
         else:
             val_start = i
             while i < n and body[i] not in ",\r\n}":
@@ -117,21 +148,13 @@ def _parse_fields(body: str) -> dict[str, str]:
 
 
 def format_bibtex_entry(entry: BibEntry) -> str:
-    """Format a BibEntry into clean, normalized BibTeX with 2-space indentation."""
-    ordered_keys = ["title", "author", "journal", "booktitle", "year", "volume", "number", "pages"]
-    seen: set[str] = set()
-    lines = [f"@{entry.entry_type}{{{entry.cite_key},"]
-    for key in ordered_keys:
-        if key in entry.fields and entry.fields[key]:
-            lines.append(f"  {key} = {{{entry.fields[key]}}},")
-            seen.add(key)
-    for key in sorted(entry.fields.keys()):
-        if key not in seen and entry.fields[key]:
-            lines.append(f"  {key} = {{{entry.fields[key]}}},")
-    if len(lines) > 1 and lines[-1].endswith(","):
-        lines[-1] = lines[-1][:-1]
-    lines.append("}")
-    return "\n".join(lines)
+    """Format a BibEntry the way Google Scholar's Cite -> BibTeX writes it."""
+    present = [k for k in _SCHOLAR_FIELD_ORDER if entry.fields.get(k)]
+    present += sorted(k for k, v in entry.fields.items() if v and k not in _SCHOLAR_FIELD_ORDER)
+    body = ",\n".join(f"  {_FIELD_CASE.get(k, k)}={{{entry.fields[k]}}}" for k in present)
+    return "\n".join(
+        part for part in (f"@{entry.entry_type}{{{entry.cite_key},", body, "}") if part
+    )
 
 
 def parse_bibtex(text: str) -> list[BibEntry]:
@@ -155,7 +178,11 @@ def parse_bibtex(text: str) -> list[BibEntry]:
             elif text[idx] == "}":
                 depth -= 1
             idx += 1
-        body = text[body_start : idx - 1]
+        if entry_type in {"comment", "preamble", "string"}:
+            pos = idx
+            continue
+        body_end = idx - 1 if depth == 0 else idx
+        body = text[body_start:body_end]
         fields = _parse_fields(body)
         title = fields.get("title", "")
         venue = fields.get("journal") or fields.get("booktitle") or fields.get("publisher", "")
@@ -211,9 +238,14 @@ class ScholarBibClient:
             time.sleep(random.uniform(lo, hi))
 
     def _get_checked(self, client: httpx.Client, url: str) -> str:
-        resp = client.get(url, headers=self._headers(), follow_redirects=True)
+        try:
+            resp = client.get(url, headers=self._headers(), follow_redirects=True)
+        except httpx.HTTPError as exc:
+            raise ScholarError(f"Google Scholar request failed: {exc}") from exc
         if resp.status_code == 429:
             raise ScholarRateLimitError("Google Scholar rate limit (HTTP 429). Try later or proxy.")
+        if resp.status_code >= 400:
+            raise ScholarError(f"Google Scholar HTTP error {resp.status_code}.")
         text = resp.text
         lowered = text.lower()
         if "not a robot" in lowered or "gs_captcha" in lowered or "/sorry/" in lowered:
@@ -284,7 +316,7 @@ class BibManager:
         by_key = {e.cite_key: e for e in existing}
         by_key[new_entry.cite_key] = new_entry
         bib_path.parent.mkdir(parents=True, exist_ok=True)
-        bib_path.write_text(serialize_bibtex(list(by_key.values())), encoding="utf-8")
+        atomic_write_text(bib_path, serialize_bibtex(list(by_key.values())))
         return new_entry
 
     def delete_entry(self, bib_path: Path, cite_key: str) -> bool:
@@ -293,7 +325,7 @@ class BibManager:
         remaining = [e for e in existing if e.cite_key != cite_key]
         if len(remaining) == len(existing):
             return False
-        bib_path.write_text(serialize_bibtex(remaining), encoding="utf-8")
+        atomic_write_text(bib_path, serialize_bibtex(remaining))
         return True
 
     def normalize_file(
@@ -326,7 +358,7 @@ class BibManager:
                         continue
             new_list.append(entry)
 
-        bib_path.write_text(serialize_bibtex(new_list), encoding="utf-8")
+        atomic_write_text(bib_path, serialize_bibtex(new_list))
         return {
             "total": len(new_list),
             "updated": updated,
@@ -373,12 +405,16 @@ class SemanticScholarClient:
         if self.api_key:
             headers["x-api-key"] = self.api_key
         params = {"query": query, "limit": "1", "fields": self.FIELDS}
-        with httpx.Client(timeout=self.timeout) as client:
-            resp = client.get(self.BASE_URL, params=params, headers=headers)
-        if resp.status_code != 200:
+        try:
+            with httpx.Client(timeout=self.timeout) as client:
+                resp = client.get(self.BASE_URL, params=params, headers=headers)
+            if resp.status_code != 200:
+                return None
+            payload = resp.json()
+        except (httpx.HTTPError, ValueError):
             return None
-        items = resp.json().get("data", [])
-        if not items:
+        items = payload.get("data") if isinstance(payload, dict) else None
+        if not isinstance(items, list) or not items or not isinstance(items[0], dict):
             return None
         item = items[0]
         ext = item.get("externalIds") or {}
@@ -411,8 +447,11 @@ class CrossrefClient:
         """Fetch official BibTeX directly from Crossref for a DOI."""
         encoded = urllib.parse.quote(doi, safe="/")
         url = f"https://api.crossref.org/works/{encoded}/transform/application/x-bibtex"
-        with httpx.Client(timeout=self.timeout) as client:
-            resp = client.get(url, follow_redirects=True)
+        try:
+            with httpx.Client(timeout=self.timeout) as client:
+                resp = client.get(url, follow_redirects=True)
+        except httpx.HTTPError:
+            return None
         if resp.status_code != 200:
             return None
         return resp.text.strip()
@@ -444,13 +483,28 @@ class PaperReader:
         try:
             data = json.loads(self.knowledge_path.read_text(encoding="utf-8"))
             return dict(data) if isinstance(data, dict) else {}
-        except (json.JSONDecodeError, ValueError):
+        except (json.JSONDecodeError, ValueError, OSError):
             return {}
 
     def save_knowledge(self, knowledge: dict[str, dict[str, Any]]) -> None:
         """Persist enriched paper knowledge sidecar."""
-        self.knowledge_path.parent.mkdir(parents=True, exist_ok=True)
-        self.knowledge_path.write_text(json.dumps(knowledge, indent=2), encoding="utf-8")
+        atomic_write_text(self.knowledge_path, json.dumps(knowledge, indent=2))
+
+    def _safe_pdf_cache_path(self, cite_key: str) -> Path:
+        cache_root = self.cache_dir.resolve()
+        if (
+            cite_key
+            and cite_key not in {".", ".."}
+            and "/" not in cite_key
+            and "\\" not in cite_key
+            and ".." not in cite_key
+            and "\x00" not in cite_key
+        ):
+            candidate = (cache_root / f"{cite_key}.pdf").resolve()
+            if candidate.is_relative_to(cache_root):
+                return candidate
+        digest = hashlib.sha256(cite_key.encode("utf-8", errors="replace")).hexdigest()[:16]
+        return cache_root / f"paper_{digest}.pdf"
 
     def enrich_bib(self, bib_path: Path, cite_key: str | None = None) -> dict[str, Any]:
         """Enrich BibTeX entries using the official Semantic Scholar Graph API."""
@@ -484,20 +538,28 @@ class PaperReader:
 
         pdf_text = ""
         pdf_cached = False
-        if pdf_url:
+        if pdf_url.startswith(("http://", "https://")):
             self.cache_dir.mkdir(parents=True, exist_ok=True)
-            pdf_file = self.cache_dir / f"{cite_key}.pdf"
+            pdf_file = self._safe_pdf_cache_path(cite_key)
             if not pdf_file.exists():
-                with httpx.Client(timeout=25.0) as client:
-                    resp = client.get(pdf_url, follow_redirects=True)
+                try:
+                    with httpx.Client(timeout=25.0) as client:
+                        resp = client.get(pdf_url, follow_redirects=True)
                     if resp.status_code == 200 and resp.content.startswith(b"%PDF"):
-                        pdf_file.write_bytes(resp.content)
+                        atomic_write_bytes(pdf_file, resp.content)
+                except httpx.HTTPError:
+                    pass
             if pdf_file.exists():
                 from pypdf import PdfReader
 
-                pdf_cached = True
-                reader = PdfReader(str(pdf_file))
-                pdf_text = "\n".join(page.extract_text() or "" for page in reader.pages)[:max_chars]
+                try:
+                    reader = PdfReader(str(pdf_file))
+                    pdf_text = "\n".join(page.extract_text() or "" for page in reader.pages)[
+                        :max_chars
+                    ]
+                    pdf_cached = True
+                except Exception:
+                    pdf_cached = False
 
         return {
             "cite_key": cite_key,
@@ -513,7 +575,7 @@ class PaperReader:
         }
 
 
-_CITE_CMD_RE = re.compile(r"\\cite[a-zA-Z*]*\{([^}]+)\}")
+_CITE_CMD_RE = re.compile(r"\\cite[a-zA-Z*]*(?:\[[^\]]*\])*\{([^}]+)\}")
 
 
 def verify_citations(repo_path: Path, bib_path: Path) -> dict[str, Any]:

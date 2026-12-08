@@ -2,17 +2,25 @@
 
 from __future__ import annotations
 
+import codecs
+import contextlib
+import ipaddress
+import os
+import re
+import shutil
+from collections.abc import AsyncIterator, Mapping
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
+from urllib.parse import urlsplit
 
 from fastapi import FastAPI, File, HTTPException, Query, UploadFile, WebSocket
 from fastapi.responses import FileResponse, HTMLResponse
 from pydantic import BaseModel
 
-from leafgit.compiler import LatexCompiler
+from leafgit.compiler import LATEXMK_RC_NAMES, LatexCompiler
 from leafgit.event_bus import EventBus, SyncEvent
-from leafgit.git_ops import GitManager
-from leafgit.overleaf_wrapper import IGNORED_DIRS, OverleafAuthError, OverleafClient
+from leafgit.git_ops import GitError, GitManager
+from leafgit.overleaf_wrapper import IGNORED_DIRS, OverleafAuthError, OverleafClient, OverleafError
 from leafgit.registry import (
     LatexEngine,
     ProjectAlreadyExistsError,
@@ -34,6 +42,16 @@ class AddProjectRequest(BaseModel):
 class SaveFileRequest(BaseModel):
     path: str
     content: str
+
+
+class CreateEntryRequest(BaseModel):
+    path: str
+    kind: Literal["file", "folder"] = "file"
+
+
+class MoveEntryRequest(BaseModel):
+    path: str
+    new_path: str
 
 
 class CompileRequest(BaseModel):
@@ -254,9 +272,74 @@ def _safe_path(root: Path, rel_path: str) -> Path:
     return target
 
 
-def _compile_search_pattern(query: str, regex: bool, case_sensitive: bool) -> Any:
-    import re
+def _writable_path(root: Path, rel_path: str) -> Path:
+    """Like _safe_path, but refuse writes into .git (hooks and config can execute code)."""
+    target = _safe_path(root, rel_path)
+    if ".git" in target.relative_to(root.resolve()).parts:
+        raise HTTPException(status_code=400, detail="Writing inside .git is not allowed.")
+    if target.name.lower() in LATEXMK_RC_NAMES:
+        raise HTTPException(status_code=400, detail="latexmkrc files cannot be changed here.")
+    return target
 
+
+_SAFE_METHODS = {"GET", "HEAD", "OPTIONS"}
+_LOCAL_SUFFIXES = (".localhost", ".local", ".internal", ".ts.net")
+
+
+def _same_origin(headers: Mapping[str, str]) -> bool:
+    """True unless a browser says the request comes from another site (CLI/MCP send no Origin)."""
+    origin = headers.get("origin")
+    try:
+        return origin is None or urlsplit(origin).netloc == headers.get("host")
+    except ValueError:
+        return False
+
+
+def _trusted_host(headers: Mapping[str, str]) -> bool:
+    """Reject public DNS names, which a hostile page can re-point at this server (rebinding)."""
+    try:
+        host = urlsplit(f"//{headers.get('host', '')}").hostname
+    except ValueError:
+        return False
+    if not host or "." not in host or host.endswith(_LOCAL_SUFFIXES):
+        return True
+    allowed = os.environ.get("LEAFGIT_ALLOWED_HOSTS", "")
+    if host in {h.strip().lower() for h in allowed.split(",")}:
+        return True
+    try:
+        ipaddress.ip_address(host)
+    except ValueError:
+        return False
+    return True
+
+
+def _tree_path(root: Path, rel_path: str) -> Path:
+    """Resolve a file-tree entry the user may change: inside the project and not hidden."""
+    base = root.resolve()
+    clean = rel_path.strip()
+    target = _writable_path(base, clean)
+    if target == base:
+        raise HTTPException(status_code=400, detail="Enter a file or folder name.")
+    if any(part in IGNORED_DIRS for part in target.relative_to(base).parts):
+        raise HTTPException(status_code=400, detail=f"'{clean}' is inside a hidden folder.")
+    if (base / clean).is_symlink():
+        raise HTTPException(status_code=400, detail="Symbolic links cannot be changed here.")
+    return target
+
+
+def _existing_entry(root: Path, rel_path: str, main_tex: str) -> Path:
+    """Return an entry that is safe to move or delete."""
+    target = _tree_path(root, rel_path)
+    if not target.exists():
+        raise HTTPException(status_code=404, detail=f"Not found: {rel_path}")
+    if (root.resolve() / main_tex).resolve().is_relative_to(target):
+        raise HTTPException(status_code=400, detail=f"The main document {main_tex} is required.")
+    if target.is_dir() and any(p.name in IGNORED_DIRS for p in target.rglob("*")):
+        raise HTTPException(status_code=400, detail="This folder contains hidden project data.")
+    return target
+
+
+def _compile_search_pattern(query: str, regex: bool, case_sensitive: bool) -> Any:
     flags = 0 if case_sensitive else re.IGNORECASE
     pattern_str = query if regex else re.escape(query)
     try:
@@ -285,17 +368,24 @@ def _iter_text_files(root: Path, file_path: str | None = None) -> list[Path]:
 
 def create_app(config_dir: Path | None = None, auth_token: str | None = None) -> FastAPI:
     """Application factory for the LeafGit FastAPI Web IDE server."""
-    import os
-
     from fastapi import Request
     from fastapi.responses import JSONResponse
 
     from leafgit.agent_sessions import AgentSessionStore
-    from leafgit.mcp_server import create_mcp_sse_app
+    from leafgit.mcp_server import create_mcp_http_manager, create_mcp_sse_app
     from leafgit.sync_engine import AutoSyncDaemon, SyncEngine
     from leafgit.web.pty_manager import PtyManager
 
-    fastapi_app = FastAPI(title="LeafGit Web IDE & Sync Dashboard", version="1.4.0")
+    mcp_http = create_mcp_http_manager()
+
+    @contextlib.asynccontextmanager
+    async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
+        async with mcp_http.run():
+            yield
+
+    fastapi_app = FastAPI(
+        title="LeafGit Web IDE & Sync Dashboard", version="1.4.1", lifespan=lifespan
+    )
     bus = EventBus(config_dir=config_dir)
     session_store = AgentSessionStore(config_dir=config_dir)
     pty_manager = PtyManager()
@@ -308,6 +398,12 @@ def create_app(config_dir: Path | None = None, auth_token: str | None = None) ->
 
     @fastapi_app.middleware("http")
     async def auth_middleware(request: Request, call_next: Any) -> Any:
+        # With a token set, a rebinding page cannot authenticate, so any host name is fine.
+        if not resolved_token and not _trusted_host(request.headers):
+            detail = "Unknown host name. Add it to LEAFGIT_ALLOWED_HOSTS."
+            return JSONResponse(status_code=403, content={"detail": detail})
+        if request.method not in _SAFE_METHODS and not _same_origin(request.headers):
+            return JSONResponse(status_code=403, content={"detail": "Cross-origin request."})
         protected = request.url.path.startswith("/api/") or request.url.path.startswith("/mcp/")
         if resolved_token and protected:
             bearer = request.headers.get("authorization", "")
@@ -322,8 +418,17 @@ def create_app(config_dir: Path | None = None, auth_token: str | None = None) ->
                 return JSONResponse(status_code=401, content={"detail": "Unauthorized"})
         return await call_next(request)
 
-    # Dual-Mode MCP SSE/HTTP mount at /mcp/sse
-    fastapi_app.mount("/mcp", create_mcp_sse_app())
+    @fastapi_app.exception_handler(GitError)
+    async def _git_error(_request: Request, exc: GitError) -> JSONResponse:
+        return JSONResponse(status_code=400, content={"detail": str(exc)})
+
+    @fastapi_app.exception_handler(OverleafError)
+    async def _overleaf_error(_request: Request, exc: OverleafError) -> JSONResponse:
+        status = 401 if isinstance(exc, OverleafAuthError) else 502
+        return JSONResponse(status_code=status, content={"detail": str(exc)})
+
+    # MCP over SSE at /mcp/sse and Streamable HTTP at /mcp/http
+    fastapi_app.mount("/mcp", create_mcp_sse_app(mcp_http))
 
     def _registry() -> ProjectRegistry:
         return ProjectRegistry(config_dir=config_dir)
@@ -391,14 +496,117 @@ def create_app(config_dir: Path | None = None, auth_token: str | None = None) ->
         proj = _active_project()
         root = proj.path
         items: list[dict[str, Any]] = []
+        folders: list[str] = []
         for path in sorted(root.rglob("*")):
-            if not path.is_file():
-                continue
             rel = path.relative_to(root)
             if any(part in IGNORED_DIRS for part in rel.parts):
                 continue
-            items.append({"path": rel.as_posix(), "size": path.stat().st_size})
-        return {"project": proj.name, "main_tex": proj.main_tex, "files": items}
+            if path.is_dir():
+                folders.append(rel.as_posix())
+            elif path.is_file():
+                items.append({"path": rel.as_posix(), "size": path.stat().st_size})
+        return {
+            "project": proj.name,
+            "main_tex": proj.main_tex,
+            "files": items,
+            "folders": folders,
+        }
+
+    @fastapi_app.post("/api/files", status_code=201)
+    def create_entry(req: CreateEntryRequest) -> dict[str, str]:
+        proj = _active_project()
+        target = _tree_path(proj.path, req.path)
+        rel = target.relative_to(proj.path.resolve())
+        if target.exists():
+            raise HTTPException(status_code=409, detail=f"Already exists: {rel.as_posix()}")
+        try:
+            if req.kind == "folder":
+                target.mkdir(parents=True)
+            else:
+                target.parent.mkdir(parents=True, exist_ok=True)
+                with target.open("x", encoding="utf-8") as fp:
+                    fp.write("% New LaTeX file\n" if target.suffix == ".tex" else "")
+        except OSError as exc:
+            raise HTTPException(status_code=400, detail=f"Cannot create: {exc.strerror}") from exc
+        bus.publish_sync(
+            SyncEvent(
+                event_type="file_saved",
+                project=proj.name,
+                message=f"Created {req.kind} {rel.as_posix()}",
+                payload={"path": rel.as_posix()},
+            )
+        )
+        return {"created": rel.as_posix(), "kind": req.kind}
+
+    def _tree_changed(project: str, message: str, path: str) -> None:
+        bus.publish_sync(
+            SyncEvent(
+                event_type="file_saved",
+                project=project,
+                message=message,
+                payload={"path": path},
+            )
+        )
+
+    @fastapi_app.patch("/api/files")
+    def move_entry(req: MoveEntryRequest) -> dict[str, str]:
+        proj = _active_project()
+        root = proj.path.resolve()
+        source = _existing_entry(root, req.path, proj.main_tex)
+        target = _tree_path(root, req.new_path)
+        if target.exists():
+            raise HTTPException(status_code=409, detail=f"Already exists: {req.new_path}")
+        if target.is_relative_to(source):
+            raise HTTPException(status_code=400, detail="Cannot move a folder into itself.")
+        try:
+            target.parent.mkdir(parents=True, exist_ok=True)
+            source.rename(target)
+        except OSError as exc:
+            raise HTTPException(status_code=400, detail=f"Cannot move: {exc.strerror}") from exc
+        old, new = source.relative_to(root).as_posix(), target.relative_to(root).as_posix()
+        _tree_changed(proj.name, f"Moved {old} -> {new}", new)
+        return {"path": old, "new_path": new}
+
+    @fastapi_app.delete("/api/files")
+    def delete_entry(path: str = Query(...)) -> dict[str, str]:
+        proj = _active_project()
+        target = _existing_entry(proj.path, path, proj.main_tex)
+        rel = target.relative_to(proj.path.resolve()).as_posix()
+        if target.is_dir():
+            shutil.rmtree(target)
+        else:
+            target.unlink()
+        _tree_changed(proj.name, f"Deleted {rel}", rel)
+        return {"deleted": rel}
+
+    @fastapi_app.post("/api/files/upload", status_code=201)
+    async def upload_entry(
+        folder: str = Query(""),
+        file: UploadFile = File(...),
+    ) -> dict[str, str]:
+        proj = _active_project()
+        name = Path(file.filename or "").name
+        target = _tree_path(proj.path, f"{folder}/{name}" if folder else name)
+        rel = target.relative_to(proj.path.resolve()).as_posix()
+        data = await file.read()
+        if target.exists():
+            raise HTTPException(status_code=409, detail=f"Already exists: {rel}")
+        try:
+            target.parent.mkdir(parents=True, exist_ok=True)
+            with target.open("xb") as fp:
+                fp.write(data)
+        except OSError as exc:
+            raise HTTPException(status_code=400, detail=f"Cannot upload: {exc.strerror}") from exc
+        _tree_changed(proj.name, f"Uploaded {rel}", rel)
+        return {"uploaded": rel}
+
+    @fastapi_app.get("/api/files/download")
+    def download_entry(path: str = Query(...)) -> FileResponse:
+        proj = _active_project()
+        target = _safe_path(proj.path, path)
+        if not target.is_file():
+            raise HTTPException(status_code=404, detail=f"File not found: {path}")
+        return FileResponse(path=target, filename=target.name)
 
     @fastapi_app.get("/api/files/content")
     def read_file(path: str = Query(...)) -> dict[str, str]:
@@ -411,7 +619,7 @@ def create_app(config_dir: Path | None = None, auth_token: str | None = None) ->
     @fastapi_app.put("/api/files/content")
     def save_file(req: SaveFileRequest) -> dict[str, Any]:
         proj = _active_project()
-        target = _safe_path(proj.path, req.path)
+        target = _writable_path(proj.path, req.path)
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_text(req.content, encoding="utf-8")
         bus.publish_sync(
@@ -452,13 +660,27 @@ def create_app(config_dir: Path | None = None, auth_token: str | None = None) ->
         pattern = _compile_search_pattern(req.query, req.regex, req.case_sensitive)
         files_modified: list[str] = []
         total_replacements = 0
+        if req.file_path is not None:
+            _writable_path(proj.path, req.file_path)
+        # Outside regex mode the replacement is literal: "\textbf" must not become TAB + "extbf".
+        replacement: Any = req.replacement if req.regex else lambda _match: req.replacement
+        # Compute every file first so a bad group reference cannot leave a half-done replace.
+        pending: list[tuple[Path, str, int]] = []
         for path in _iter_text_files(proj.path, req.file_path):
-            original = path.read_text(encoding="utf-8", errors="replace")
-            updated, count = pattern.subn(req.replacement, original)
+            try:
+                original = path.read_bytes().decode("utf-8")
+            except UnicodeDecodeError:
+                continue  # rewriting a non-UTF-8 file would destroy its characters
+            try:
+                updated, count = pattern.subn(replacement, original)
+            except (re.error, IndexError) as exc:
+                raise HTTPException(status_code=400, detail=f"Invalid replacement: {exc}") from exc
             if count > 0:
-                path.write_text(updated, encoding="utf-8")
-                files_modified.append(path.relative_to(proj.path).as_posix())
-                total_replacements += count
+                pending.append((path, updated, count))
+        for path, updated, count in pending:
+            path.write_bytes(updated.encode("utf-8"))
+            files_modified.append(path.relative_to(proj.path).as_posix())
+            total_replacements += count
         if files_modified:
             bus.publish_sync(
                 SyncEvent(
@@ -545,10 +767,9 @@ def create_app(config_dir: Path | None = None, auth_token: str | None = None) ->
     @fastapi_app.post("/api/overleaf/pull")
     def overleaf_pull(req: OverleafPullRequest) -> dict[str, Any]:
         proj = _active_project()
-        gm = GitManager(proj.path)
-        backup_sha = gm.auto_backup("pre-pull") if req.auto_backup else None
+        engine = SyncEngine(proj.path, proj.overleaf_id, proj.name, OverleafClient(), bus)
         try:
-            files = OverleafClient().pull(proj.overleaf_id, proj.path)
+            backup_sha, files = engine.mirror_pull(backup=req.auto_backup)
         except OverleafAuthError as exc:
             raise HTTPException(status_code=401, detail=str(exc)) from exc
         bus.publish_sync(
@@ -564,7 +785,8 @@ def create_app(config_dir: Path | None = None, auth_token: str | None = None) ->
     @fastapi_app.post("/api/overleaf/push")
     def overleaf_push() -> dict[str, Any]:
         proj = _active_project()
-        files = OverleafClient().push(proj.overleaf_id, proj.path)
+        engine = SyncEngine(proj.path, proj.overleaf_id, proj.name, OverleafClient(), bus)
+        files = engine.mirror_push()
         bus.publish_sync(
             SyncEvent(
                 event_type="overleaf_push",
@@ -604,6 +826,8 @@ def create_app(config_dir: Path | None = None, auth_token: str | None = None) ->
             return engine.sync_bidirectional(push_github=req.push_github).model_dump()
         except OverleafAuthError as exc:
             raise HTTPException(status_code=401, detail=str(exc)) from exc
+        except GitError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
 
     @fastapi_app.get("/api/daemon/status")
     def daemon_status() -> dict[str, Any]:
@@ -1042,8 +1266,8 @@ def create_app(config_dir: Path | None = None, auth_token: str | None = None) ->
         sse_agy_cfg = {
             "mcpServers": {
                 "leafgit": {
-                    "type": "sse",
-                    "url": "http://localhost:8765/mcp/sse?agent=agy",
+                    "type": "http",
+                    "url": "http://localhost:8765/mcp/http?agent=agy",
                 }
             }
         }
@@ -1057,7 +1281,7 @@ def create_app(config_dir: Path | None = None, auth_token: str | None = None) ->
         }
         return {
             "server_name": "leafgit",
-            "transport": "stdio + sse (/mcp/sse)",
+            "transport": "stdio + sse (/mcp/sse) + http (/mcp/http)",
             "tools": get_mcp_tools_manifest(),
             "configs": {
                 "podman": json.dumps(podman_cfg, indent=2),
@@ -1336,10 +1560,10 @@ def create_app(config_dir: Path | None = None, auth_token: str | None = None) ->
 
     @fastapi_app.get("/api/git/commit/{sha}/diff")
     def git_commit_diff(sha: str) -> dict[str, str]:
-        from leafgit.git_ops import GitError
-
         proj = _active_project()
         gm = GitManager(proj.path)
+        if not re.fullmatch(r"[0-9a-fA-F]{4,64}", sha):
+            raise HTTPException(status_code=404, detail=f"Unknown commit: {sha}")
         try:
             diff_text = gm._run(["show", "--stat", "--patch", sha])
         except GitError as exc:
@@ -1368,7 +1592,9 @@ def create_app(config_dir: Path | None = None, auth_token: str | None = None) ->
         import contextlib
         import json
 
-        if resolved_token and token != resolved_token:
+        if not _same_origin(websocket.headers) or (
+            token != resolved_token if resolved_token else not _trusted_host(websocket.headers)
+        ):
             await websocket.close(code=1008)
             return
 
@@ -1379,15 +1605,25 @@ def create_app(config_dir: Path | None = None, auth_token: str | None = None) ->
         except ValueError:
             await websocket.close(code=1008)
             return
+        except OSError:  # command not installed (agent CLIs are absent from the container)
+            await websocket.close(code=1011)
+            return
 
         await websocket.accept()
         stop_event = asyncio.Event()
 
         async def _pump_output() -> None:
-            while not stop_event.is_set() and session.alive:
+            # A multi-byte character can straddle two reads; drain until PTY EOF (b"").
+            decoder = codecs.getincrementaldecoder("utf-8")(errors="replace")
+            while not stop_event.is_set():
                 chunk = await asyncio.to_thread(session.read_chunk, 4096)
+                if chunk == b"":
+                    with contextlib.suppress(Exception):
+                        await websocket.send_text(decoder.decode(b"", final=True))
+                        await websocket.close()
+                    break
                 if chunk:
-                    await websocket.send_text(chunk.decode("utf-8", errors="replace"))
+                    await websocket.send_text(decoder.decode(chunk))
 
         reader_task = asyncio.create_task(_pump_output())
         try:
@@ -1396,7 +1632,8 @@ def create_app(config_dir: Path | None = None, auth_token: str | None = None) ->
                 try:
                     ctrl = json.loads(msg)
                     if isinstance(ctrl, dict) and ctrl.get("type") == "resize":
-                        session.resize(int(ctrl.get("cols", 120)), int(ctrl.get("rows", 32)))
+                        with contextlib.suppress(ValueError, TypeError):
+                            session.resize(int(ctrl.get("cols", 120)), int(ctrl.get("rows", 32)))
                         continue
                 except json.JSONDecodeError:
                     pass
@@ -1439,7 +1676,10 @@ def create_app(config_dir: Path | None = None, auth_token: str | None = None) ->
         from leafgit.remote_bridge import install_remote_command_and_hooks
 
         proj = _active_project()
-        result = install_remote_command_and_hooks(proj.path, leafgit_url=req.leafgit_url)
+        try:
+            result = install_remote_command_and_hooks(proj.path, leafgit_url=req.leafgit_url)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
         return {"project": proj.name, **result}
 
     @fastapi_app.post("/api/remote-sync/dispatch")
@@ -1869,8 +2109,6 @@ def create_app(config_dir: Path | None = None, auth_token: str | None = None) ->
         branch: str = Query(..., min_length=1),
         path: str | None = Query(None),
     ) -> dict[str, Any]:
-        from leafgit.git_ops import GitError
-
         proj = _active_project()
         try:
             diff_text = GitManager(proj.path).worktree_diff(target_branch=branch, file_path=path)
@@ -1880,8 +2118,6 @@ def create_app(config_dir: Path | None = None, auth_token: str | None = None) ->
 
     @fastapi_app.post("/api/git/merge-branch")
     async def git_merge_branch_api(req: GitMergeBranchRequest) -> dict[str, Any]:
-        from leafgit.git_ops import GitError
-
         proj = _active_project()
         try:
             res = GitManager(proj.path).merge_branch(req.branch)
@@ -2050,10 +2286,15 @@ def create_app(config_dir: Path | None = None, auth_token: str | None = None) ->
         return {"events": [e.model_dump() for e in bus.recent_events(limit=limit)]}
 
     @fastapi_app.websocket("/ws/events")
-    async def ws_events(websocket: WebSocket) -> None:
+    async def ws_events(websocket: WebSocket, token: str | None = Query(None)) -> None:
         import asyncio
         import contextlib
 
+        if not _same_origin(websocket.headers) or (
+            token != resolved_token if resolved_token else not _trusted_host(websocket.headers)
+        ):
+            await websocket.close(code=1008)
+            return
         await websocket.accept()
         queue = bus.subscribe()
 

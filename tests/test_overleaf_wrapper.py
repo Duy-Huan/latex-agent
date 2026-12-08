@@ -53,6 +53,8 @@ def test_list_projects_and_files(monkeypatch: pytest.MonkeyPatch) -> None:
             return _completed(0, json.dumps(projects_payload))
         if cmd[1] == "files":
             return _completed(0, json.dumps(files_payload))
+        if cmd[1] == "tree":
+            return _completed(1, "", "Unknown command: tree")
         raise AssertionError(f"Unexpected cmd: {cmd}")
 
     monkeypatch.setattr(subprocess, "run", fake_run)
@@ -68,6 +70,8 @@ def test_list_projects_and_files_wrapped_dict(monkeypatch: pytest.MonkeyPatch) -
             return _completed(0, json.dumps({"projects": [{"id": "p1"}]}))
         if cmd[1] == "files":
             return _completed(0, json.dumps({"files": [{"path": "main.tex"}]}))
+        if cmd[1] == "tree":
+            return _completed(1, "", "Unknown command: tree")
         raise AssertionError(f"Unexpected cmd: {cmd}")
 
     monkeypatch.setattr(subprocess, "run", fake_run)
@@ -170,6 +174,7 @@ def test_push_edits_creates_and_uploads_files(
     (src / "main.tex").write_text("\\section{Updated}\n", encoding="utf-8")
     (src / "sections").mkdir()
     (src / "sections" / "new.tex").write_text("\\section{New}\n", encoding="utf-8")
+    (src / "intro.tex").write_text("\\section{Intro}\n", encoding="utf-8")
     (src / "fig.png").write_bytes(b"\x89PNG\r\n\x1a\n")
     (src / "main.aux").write_text("ignored build artifact", encoding="utf-8")
 
@@ -179,18 +184,21 @@ def test_push_edits_creates_and_uploads_files(
         calls.append(cmd)
         if cmd[1] == "files":
             return _completed(0, json.dumps([{"path": "main.tex", "type": "doc"}]))
-        return _completed(0, json.dumps({"ok": True}))
+        return _completed(0, json.dumps({"success": True}))
 
     monkeypatch.setattr(subprocess, "run", fake_run)
     client = OverleafClient()
     pushed = client.push("proj123", src)
 
-    assert sorted(pushed) == ["fig.png", "main.tex", "sections/new.tex"]
+    assert sorted(pushed) == ["fig.png", "intro.tex", "main.tex"]
     # main.tex already exists -> edit directly
     assert any(c[:4] == ["overleaf", "edit", "proj123", "main.tex"] for c in calls)
-    # sections/new.tex is new text doc -> create-doc then edit
-    assert any(c[:4] == ["overleaf", "create-doc", "proj123", "sections/new.tex"] for c in calls)
-    assert any(c[:4] == ["overleaf", "edit", "proj123", "sections/new.tex"] for c in calls)
+    # intro.tex is a new text doc -> create-doc then edit
+    assert any(c[:4] == ["overleaf", "create-doc", "proj123", "intro.tex"] for c in calls)
+    assert any(c[:4] == ["overleaf", "edit", "proj123", "intro.tex"] for c in calls)
+    # without `tree` the CLI gives no folder ids -> reported, not sent
+    assert client.skipped == ["sections/new.tex"]
+    assert not any("sections/new.tex" in c for c in calls)
     # fig.png is binary -> upload
     assert any(
         c[:3] == ["overleaf", "upload", "proj123"] and c[3].endswith("fig.png") for c in calls

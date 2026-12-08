@@ -10,8 +10,14 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import quote
 
+from leafgit.fsutil import atomic_write_text
 from leafgit.overleaf_wrapper import OverleafClient
 from leafgit.registry import get_default_config_dir
+
+
+def _reject_control_chars(value: str, field: str) -> None:
+    if any(ch in value for ch in ("\r", "\n", "\x00")):
+        raise ValueError(f"Invalid control character in {field}.")
 
 
 def _mask_secret(secret: str | None) -> str | None:
@@ -26,9 +32,19 @@ def _mask_secret(secret: str | None) -> str | None:
 class AuthManager:
     """Manages persistent GitHub (PAT / gh) and Overleaf (cookie) credentials."""
 
-    def __init__(self, config_dir: Path | None = None, home_dir: Path | None = None) -> None:
+    def __init__(
+        self,
+        config_dir: Path | None = None,
+        home_dir: Path | None = None,
+        git_credentials_path: Path | None = None,
+    ) -> None:
         self.config_dir = (config_dir or get_default_config_dir()).expanduser().resolve()
         self.home_dir = (home_dir or Path.home()).expanduser().resolve()
+        self._git_creds_override = (
+            git_credentials_path.expanduser().resolve()
+            if git_credentials_path is not None
+            else None
+        )
         self.creds_path = self.config_dir / "credentials.json"
 
     def _load(self) -> dict[str, Any]:
@@ -37,13 +53,31 @@ class AuthManager:
         try:
             data = json.loads(self.creds_path.read_text(encoding="utf-8"))
             return data if isinstance(data, dict) else {}
-        except json.JSONDecodeError:
+        except (json.JSONDecodeError, OSError, UnicodeDecodeError):
             return {}
 
     def _save(self, data: dict[str, Any]) -> None:
-        self.config_dir.mkdir(parents=True, exist_ok=True)
-        self.creds_path.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
-        os.chmod(self.creds_path, 0o600)
+        atomic_write_text(self.creds_path, json.dumps(data, indent=2) + "\n", mode=0o600)
+
+    def _git_credentials_path(self) -> Path:
+        """The container points this at a volume so the PAT survives re-creation."""
+        if self._git_creds_override is not None:
+            return self._git_creds_override
+        override = os.environ.get("LEAFGIT_GIT_CREDENTIALS", "").strip()
+        return Path(override) if override else self.home_dir / ".git-credentials"
+
+    def _set_git_config(self, key: str, value: str) -> None:
+        env = {**os.environ, "HOME": str(self.home_dir)}
+        try:
+            subprocess.run(
+                ["git", "config", "--global", "--", key, value],
+                capture_output=True,
+                timeout=10,
+                env=env,
+                check=False,
+            )
+        except (OSError, subprocess.TimeoutExpired):
+            return
 
     def _detect_gh_cli_user(self) -> str | None:
         try:
@@ -54,7 +88,7 @@ class AuthManager:
                 timeout=4,
                 check=False,
             )
-        except (FileNotFoundError, subprocess.TimeoutExpired):
+        except (OSError, subprocess.TimeoutExpired):
             return None
         if proc.returncode == 0 and proc.stdout.strip():
             return proc.stdout.strip()
@@ -67,6 +101,9 @@ class AuthManager:
             raise ValueError("GitHub token cannot be empty.")
         clean_user = username.strip() or "git"
         clean_email = email.strip()
+        _reject_control_chars(clean_tok, "GitHub token")
+        _reject_control_chars(clean_user, "GitHub username")
+        _reject_control_chars(clean_email, "GitHub email")
 
         data = self._load()
         data["github"] = {
@@ -76,33 +113,25 @@ class AuthManager:
         }
         self._save(data)
 
-        git_creds = self.home_dir / ".git-credentials"
+        git_creds = self._git_credentials_path()
         existing_lines = (
-            git_creds.read_text(encoding="utf-8").splitlines() if git_creds.is_file() else []
+            git_creds.read_text(encoding="utf-8", errors="replace").splitlines()
+            if git_creds.is_file()
+            else []
         )
         filtered = [ln for ln in existing_lines if "@github.com" not in ln and ln.strip()]
         cred_line = f"https://{quote(clean_user, safe='')}:{quote(clean_tok, safe='')}@github.com"
         filtered.append(cred_line)
-        git_creds.write_text("\n".join(filtered) + "\n", encoding="utf-8")
-        os.chmod(git_creds, 0o600)
+        atomic_write_text(git_creds, "\n".join(filtered) + "\n", mode=0o600)
 
-        subprocess.run(
-            ["git", "config", "--global", "credential.helper", "store"],
-            capture_output=True,
-            check=False,
-        )
+        helper = "store"
+        if git_creds != self.home_dir / ".git-credentials":
+            helper = f"store --file={git_creds}"
+        self._set_git_config("credential.helper", helper)
         if username.strip():
-            subprocess.run(
-                ["git", "config", "--global", "user.name", username.strip()],
-                capture_output=True,
-                check=False,
-            )
+            self._set_git_config("user.name", username.strip())
         if clean_email:
-            subprocess.run(
-                ["git", "config", "--global", "user.email", clean_email],
-                capture_output=True,
-                check=False,
-            )
+            self._set_git_config("user.email", clean_email)
 
         return {
             "connected": True,
@@ -117,14 +146,14 @@ class AuthManager:
         data = self._load()
         data.pop("github", None)
         self._save(data)
-        git_creds = self.home_dir / ".git-credentials"
+        git_creds = self._git_credentials_path()
         if git_creds.is_file():
             kept = [
                 ln
-                for ln in git_creds.read_text(encoding="utf-8").splitlines()
+                for ln in git_creds.read_text(encoding="utf-8", errors="replace").splitlines()
                 if "@github.com" not in ln and ln.strip()
             ]
-            git_creds.write_text(("\n".join(kept) + "\n") if kept else "", encoding="utf-8")
+            atomic_write_text(git_creds, ("\n".join(kept) + "\n") if kept else "", mode=0o600)
         return {"connected": False}
 
     def save_overleaf_auth(
@@ -134,6 +163,7 @@ class AuthManager:
         clean_cookie = cookie.strip()
         if not clean_cookie:
             raise ValueError("Overleaf cookie cannot be empty.")
+        _reject_control_chars(clean_cookie, "Overleaf cookie")
         ol_client = client or OverleafClient()
         ol_client.login_cookie(clean_cookie)
         masked = _mask_secret(clean_cookie)
@@ -167,7 +197,11 @@ class AuthManager:
             try:
                 with urllib.request.urlopen(req, timeout=5) as resp:
                     info = json.loads(resp.read().decode("utf-8"))
-                    login = str(info.get("login") or gh_cfg.get("username") or "")
+                    login = str(
+                        (info.get("login") if isinstance(info, dict) else None)
+                        or gh_cfg.get("username")
+                        or ""
+                    )
                     return {"ok": True, "source": "pat", "username": login}
             except Exception as exc:
                 return {"ok": False, "source": "pat", "error": str(exc)}

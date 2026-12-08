@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import stat
 import subprocess
 import tempfile
 import zipfile
@@ -10,6 +11,8 @@ from pathlib import Path
 from typing import Any
 
 from pydantic import BaseModel, Field
+
+from leafgit.fsutil import atomic_write_bytes
 
 AUTH_ERROR_MARKERS = (
     "401",
@@ -62,6 +65,55 @@ TEXT_SUFFIXES = {
 }
 
 
+# The socket never opened, so nothing was sent: the command is safe to run again.
+_NOT_CONNECTED = "Socket connection timeout"
+_CONNECT_ATTEMPTS = 3
+# A dropped request may have reached the server, so only reads are repeated for it.
+_READ_ONLY = {"projects", "files", "tree", "read", "zip"}
+
+_REDACTED_FLAGS = {"--cookie", "--content"}
+
+
+def is_ignored_path(rel_posix: str) -> bool:
+    """Return True for paths intentionally excluded from Overleaf sync."""
+    rel = Path(rel_posix)
+    return (
+        any(part in IGNORED_DIRS for part in rel.parts)
+        or rel.name.endswith(".synctex.gz")
+        or rel.suffix.lower() in IGNORED_SUFFIXES
+    )
+
+
+def _redact_cmd(cmd: list[str]) -> list[str]:
+    """Mask sensitive flag values (e.g. cookies, document bodies) before formatting error text."""
+    redacted: list[str] = []
+    hide_next = False
+    for part in cmd:
+        if hide_next:
+            redacted.append("<redacted>")
+            hide_next = False
+            continue
+        redacted.append(part)
+        if part in _REDACTED_FLAGS:
+            hide_next = True
+    return redacted
+
+
+def is_local_only(rel_posix: str) -> bool:
+    """Repository files Overleaf does not keep; mirroring a snapshot must not delete them."""
+    parts = Path(rel_posix).parts
+    return any(part.startswith(".") for part in parts) or rel_posix in {"README.md", "LICENSE"}
+
+
+def _validate_project_id(project_id: str) -> str:
+    clean = project_id.strip()
+    if clean == "local_only":
+        raise OverleafCommandError("This project is not linked to an Overleaf project.")
+    if not clean or clean.startswith("-") or any(ch.isspace() for ch in clean):
+        raise ValueError(f"Invalid Overleaf project ID: {project_id!r}")
+    return clean
+
+
 class WorktreeParity(BaseModel):
     """Comparison between local Git worktree files and remote Overleaf files."""
 
@@ -89,14 +141,27 @@ class OverleafClient:
     def __init__(self, binary: str = "overleaf", timeout: int = 120) -> None:
         self.binary = binary
         self.timeout = timeout
+        self.skipped: list[str] = []  # files the last push could not place
+        self.folders: dict[str, str] = {}  # folder path -> id, from the last list_files()
 
-    def _run(self, args: list[str]) -> str:
+    def _run(self, args: list[str], stdin: str | None = None) -> str:
+        for _ in range(_CONNECT_ATTEMPTS - 1):
+            try:
+                return self._run_once(args, stdin)
+            except OverleafCommandError as exc:
+                dropped_read = args[0] in _READ_ONLY and "fetch failed" in str(exc)
+                if _NOT_CONNECTED not in str(exc) and not dropped_read:
+                    raise
+        return self._run_once(args, stdin)
+
+    def _run_once(self, args: list[str], stdin: str | None) -> str:
         cmd = [self.binary, *args]
         try:
             proc = subprocess.run(
                 cmd,
                 capture_output=True,
                 text=True,
+                input=stdin,
                 timeout=self.timeout,
                 check=False,
             )
@@ -108,6 +173,8 @@ class OverleafClient:
             raise OverleafCommandError(
                 f"overleaf-cli command timed out after {self.timeout}s."
             ) from exc
+        except OSError as exc:
+            raise OverleafCommandError(f"Failed to execute overleaf-cli: {exc}") from exc
 
         combined = f"{proc.stdout}\n{proc.stderr}".lower()
         if proc.returncode != 0:
@@ -116,7 +183,7 @@ class OverleafClient:
                     proc.stderr.strip() or proc.stdout.strip() or "Overleaf session expired."
                 )
             raise OverleafCommandError(
-                proc.stderr.strip() or proc.stdout.strip() or f"Command failed: {cmd}"
+                proc.stderr.strip() or proc.stdout.strip() or f"Command failed: {_redact_cmd(cmd)}"
             )
         return proc.stdout.strip()
 
@@ -125,6 +192,14 @@ class OverleafClient:
             return json.loads(output)
         except json.JSONDecodeError as exc:
             raise OverleafCommandError(f"Invalid JSON from overleaf-cli: {output[:200]}") from exc
+
+    def _extract_list(self, data: Any, key: str) -> list[dict[str, Any]]:
+        if isinstance(data, dict) and key not in data:
+            raise OverleafCommandError(f"overleaf-cli response has no '{key}' list.")
+        items = data[key] if isinstance(data, dict) else data
+        if not isinstance(items, list):
+            raise OverleafCommandError(f"Unexpected JSON structure from overleaf-cli for '{key}'.")
+        return [item for item in items if isinstance(item, dict)]
 
     def login_cookie(self, cookie: str) -> dict[str, Any]:
         """Authenticate headless overleaf-cli using an overleaf_session2 cookie."""
@@ -137,10 +212,7 @@ class OverleafClient:
 
     def list_projects(self) -> list[dict[str, Any]]:
         """List Overleaf projects accessible by the current session."""
-        data = self._parse_json(self._run(["projects"]))
-        if isinstance(data, dict):
-            return list(data.get("projects", []))
-        return list(data)
+        return self._extract_list(self._parse_json(self._run(["projects"])), "projects")
 
     def check_session(self) -> bool:
         """Return True if the current Overleaf session is valid, False if expired."""
@@ -151,11 +223,52 @@ class OverleafClient:
             return False
 
     def list_files(self, project_id: str) -> list[dict[str, Any]]:
-        """List remote files in an Overleaf project."""
-        data = self._parse_json(self._run(["files", project_id]))
-        if isinstance(data, dict):
-            return list(data.get("files", []))
-        return list(data)
+        """List remote files, with ids when the CLI can report the project tree."""
+        clean_id = _validate_project_id(project_id)
+        self.folders = {}
+        if (entries := self._tree(clean_id)) is not None:
+            return entries
+        data = self._parse_json(self._run(["files", clean_id]))
+        # dylantmoore/overleaf-cli answers {"entities": [{"path", "type"}]} without ids.
+        key = "entities" if isinstance(data, dict) and "entities" in data else "files"
+        return self._extract_list(data, key)
+
+    def _tree(self, project_id: str) -> list[dict[str, Any]] | None:
+        """Files from `tree` (added by container/patch_overleaf_cli.py), or None without it."""
+        try:
+            data = self._parse_json(self._run(["tree", project_id]))
+        except OverleafCommandError as exc:
+            if "Unknown command" not in str(exc):
+                raise  # a real failure must not silently drop the folder ids
+            return None
+        if not isinstance(data, dict) or "rootFolderId" not in data:
+            return None
+        entries = self._extract_list(data, "entries")
+        self.folders = {"": str(data["rootFolderId"])}
+        self.folders.update({e["path"]: str(e["id"]) for e in entries if e["type"] == "folder"})
+        return [e for e in entries if e["type"] != "folder"]
+
+    def _ensure_folder(self, project_id: str, folder: str) -> str | None:
+        """Return the id of a remote folder, creating it; None if the tree is unknown."""
+        if folder in self.folders or not self.folders:
+            return self.folders.get(folder)
+        parent, _, name = folder.rpartition("/")
+        parent_id = self._ensure_folder(project_id, parent)
+        args = ["create-folder", project_id, name, "--parent", str(parent_id)]
+        data = self._parse_json(self._run(args))
+        if not isinstance(data, dict) or not data.get("_id"):
+            raise OverleafCommandError(f"Overleaf did not create folder '{folder}'.")
+        self.folders[folder] = str(data["_id"])
+        return self.folders[folder]
+
+    @staticmethod
+    def delete_args(project_id: str, item: dict[str, Any]) -> list[str] | None:
+        """The command removing a listed remote file, or None if it carries no usable id."""
+        entity_id = str(item.get("id") or "").strip()
+        if not entity_id or entity_id.startswith("-"):
+            return None
+        command = "delete-file" if item.get("type") == "file" else "delete-doc"
+        return [command, project_id, entity_id]
 
     def _prune_empty_dirs(self, root: Path) -> None:
         for directory in sorted(
@@ -171,67 +284,84 @@ class OverleafClient:
 
     def pull(self, project_id: str, dest_dir: Path, mirror: bool = True) -> list[str]:
         """Download Overleaf project archive and mirror it into dest_dir for worktree parity."""
+        clean_id = _validate_project_id(project_id)
         dest_root = dest_dir.resolve()
         dest_root.mkdir(parents=True, exist_ok=True)
         extracted: set[str] = set()
 
         with tempfile.TemporaryDirectory(prefix="leafgit_ol_") as tmpdir:
             zip_path = Path(tmpdir) / "project.zip"
-            self._run(["zip", project_id, "-o", str(zip_path)])
+            self._run(["zip", clean_id, "-o", str(zip_path)])
 
-            with zipfile.ZipFile(zip_path, "r") as zf:
+            try:
+                zf_ctx = zipfile.ZipFile(zip_path, "r")
+            except (zipfile.BadZipFile, OSError) as exc:
+                raise OverleafCommandError(f"Invalid Overleaf archive: {exc}") from exc
+
+            with zf_ctx as zf:
+                if mirror and not any(not info.is_dir() for info in zf.infolist()):
+                    raise OverleafCommandError("Overleaf archive is empty; nothing was changed.")
                 for info in zf.infolist():
                     if info.is_dir():
                         continue
+                    if stat.S_ISLNK(info.external_attr >> 16):
+                        raise OverleafCommandError(f"Unsafe symlink in archive: {info.filename}")
                     rel_parts = Path(info.filename).parts
-                    if rel_parts and rel_parts[0] in {
-                        ".git",
-                        ".leafgit",
-                        ".paper_materials",
-                        ".claude",
-                        "skills",
-                    }:
+                    if any(part in IGNORED_DIRS for part in rel_parts):
                         continue
                     target = (dest_root / info.filename).resolve()
                     if not target.is_relative_to(dest_root):
                         raise OverleafCommandError(f"Unsafe zip path detected: {info.filename}")
-                    target.parent.mkdir(parents=True, exist_ok=True)
-                    target.write_bytes(zf.read(info.filename))
+                    atomic_write_bytes(target, zf.read(info.filename))
                     extracted.add(target.relative_to(dest_root).as_posix())
 
         if mirror:
             for existing in self._collect_local_files(dest_root):
                 rel_posix = existing.relative_to(dest_root).as_posix()
-                if rel_posix not in extracted:
+                if rel_posix not in extracted and not is_local_only(rel_posix):
                     existing.unlink()
             self._prune_empty_dirs(dest_root)
 
         return sorted(extracted)
 
+    def _upload(self, project_id: str, local_file: Path, parent: list[str]) -> bool:
+        """overleaf-cli exits 0 even when the server rejects an upload: read the answer."""
+        data = self._parse_json(self._run(["upload", project_id, str(local_file), *parent]))
+        return isinstance(data, dict) and data.get("success") is True
+
     def _collect_local_files(self, src_root: Path, files: list[str] | None = None) -> list[Path]:
         if files is not None:
-            return [src_root / rel for rel in files]
+            resolved_files: list[Path] = []
+            for rel in files:
+                target = (src_root / rel).resolve()
+                if not target.is_relative_to(src_root):
+                    raise OverleafCommandError(f"Unsafe file path outside project: {rel}")
+                if not target.is_file():
+                    raise OverleafCommandError(f"Local file not found: {rel}")
+                resolved_files.append(src_root / rel)
+            return resolved_files
         collected: list[Path] = []
         for path in sorted(src_root.rglob("*")):
             if not path.is_file():
                 continue
-            rel = path.relative_to(src_root)
-            if any(part in IGNORED_DIRS for part in rel.parts):
-                continue
-            if path.name.endswith(".synctex.gz") or path.suffix.lower() in IGNORED_SUFFIXES:
+            rel_path = path.relative_to(src_root)
+            if is_ignored_path(rel_path.as_posix()):
                 continue
             collected.append(path)
         return collected
 
     def check_parity(self, project_id: str, local_dir: Path) -> WorktreeParity:
         """Compare local Git worktree files against remote Overleaf files."""
+        clean_id = _validate_project_id(project_id)
         src_root = local_dir.resolve()
         local_set = {
             p.relative_to(src_root).as_posix() for p in self._collect_local_files(src_root)
         }
-        remote_files = self.list_files(project_id)
+        remote_files = self.list_files(clean_id)
         remote_set = {
-            str(item.get("path", "")).lstrip("/") for item in remote_files if item.get("path")
+            path
+            for item in remote_files
+            if (path := str(item.get("path", "")).lstrip("/")) and not is_ignored_path(path)
         }
         matched = sorted(local_set & remote_set)
         only_local = sorted(local_set - remote_set)
@@ -251,31 +381,52 @@ class OverleafClient:
         mirror: bool = True,
     ) -> list[str]:
         """Push local LaTeX and asset files to Overleaf, mirroring deletions when mirror=True."""
+        clean_id = _validate_project_id(project_id)
         src_root = src_dir.resolve()
-        remote_files = self.list_files(project_id)
+        remote_files = self.list_files(clean_id)
         remote_by_path = {
             str(item.get("path", "")).lstrip("/"): item for item in remote_files if item.get("path")
         }
 
+        self.skipped = []
         local_files = self._collect_local_files(src_root, files)
         local_rel_set: set[str] = set()
         pushed: list[str] = []
         for local_file in local_files:
             rel_posix = local_file.relative_to(src_root).as_posix()
             local_rel_set.add(rel_posix)
-            if local_file.suffix.lower() in TEXT_SUFFIXES:
-                content = local_file.read_text(encoding="utf-8")
-                if rel_posix not in remote_by_path:
-                    self._run(["create-doc", project_id, rel_posix])
-                self._run(["edit", project_id, rel_posix, "--content", content])
-            else:
-                self._run(["upload", project_id, str(local_file)])
+            is_text = local_file.suffix.lower() in TEXT_SUFFIXES
+            exists = rel_posix in remote_by_path
+            folder, _, name = rel_posix.rpartition("/")
+            parent: list[str] = []
+            # An existing document is edited by path; anything else needs its folder's id.
+            if folder and not (is_text and exists):
+                folder_id = self._ensure_folder(clean_id, folder)
+                if folder_id is None:
+                    self.skipped.append(rel_posix)
+                    continue
+                parent = ["--parent", folder_id]
+            if is_text:
+                try:
+                    content = local_file.read_text(encoding="utf-8")
+                except UnicodeDecodeError as exc:
+                    raise OverleafCommandError(
+                        f"Text file '{rel_posix}' is not valid UTF-8: {exc}"
+                    ) from exc
+                if not exists:
+                    self._run(["create-doc", clean_id, name, *parent])
+                # stdin, because argv rejects arguments larger than 128 KiB
+                self._run(["edit", clean_id, rel_posix], stdin=content)
+            elif not self._upload(clean_id, local_file, parent):
+                self.skipped.append(rel_posix)
+                continue
             pushed.append(rel_posix)
 
         if mirror and files is None:
             for remote_path, item in remote_by_path.items():
-                doc_id = item.get("id")
-                if remote_path not in local_rel_set and doc_id:
-                    self._run(["delete-doc", project_id, str(doc_id)])
+                if remote_path in local_rel_set or is_ignored_path(remote_path):
+                    continue
+                if args := self.delete_args(clean_id, item):
+                    self._run(args)
 
         return sorted(pushed)

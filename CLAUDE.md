@@ -43,7 +43,7 @@ CI (Python 3.12, minimum 3.11) runs lint, mypy, pytest and E2E. A push to `main`
 `cli.py`, `mcp_server.py` and `web/app.py` are separate entry points over the same domain modules in `leafgit/`. Logic belongs in a domain module; a feature is often exposed in all three. Many domain imports are deliberately local to the function that uses them.
 
 - **MCP**: a tool needs both the `@mcp.tool()` decorator and an entry in `MCP_TOOL_FUNCTIONS`. The dict drives the Web UI manifest and `/api/mcp/call`, which goes through `invoke_mcp_tool` for audit logging. The same `mcp` object serves stdio and SSE (`/mcp/sse?agent=...`, mounted inside the web app).
-- **Web**: all routes are closures inside `create_app(config_dir, auth_token)`. `LEAFGIT_AUTH_TOKEN` protects `/api/*` and `/mcp/*` through HTTP middleware. That middleware does not cover WebSockets: `/ws/pty` checks the token itself and `/ws/events` does not check it.
+- **Web**: all routes are closures inside `create_app(config_dir, auth_token)`. `LEAFGIT_AUTH_TOKEN` protects `/api/*` and `/mcp/*` through HTTP middleware. That middleware does not cover WebSockets: `/ws/pty` and `/ws/events` check the token and the `Origin` header themselves. The middleware also rejects cross-origin state-changing requests and, without a token, unknown public host names (`LEAFGIT_ALLOWED_HOSTS`).
 - **Frontend**: one file, `web/static/index.html`, with no build step. Tailwind, CodeMirror, PDF.js and xterm load from CDNs.
 
 ### State lives in two places
@@ -57,11 +57,11 @@ MCP tools construct `ProjectRegistry()` with no arguments, so they find config t
 
 ### Overleaf sync
 
-`overleaf_wrapper.py` shells out to the external `overleaf` binary (npm package `dylantmoore/overleaf-cli`). It also owns `IGNORED_DIRS`, `IGNORED_SUFFIXES` and `TEXT_SUFFIXES`, which other modules reuse. `pull` separately hard-codes the top-level directories it refuses to extract, so a new private directory must be added in both places.
+`overleaf_wrapper.py` shells out to the external `overleaf` binary (npm package `dylantmoore/overleaf-cli`). The image pins it and patches it (`container/patch_overleaf_cli.py`): non-ASCII reading, plus the `tree` and `delete-file` commands. An unpatched install cannot edit documents containing accents, create files in new folders or delete remote files. It also owns `IGNORED_DIRS`, `IGNORED_SUFFIXES` and `TEXT_SUFFIXES`, which other modules reuse. `is_ignored_path` is the single rule for what is never pushed, extracted or deleted remotely.
 
 `sync_engine.py` does the 3-way sync: auto-backup commit, mirror the Overleaf zip onto the `leafgit/overleaf-remote` branch, merge into the user's branch (abort on conflict), optionally push to GitHub, then push changed files to Overleaf by hash.
 
-These paths are destructive: mirror mode deletes local files absent from the Overleaf zip, and push deletes remote files absent locally. `.pdf` is in `IGNORED_SUFFIXES`, so PDFs are never pushed.
+These paths are destructive: mirror mode deletes local files absent from the Overleaf zip, and push deletes remote files absent locally (ignored paths are kept). `.pdf` is in `IGNORED_SUFFIXES`, so PDFs are never pushed.
 
 ### Embedded scripts
 

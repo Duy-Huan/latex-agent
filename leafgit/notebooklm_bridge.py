@@ -12,12 +12,53 @@ from typing import Any
 
 from pydantic import BaseModel, Field
 
+from leafgit.fsutil import atomic_write_text
 from leafgit.materials import MATERIALS_DIR_NAME
 
 _URL_RE = re.compile(r"https?://[^\s{}\"<>]+")
 _ARXIV_ID_RE = re.compile(r"eprint\s*=\s*[\{\"]([0-9]{4}\.[0-9]{4,5}(?:v\d+)?)[\}\"]", re.I)
 _DOI_RE = re.compile(r"doi\s*=\s*[\{\"](10\.[^\s\}\"]+)[\}\"]", re.I)
 _CITATION_MARKER_RE = re.compile(r"\[(\d+(?:\s*,\s*\d+)*)\]")
+_SOURCE_ADD_TIMEOUT = 180
+_ASK_TIMEOUT = 240
+
+
+def _is_empty_source_list(raw_out: str) -> bool:
+    """Return True when `notebooklm source list --json` validly reports zero sources."""
+    try:
+        parsed = json.loads(raw_out)
+    except json.JSONDecodeError:
+        return False
+    if isinstance(parsed, list):
+        return len(parsed) == 0
+    return isinstance(parsed, dict) and (not parsed or parsed.get("sources") == [])
+
+
+def _extract_added_source_id(raw_out: str) -> str:
+    """Extract the remote source UUID from `notebooklm source add --json` output."""
+    try:
+        parsed = json.loads(raw_out)
+    except json.JSONDecodeError:
+        return ""
+    if isinstance(parsed, dict):
+        source_obj = parsed.get("source")
+        inner = source_obj if isinstance(source_obj, dict) else parsed
+        return str(inner.get("id") or inner.get("source_id") or "").strip()
+    return ""
+
+
+def _format_citation(item: Any, titles_by_id: dict[str, str]) -> str:
+    """Normalize citation entries from both legacy and notebooklm-py 0.8+ `ask --json`."""
+    if not isinstance(item, dict):
+        return str(item)
+    if label := (item.get("source") or item.get("title")):
+        return str(label)
+    src_id = str(item.get("source_id") or "").strip()
+    resolved = titles_by_id.get(src_id) or src_id
+    num = item.get("citation_number")
+    if resolved:
+        return f"[{num}] {resolved}" if num is not None else resolved
+    return str(item)
 
 
 class NotebookLMError(Exception):
@@ -91,13 +132,14 @@ class NotebookLMBridge:
             return []
         try:
             raw = json.loads(self.notes_path.read_text(encoding="utf-8"))
+            if not isinstance(raw, list):
+                return []
             return [item for item in raw if isinstance(item, dict)]
-        except (json.JSONDecodeError, ValueError):
+        except (json.JSONDecodeError, ValueError, TypeError, OSError):
             return []
 
     def _save_notes(self, notes: list[dict[str, str]]) -> None:
-        self.materials_dir.mkdir(parents=True, exist_ok=True)
-        self.notes_path.write_text(json.dumps(notes[-50:], indent=2) + "\n", encoding="utf-8")
+        atomic_write_text(self.notes_path, json.dumps(notes[-50:], indent=2) + "\n")
 
     def save_note(self, title: str, content: str, kind: str = "note") -> dict[str, str]:
         """Save a grounded Studio Note in .paper_materials/notebooklm_studio_notes.json."""
@@ -132,29 +174,31 @@ class NotebookLMBridge:
             return NotebookLMConfig(cli_binary=self.cli_binary)
         try:
             raw = json.loads(self.config_path.read_text(encoding="utf-8"))
+            if not isinstance(raw, dict):
+                return NotebookLMConfig(cli_binary=self.cli_binary)
             return NotebookLMConfig(**raw)
-        except (json.JSONDecodeError, ValueError):
+        except (json.JSONDecodeError, ValueError, TypeError, OSError):
             return NotebookLMConfig(cli_binary=self.cli_binary)
 
     def _save_config(self, cfg: NotebookLMConfig) -> None:
-        self.materials_dir.mkdir(parents=True, exist_ok=True)
         cfg.updated_at = datetime.now(UTC).isoformat()
-        self.config_path.write_text(json.dumps(cfg.model_dump(), indent=2) + "\n", encoding="utf-8")
+        atomic_write_text(self.config_path, json.dumps(cfg.model_dump(), indent=2) + "\n")
 
     def _load_cache(self) -> list[NotebookLMQueryResult]:
         if not self.cache_path.is_file():
             return []
         try:
             raw = json.loads(self.cache_path.read_text(encoding="utf-8"))
+            if not isinstance(raw, list):
+                return []
             return [NotebookLMQueryResult(**item) for item in raw if isinstance(item, dict)]
-        except (json.JSONDecodeError, ValueError):
+        except (json.JSONDecodeError, ValueError, TypeError, OSError):
             return []
 
     def _save_cache(self, entries: list[NotebookLMQueryResult]) -> None:
-        self.materials_dir.mkdir(parents=True, exist_ok=True)
-        self.cache_path.write_text(
+        atomic_write_text(
+            self.cache_path,
             json.dumps([e.model_dump() for e in entries[-100:]], indent=2) + "\n",
-            encoding="utf-8",
         )
 
     def _cli_path(self) -> str | None:
@@ -167,14 +211,21 @@ class NotebookLMBridge:
                 f"'{self.cli_binary}' CLI not found. Install via `pip install notebooklm-py` "
                 "and run `notebooklm login`."
             )
-        proc = subprocess.run(
-            [bin_path, *args],
-            cwd=self.repo_path,
-            capture_output=True,
-            text=True,
-            timeout=timeout,
-            check=False,
-        )
+        try:
+            proc = subprocess.run(
+                [bin_path, *args],
+                cwd=self.repo_path,
+                capture_output=True,
+                text=True,
+                timeout=timeout,
+                check=False,
+            )
+        except subprocess.TimeoutExpired as exc:
+            raise NotebookLMError(
+                f"'{self.cli_binary}' command timed out after {timeout}s."
+            ) from exc
+        except OSError as exc:
+            raise NotebookLMError(f"Failed to execute '{self.cli_binary}': {exc}") from exc
         if proc.returncode != 0:
             err = (proc.stderr or proc.stdout or f"{self.cli_binary} failed").strip()
             raise NotebookLMError(err)
@@ -209,8 +260,8 @@ class NotebookLMBridge:
     ) -> dict[str, Any]:
         """Bind this paper repository 1-to-1 to a Google NotebookLM notebook ID."""
         clean_id = notebook_id.strip()
-        if not clean_id:
-            raise ValueError("notebook_id cannot be empty.")
+        if not clean_id or clean_id.startswith("-") or any(ch.isspace() for ch in clean_id):
+            raise ValueError("notebook_id cannot be empty or start with '-'.")
         cfg = self._load_config()
         cfg.notebook_id = clean_id
         cfg.notebook_title = title.strip() or cfg.notebook_title or f"Notebook {clean_id[:8]}"
@@ -254,27 +305,36 @@ class NotebookLMBridge:
 
     def _append_remote_url_to_bib(self, title: str, url: str, remote_id: str) -> bool:
         """Append a remote NotebookLM web URL into refs.bib if not already present."""
-        if not url.startswith(("http://", "https://")):
+        clean_url = url.strip().replace("\r", "").replace("\n", "")
+        if not clean_url.startswith(("http://", "https://")) or any(ch in clean_url for ch in "{}"):
             return False
         existing_urls = set(_extract_bib_urls(self.repo_path))
-        if url in existing_urls:
+        if clean_url in existing_urls:
             return False
         bib_path = self.repo_path / "refs.bib"
-        safe_key = re.sub(r"[^a-zA-Z0-9]+", "", remote_id or title)[:16] or "source"
+        prev = bib_path.read_text(encoding="utf-8", errors="replace") if bib_path.is_file() else ""
+        safe_title = (
+            title.replace("{", "").replace("}", "").replace("\r", " ").replace("\n", " ").strip()
+        )
+        safe_key = re.sub(r"[^a-zA-Z0-9]+", "", remote_id or safe_title)[:16] or "source"
+        base_key = f"nlm_{safe_key.lower()}"
+        cite_key = base_key
+        suffix = 2
+        while f"{{{cite_key}," in prev:
+            cite_key = f"{base_key}_{suffix}"
+            suffix += 1
         entry = (
-            f"\n@misc{{nlm_{safe_key.lower()},\n"
-            f"  title = {{{title}}},\n"
-            f"  url = {{{url}}},\n"
+            f"\n@misc{{{cite_key},\n"
+            f"  title = {{{safe_title or cite_key}}},\n"
+            f"  url = {{{clean_url}}},\n"
             f"  note = {{Synced from NotebookLM}}\n"
             f"}}\n"
         )
-        prev = bib_path.read_text(encoding="utf-8", errors="replace") if bib_path.is_file() else ""
-        bib_path.write_text(prev + entry, encoding="utf-8")
+        atomic_write_text(bib_path, prev + entry)
         return True
 
     def _write_sources_index(self, synced_sources: list[dict[str, str]]) -> None:
         """Write a compact Markdown index of all synced sources for AI agents."""
-        self.materials_dir.mkdir(parents=True, exist_ok=True)
         lines = [
             "# NotebookLM Synced Sources Index",
             "",
@@ -282,14 +342,123 @@ class NotebookLMBridge:
             "|---|---|---|---|",
         ]
         for s in synced_sources:
-            origin = s.get("origin", "local")
-            label = s.get("title") or s.get("source", "")
-            stype = s.get("type", "url")
-            rid = s.get("remote_id", "")
+            origin = str(s.get("origin", "local")).replace("|", "\\|").replace("\n", " ")
+            label = (
+                str(s.get("title") or s.get("source", "")).replace("|", "\\|").replace("\n", " ")
+            )
+            stype = str(s.get("type", "url")).replace("|", "\\|").replace("\n", " ")
+            rid = str(s.get("remote_id", "")).replace("|", "\\|").replace("\n", " ")
             lines.append(f"| {origin} | {label} | {stype} | {rid} |")
-        (self.materials_dir / "notebooklm_sources_index.md").write_text(
-            "\n".join(lines) + "\n", encoding="utf-8"
+        atomic_write_text(
+            self.materials_dir / "notebooklm_sources_index.md", "\n".join(lines) + "\n"
         )
+
+    def _pull_remote_sources(
+        self, cfg: NotebookLMConfig, pull_to_bib: bool
+    ) -> tuple[list[dict[str, str]], list[str], list[str], list[dict[str, str]]]:
+        pulled: list[dict[str, str]] = []
+        removed_remote: list[str] = []
+        added_to_bib: list[str] = []
+        errors: list[dict[str, str]] = []
+        try:
+            raw_list = self._run_cli(["source", "list", "--notebook", cfg.notebook_id, "--json"])
+            remote_items = self._parse_remote_sources(raw_list)
+            remote_ids = {r["remote_id"] for r in remote_items if r["remote_id"]}
+            remote_keys = {r["source"] for r in remote_items}
+
+            if remote_items or _is_empty_source_list(raw_list):
+                kept: list[dict[str, str]] = []
+                for existing in cfg.synced_sources:
+                    rid = existing.get("remote_id", "")
+                    if rid and rid not in remote_ids and existing.get("source") not in remote_keys:
+                        removed_remote.append(existing.get("title") or existing["source"])
+                        continue
+                    kept.append(existing)
+                cfg.synced_sources = kept
+
+            known_sources = {item["source"] for item in cfg.synced_sources}
+            known_rids = {item["remote_id"] for item in cfg.synced_sources if item.get("remote_id")}
+            unlinked_by_title = {
+                item["title"]: item
+                for item in cfg.synced_sources
+                if item.get("origin") == "local" and not item.get("remote_id") and item.get("title")
+            }
+            for r in remote_items:
+                if r["source"] in known_sources or (
+                    r["remote_id"] and r["remote_id"] in known_rids
+                ):
+                    continue
+                if r["title"] in unlinked_by_title and r["remote_id"]:
+                    local_entry = unlinked_by_title.pop(r["title"])
+                    local_entry["remote_id"] = r["remote_id"]
+                    known_rids.add(r["remote_id"])
+                    continue
+                entry = {**r, "synced_at": datetime.now(UTC).isoformat()}
+                cfg.synced_sources.append(entry)
+                known_sources.add(r["source"])
+                if r["remote_id"]:
+                    known_rids.add(r["remote_id"])
+                pulled.append(entry)
+                if pull_to_bib and self._append_remote_url_to_bib(
+                    r["title"], r["url"], r["remote_id"]
+                ):
+                    added_to_bib.append(r["url"])
+        except NotebookLMError as exc:
+            errors.append({"source": "remote:list", "error": str(exc)})
+        return pulled, removed_remote, added_to_bib, errors
+
+    def _push_local_sources(
+        self,
+        cfg: NotebookLMConfig,
+        sources: list[str] | None,
+        sync_bib_urls: bool,
+        sync_materials: bool,
+    ) -> tuple[list[str], list[str], list[dict[str, str]]]:
+        added: list[str] = []
+        skipped: list[str] = []
+        errors: list[dict[str, str]] = []
+        candidates: list[str] = []
+        if sources:
+            candidates.extend([s.strip() for s in sources if s.strip()])
+        if sync_bib_urls:
+            candidates.extend(_extract_bib_urls(self.repo_path))
+        if sync_materials and self.materials_dir.is_dir():
+            for p in sorted(self.materials_dir.rglob("*")):
+                if p.is_file() and p.suffix.lower() in {".pdf", ".md", ".txt", ".csv"}:
+                    if p.name.startswith("notebooklm_"):
+                        continue
+                    candidates.append(str(p))
+
+        already = {item["source"] for item in cfg.synced_sources}
+        already_urls = {item.get("url", "") for item in cfg.synced_sources if item.get("url")}
+        for src in dict.fromkeys(candidates):
+            if src in already or src in already_urls:
+                skipped.append(src)
+                continue
+            if src.startswith("-"):
+                errors.append({"source": src, "error": "Source cannot start with '-'."})
+                continue
+            try:
+                raw_add = self._run_cli(
+                    ["source", "add", src, "--notebook", cfg.notebook_id, "--json"],
+                    timeout=_SOURCE_ADD_TIMEOUT,
+                )
+                cfg.synced_sources.append(
+                    {
+                        "source": src,
+                        "title": Path(src).name if not src.startswith("http") else src,
+                        "url": src if src.startswith("http") else "",
+                        "remote_id": _extract_added_source_id(raw_add),
+                        "origin": "local",
+                        "type": "url" if src.startswith("http") else "file",
+                        "synced_at": datetime.now(UTC).isoformat(),
+                    }
+                )
+                already.add(src)
+                added.append(src)
+            except NotebookLMError as exc:
+                errors.append({"source": src, "error": str(exc)})
+        return added, skipped, errors
 
     def sync_sources(
         self,
@@ -319,92 +488,17 @@ class NotebookLMBridge:
         skipped: list[str] = []
         errors: list[dict[str, str]] = []
 
-        # 1. PULL phase: NotebookLM Web -> LeafGit
         if direction in {"both", "pull"}:
-            try:
-                raw_list = self._run_cli(
-                    ["source", "list", "--notebook", cfg.notebook_id, "--json"]
-                )
-                remote_items = self._parse_remote_sources(raw_list)
-                remote_ids = {r["remote_id"] for r in remote_items if r["remote_id"]}
-                remote_keys = {r["source"] for r in remote_items}
+            pulled, removed_remote, added_to_bib, pull_errs = self._pull_remote_sources(
+                cfg, pull_to_bib
+            )
+            errors.extend(pull_errs)
 
-                # Prune previously tracked remote sources that were deleted on NotebookLM Web
-                if remote_items or raw_list.strip() in {"[]", "{}"}:
-                    kept: list[dict[str, str]] = []
-                    for existing in cfg.synced_sources:
-                        rid = existing.get("remote_id", "")
-                        if (
-                            rid
-                            and rid not in remote_ids
-                            and existing.get("source") not in remote_keys
-                        ):
-                            removed_remote.append(existing.get("title") or existing["source"])
-                            continue
-                        kept.append(existing)
-                    cfg.synced_sources = kept
-
-                known_sources = {item["source"] for item in cfg.synced_sources}
-                known_rids = {
-                    item["remote_id"] for item in cfg.synced_sources if item.get("remote_id")
-                }
-                for r in remote_items:
-                    if r["source"] in known_sources or (
-                        r["remote_id"] and r["remote_id"] in known_rids
-                    ):
-                        continue
-                    entry = {
-                        **r,
-                        "synced_at": datetime.now(UTC).isoformat(),
-                    }
-                    cfg.synced_sources.append(entry)
-                    known_sources.add(r["source"])
-                    if r["remote_id"]:
-                        known_rids.add(r["remote_id"])
-                    pulled.append(entry)
-                    if pull_to_bib and self._append_remote_url_to_bib(
-                        r["title"], r["url"], r["remote_id"]
-                    ):
-                        added_to_bib.append(r["url"])
-            except NotebookLMError as exc:
-                errors.append({"source": "remote:list", "error": str(exc)})
-
-        # 2. PUSH phase: LeafGit -> NotebookLM Web
         if direction in {"both", "push"}:
-            candidates: list[str] = []
-            if sources:
-                candidates.extend([s.strip() for s in sources if s.strip()])
-            if sync_bib_urls:
-                candidates.extend(_extract_bib_urls(self.repo_path))
-            if sync_materials and self.materials_dir.is_dir():
-                for p in sorted(self.materials_dir.rglob("*")):
-                    if p.is_file() and p.suffix.lower() in {".pdf", ".md", ".txt", ".csv"}:
-                        if p.name.startswith("notebooklm_"):
-                            continue
-                        candidates.append(str(p))
-
-            already = {item["source"] for item in cfg.synced_sources}
-            already_urls = {item.get("url", "") for item in cfg.synced_sources if item.get("url")}
-            for src in dict.fromkeys(candidates):
-                if src in already or src in already_urls:
-                    skipped.append(src)
-                    continue
-                try:
-                    self._run_cli(["source", "add", src, "--notebook", cfg.notebook_id])
-                    cfg.synced_sources.append(
-                        {
-                            "source": src,
-                            "title": Path(src).name if not src.startswith("http") else src,
-                            "url": src if src.startswith("http") else "",
-                            "origin": "local",
-                            "type": "url" if src.startswith("http") else "file",
-                            "synced_at": datetime.now(UTC).isoformat(),
-                        }
-                    )
-                    already.add(src)
-                    added.append(src)
-                except NotebookLMError as exc:
-                    errors.append({"source": src, "error": str(exc)})
+            added, skipped, push_errs = self._push_local_sources(
+                cfg, sources, sync_bib_urls, sync_materials
+            )
+            errors.extend(push_errs)
 
         self._save_config(cfg)
         self._write_sources_index(cfg.synced_sources)
@@ -438,9 +532,9 @@ class NotebookLMBridge:
         remote_deleted = False
         remote_error = ""
         rid = target.get("remote_id", "")
-        if delete_remote and rid and cfg.notebook_id:
+        if delete_remote and rid and cfg.notebook_id and not rid.startswith("-"):
             try:
-                self._run_cli(["source", "delete", rid, "--notebook", cfg.notebook_id])
+                self._run_cli(["source", "delete", rid, "--notebook", cfg.notebook_id, "--yes"])
                 remote_deleted = True
             except NotebookLMError as exc:
                 remote_error = str(exc)
@@ -475,21 +569,26 @@ class NotebookLMBridge:
                 ):
                     return item.model_copy(update={"cached": True})
 
-        raw_out = self._run_cli(["ask", clean_q, "--notebook", cfg.notebook_id, "--json"])
+        ask_args = (
+            ["ask", "--notebook", cfg.notebook_id, "--json", "--", clean_q]
+            if clean_q.startswith("-")
+            else ["ask", clean_q, "--notebook", cfg.notebook_id, "--json"]
+        )
+        raw_out = self._run_cli(ask_args, timeout=_ASK_TIMEOUT)
         answer = raw_out
         citations: list[str] = []
+        titles_by_id = {
+            s["remote_id"]: (s.get("title") or s["source"])
+            for s in cfg.synced_sources
+            if s.get("remote_id")
+        }
         try:
             parsed = json.loads(raw_out)
             if isinstance(parsed, dict):
                 answer = str(parsed.get("answer") or parsed.get("response") or raw_out).strip()
                 raw_cites = parsed.get("citations") or parsed.get("references") or []
                 if isinstance(raw_cites, list):
-                    citations = [
-                        str(c.get("source") or c.get("title") or c)
-                        if isinstance(c, dict)
-                        else str(c)
-                        for c in raw_cites
-                    ]
+                    citations = [_format_citation(c, titles_by_id) for c in raw_cites]
         except json.JSONDecodeError:
             pass
 

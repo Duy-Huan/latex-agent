@@ -8,6 +8,12 @@ from pathlib import Path
 import pytest
 
 
+@pytest.fixture(autouse=True)
+def _isolate_git_credentials_env(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Prevent container LEAFGIT_GIT_CREDENTIALS from leaking into isolated unit tests."""
+    monkeypatch.delenv("LEAFGIT_GIT_CREDENTIALS", raising=False)
+
+
 @pytest.fixture
 def config_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     """Return an isolated LeafGit config directory and set LEAFGIT_CONFIG_DIR."""

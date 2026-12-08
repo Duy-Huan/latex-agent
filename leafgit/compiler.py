@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+import shutil
 import subprocess
 import time
 from pathlib import Path
@@ -17,6 +18,20 @@ _BANG_ERR_RE = re.compile(r"^!\s*(.+)$")
 _LINE_NUM_RE = re.compile(r"^l\.(\d+)\b")
 _WARNING_RE = re.compile(r"^(?:LaTeX|Package\s+\S+)\s+Warning:\s*(.+)$")
 _INPUT_LINE_RE = re.compile(r"on input line (\d+)")
+
+
+LATEXMK_RC_NAMES = {".latexmkrc", "latexmkrc"}  # latexmk executes these as Perl
+_BIBLIOGRAPHY_RE = re.compile(r"^[^%\n]*\\(?:bibliography|addbibresource)\s*\{", re.MULTILINE)
+_LATEXMK_ENGINE_FLAG = {"pdflatex": "-pdf", "xelatex": "-pdfxe", "lualatex": "-pdflua"}
+
+
+def _has_bibliography(folder: Path) -> bool:
+    """The command may sit in any \\input file, not only in the main document."""
+    return any(
+        _BIBLIOGRAPHY_RE.search(path.read_text(encoding="utf-8", errors="replace"))
+        for path in folder.rglob("*.tex")
+        if path.is_file()
+    )
 
 
 class CompileErrorItem(BaseModel):
@@ -125,50 +140,64 @@ class LatexCompiler:
     ) -> CompileResult:
         """Compile main_tex inside project_dir and return structured diagnostics."""
         start = time.monotonic()
-        root = project_dir.resolve()
-        tex_path = root / main_tex
-        if not tex_path.exists():
+
+        def _failure(message: str, file: str | None = None) -> CompileResult:
             return CompileResult(
                 success=False,
-                pdf_path=None,
                 engine=engine,
                 duration_ms=int((time.monotonic() - start) * 1000),
-                errors=[CompileErrorItem(file=main_tex, message=f"File not found: {main_tex}")],
+                errors=[CompileErrorItem(file=file, message=message)],
             )
 
+        root = project_dir.resolve()
+        tex_path = root / main_tex
+        if not tex_path.is_file():
+            return _failure(f"File not found: {main_tex}", file=main_tex)
+
         cmd = self._build_command(engine, main_tex)
+        use_latexmk = engine == "latexmk"
+        if not use_latexmk and _has_bibliography(tex_path.parent) and shutil.which("latexmk"):
+            # One engine pass never runs bibtex/biber, leaving every citation undefined.
+            # -norc: choosing an engine must not start executing a project's latexmkrc.
+            cmd = [
+                "latexmk",
+                "-norc",
+                _LATEXMK_ENGINE_FLAG[engine],
+                *self._build_command("latexmk", main_tex)[2:],
+            ]
+            use_latexmk = True
+        out_dir = Path(main_tex).parent
+        if out_dir != Path("."):
+            # Keep .pdf/.log/.synctex.gz beside a nested main file, where callers look for them.
+            flag = "-outdir" if use_latexmk else "-output-directory"
+            cmd.insert(-1, f"{flag}={out_dir.as_posix()}")
         try:
             proc = subprocess.run(
                 cmd,
                 cwd=root,
                 capture_output=True,
                 text=True,
+                encoding="utf-8",
+                errors="replace",
                 timeout=timeout,
                 check=False,
             )
         except FileNotFoundError:
-            return CompileResult(
-                success=False,
-                pdf_path=None,
-                engine=engine,
-                duration_ms=int((time.monotonic() - start) * 1000),
-                errors=[CompileErrorItem(message=f"LaTeX engine '{engine}' is not installed.")],
-            )
+            return _failure(f"LaTeX engine '{engine}' is not installed.")
         except subprocess.TimeoutExpired:
-            return CompileResult(
-                success=False,
-                pdf_path=None,
-                engine=engine,
-                duration_ms=int((time.monotonic() - start) * 1000),
-                errors=[CompileErrorItem(message=f"Compilation timed out after {timeout}s.")],
-            )
+            return _failure(f"Compilation timed out after {timeout}s.")
 
         log_path = tex_path.with_suffix(".log")
         log_content = (
             log_path.read_text(encoding="utf-8", errors="replace") if log_path.exists() else ""
         )
         combined = f"{proc.stdout}\n{proc.stderr}\n{log_content}".strip()
-        errors, warnings = parse_latex_log(combined)
+        # latexmk's stdout holds every pass, including "undefined reference" warnings that a
+        # later pass resolves; its .log describes the final pass only.
+        final_log = log_content if use_latexmk else ""
+        errors, warnings = parse_latex_log(final_log or combined)
+        if proc.returncode != 0 and not errors:
+            errors, _ = parse_latex_log(combined)
 
         pdf_candidate = tex_path.with_suffix(".pdf")
         success = proc.returncode == 0 and pdf_candidate.exists()
