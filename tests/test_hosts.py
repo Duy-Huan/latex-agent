@@ -13,6 +13,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from leafgit import __version__
+from leafgit.desktop import DesktopError
 from leafgit.registry import ProjectRegistry
 from leafgit.web.app import create_app
 
@@ -41,6 +42,7 @@ class FakeRemote(ModuleType):
         super().__init__("leafgit.remote")
         self.remotes = {"home-pc": Remote("home-pc", "100.1.2.3", "an", "tailscale")}
         self.broken: set[str] = set()
+        self.lost: set[str] = set()  # servers whose tunnel dropped
         self.calls: list[tuple[Any, ...]] = []
 
     def list_remotes(self, config_dir: Path) -> list[Remote]:
@@ -63,6 +65,17 @@ class FakeRemote(ModuleType):
     def remove_remote(self, config_dir: Path, name: str) -> None:
         self.calls.append(("remove", name))
         self.remotes.pop(name, None)
+
+    def get_remote(self, config_dir: Path, name: str) -> Remote:
+        if name not in self.remotes:
+            raise RemoteError(f"No server '{name}'.")
+        return self.remotes[name]
+
+    def dropped(self, config_dir: Path, name: str) -> bool:
+        return name in self.lost
+
+    def reconnect(self, config_dir: Path, name: str) -> bool:
+        return False
 
     def scan(self) -> list[dict[str, Any]]:
         return [{"network": "zerotier", "name": "", "address": "10.1.1.2", "ssh": "needs key"}]
@@ -172,3 +185,30 @@ def test_picker_escapes_what_comes_from_the_network() -> None:
             )
     # Only another page of this computer may pick the project through the address bar.
     assert "if (!LOOPBACK_URL.test(from)) return;" in script
+
+
+def test_signing_a_server_in_from_this_computer(
+    config_dir: Path, monkeypatch: pytest.MonkeyPatch, fake_remote: FakeRemote
+) -> None:
+    from leafgit.desktop import Desktop
+
+    started: list[tuple[str, str]] = []
+
+    def start(self: Desktop, provider: str, server: str) -> None:
+        if started:
+            raise DesktopError("This is already in progress.")
+        started.append((provider, server))
+
+    monkeypatch.setattr(Desktop, "start_server_login", start)
+    client = TestClient(create_app(config_dir=config_dir))
+    path = "/api/hosts/home-pc/login/overleaf"
+    assert client.post(path, headers={"origin": "http://evil.example"}).status_code == 403
+    assert client.post(path, headers={"host": "evil.example"}).status_code == 403
+    assert started == []
+    assert client.post(path).status_code == 202 and started == [("overleaf", "home-pc")]
+    assert client.post(path).status_code == 503
+    Desktop(config_dir).set_status("login-overleaf-home-pc", "waiting", "Sign in")
+    assert client.get(path).json()["state"] == "waiting"
+    assert client.post("/api/hosts/home-pc/login/github").status_code == 422
+    assert client.post("/api/hosts/nope/login/overleaf").status_code == 400
+    assert client.get("/api/hosts/nope/login/overleaf").status_code == 400

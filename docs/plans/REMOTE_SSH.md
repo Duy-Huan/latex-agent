@@ -1,6 +1,6 @@
 # Plan (bản 2): làm việc trên laptop, chạy trên PC ở nhà
 
-Trạng thái: **đã duyệt**, đang làm, phát hành chung ở **1.10.0**.
+Trạng thái: **đã làm xong giai đoạn 1–4**, phát hành ở **1.10.0**. Chưa làm: forward cổng callback `localhost` cho agent CLI (mục 7). Chưa nghiệm thu bằng hai máy thật.
 
 ## 1. Mục tiêu
 
@@ -175,3 +175,4 @@ API cho giao diện (trả lời tại laptop, cả ở cổng 8765 lẫn cổng
 | `POST /api/hosts` `{name,address,user,network,toolbox}` | thêm |
 | `POST /api/hosts/{name}/connect` / `disconnect` | nối / ngắt |
 | `DELETE /api/hosts/{name}` | xóa |
+| `POST`/`GET /api/hosts/{name}/login/{overleaf\|notebooklm}` | đăng nhập cho server, chạy trên laptop |

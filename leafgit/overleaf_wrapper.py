@@ -28,6 +28,7 @@ AUTH_ERROR_MARKERS = (
 
 IGNORED_DIRS = {
     ".git",
+    ".agents",  # agent memory, tickets and skills: never for co-authors
     ".claude",
     ".leafgit",
     ".paper_materials",
@@ -309,7 +310,7 @@ class OverleafClient:
 
     def login_cookie(self, cookie: str) -> dict[str, Any]:
         """Authenticate headless overleaf-cli using an overleaf_session2 cookie."""
-        output = self._run(["login", "--cookie", cookie])
+        output = self._run(["login", "--cookie", "-"], stdin=cookie)
         try:
             parsed = json.loads(output)
             return dict(parsed) if isinstance(parsed, dict) else {"status": "ok", "data": parsed}

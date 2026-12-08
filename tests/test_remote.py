@@ -22,6 +22,7 @@ from typer.testing import CliRunner
 
 from leafgit import __version__, remote, server
 from leafgit.cli import app as cli_app
+from leafgit.desktop import Desktop, DesktopError
 from leafgit.registry import ProjectRegistry
 from leafgit.web.app import create_app
 
@@ -70,6 +71,7 @@ def fake_bin(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
         stub.chmod(0o755)
     monkeypatch.setenv("PATH", f"{folder}{os.pathsep}{os.environ['PATH']}")
     monkeypatch.setattr(remote, "CONTAINER_ENV", tmp_path / "no-containerenv")
+    monkeypatch.setenv("LEAFGIT_APP_DIR", str(tmp_path / "app"))
     monkeypatch.delenv("LEAFGIT_AUTH_TOKEN", raising=False)
     return folder
 
@@ -134,6 +136,7 @@ def _pids(config_dir: Path) -> tuple[int, int]:
         ("name", "a/b"),
         ("name", "stop"),
         ("name", "local"),
+        ("name", "login"),
         ("address", "-oProxyCommand=id"),
         ("address", "pc;id"),
         ("address", "pc\n"),
@@ -300,6 +303,132 @@ def test_disconnect_asked_by_the_relay_keeps_it(
     assert _pids(home)[1] == relay
 
 
+def _kill(pid: int) -> None:
+    os.kill(pid, signal.SIGKILL)
+    while server._alive(pid):
+        pass
+
+
+def test_a_dropped_tunnel_is_reopened(home: Path, pc: Pc, monkeypatch: pytest.MonkeyPatch) -> None:
+    assert remote.reconnect(home, "nha") is False  # never connected
+    remote.connect(home, "nha")
+    tunnel, relay = _pids(home)
+    assert remote.dropped(home, "nha") is False and remote.reconnect(home, "nha") is False
+    _kill(tunnel)
+    assert remote.dropped(home, "nha")
+    assert "reconnecting" in remote.status(home, "nha")["error"]
+    pc.fail = (255, "No route to host")
+    with pytest.raises(remote.RemoteError, match="Cannot reach"):
+        remote.reconnect(home, "nha")
+    assert remote.dropped(home, "nha")  # still wanted: the next try may work
+    pc.fail = None
+    assert remote.reconnect(home, "nha") is True
+    again, same = _pids(home)
+    assert again != tunnel and same == relay and remote.status(home, "nha")["connected"]
+
+    # Without a relay there is nothing to reconnect for.
+    _kill(again)
+    _kill(relay)
+    assert remote.reconnect(home, "nha") is False
+    assert "connect again" in remote.status(home, "nha")["error"]
+
+
+@pytest.mark.parametrize("from_the_relay", [False, True])
+def test_a_chosen_disconnect_stays(
+    home: Path, pc: Pc, monkeypatch: pytest.MonkeyPatch, from_the_relay: bool
+) -> None:
+    remote.connect(home, "nha")
+    relay = _pids(home)[1]
+    with monkeypatch.context() as patch:
+        if from_the_relay:
+            patch.setattr(os, "getpid", lambda: relay)
+        remote.disconnect(home, "nha")
+    calls = len(pc.calls)
+    assert remote.reconnect(home, "nha") is False and len(pc.calls) == calls
+
+
+def test_a_disconnect_during_a_retry_wins(
+    home: Path, pc: Pc, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    remote.connect(home, "nha")
+    _kill(_pids(home)[0])
+    calls = len(pc.calls)
+    # The user disconnects while the retry waits for the lock.
+    states = iter([True, False])
+    monkeypatch.setattr(remote, "dropped", lambda folder, name: next(states))
+    assert remote.reconnect(home, "nha") is False and len(pc.calls) == calls
+
+
+def test_disconnect_deletes_profiles_of_a_cut_off_sign_in(
+    home: Path, pc: Pc, tmp_path: Path
+) -> None:
+    mine = tmp_path / "app" / "firefox-remote-nha.abc"
+    other = tmp_path / "app" / "firefox-remote-nha-2.abc"
+    mine.mkdir(parents=True)
+    other.mkdir()
+    remote.connect(home, "nha")
+    remote.disconnect(home, "nha")
+    assert not mine.exists() and other.exists()
+
+
+def test_cookies_travel_on_stdin_only(
+    config_dir: Path, fake_bin: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    remote.add_remote(config_dir, "nha", "100.64.0.2", "me")
+    seen: list[tuple[list[str], dict[str, Any]]] = []
+    answer = [0, remote.REJECTED, 255]
+
+    def run(command: list[str], **kwargs: Any) -> subprocess.CompletedProcess[str]:
+        seen.append((command, kwargs))
+        return subprocess.CompletedProcess(command, answer.pop(0), "", "No route to host")
+
+    monkeypatch.setattr(subprocess, "run", run)
+    secret = '[{"value": "s3cret-cookie"}]'
+    assert remote.send_cookies(config_dir, "nha", "overleaf", secret) is True
+    assert remote.send_cookies(config_dir, "nha", "overleaf", secret) is False
+    with pytest.raises(remote.RemoteError, match="Cannot reach"):
+        remote.send_cookies(config_dir, "nha", "overleaf", secret)
+    command, options = seen[0]
+    assert command[-1] == "toolbox run -c ai-agents lgit serve import-cookies overleaf"
+    assert options["input"] == secret and "env" not in options
+    assert "s3cret" not in " ".join(command)
+
+
+def test_the_pc_imports_cookies_from_stdin(
+    config_dir: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    received: list[tuple[str, str]] = []
+
+    def take(self: Desktop, provider: str, raw: str) -> None:
+        received.append((provider, raw))
+        if raw == "no":
+            raise DesktopError("Not signed in to overleaf yet.")
+
+    monkeypatch.setattr(Desktop, "import_cookies", take)
+    command = ["serve", "import-cookies", "overleaf"]
+    assert runner.invoke(cli_app, command, input="[1]").exit_code == 0
+    res = runner.invoke(cli_app, command, input="no")
+    assert res.exit_code == remote.REJECTED and "Not signed in" in res.output
+    assert received == [("overleaf", "[1]"), ("overleaf", "no")]
+
+
+def test_connect_login_command(config_dir: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    asked: list[tuple[str, str]] = []
+
+    def sign_in(self: Desktop, provider: str, server: str = "") -> None:
+        asked.append((provider, server))
+        self.set_status(f"login-{provider}-{server}", "success")
+
+    monkeypatch.setattr(Desktop, "browser_login", sign_in)
+    assert runner.invoke(cli_app, ["connect", "login", "nha", "overleaf"]).exit_code == 1
+    remote.add_remote(config_dir, "nha", "100.64.0.2", "me")
+    assert runner.invoke(cli_app, ["connect", "login", "nha", "github"]).exit_code == 2
+    assert asked == []
+    res = runner.invoke(cli_app, ["connect", "login", "nha", "notebooklm"])
+    assert res.exit_code == 0 and "Signed in to NotebookLM on nha." in res.output
+    assert asked == [("notebooklm", "nha")]
+
+
 def test_a_stubborn_process_is_killed(home: Path, pc: Pc, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("FAKE_STUBBORN", "1")
     remote.connect(home, "nha")
@@ -377,9 +506,14 @@ def test_host_commands(fake_bin: Path, monkeypatch: pytest.MonkeyPatch, tmp_path
     marker = tmp_path / "containerenv"
     marker.touch()
     monkeypatch.setattr(remote, "CONTAINER_ENV", marker)
-    assert remote.host_command(["tailscale"]) == ["flatpak-spawn", "--host", "tailscale"]
+    assert remote.host_command(["tailscale"]) == [
+        "flatpak-spawn",
+        "--host",
+        "--directory=/",
+        "tailscale",
+    ]
     (fake_bin / "flatpak-spawn").write_text('#!/bin/sh\necho "$@"\n', encoding="utf-8")
-    assert remote.host_output(["ip"]) == "--host ip"
+    assert remote.host_output(["ip"]) == "--host --directory=/ ip"
     monkeypatch.setattr(remote, "CONTAINER_ENV", tmp_path / "none")
     monkeypatch.setenv("PATH", str(tmp_path))
     assert remote.host_output(["ip"]) == ""

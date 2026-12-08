@@ -19,6 +19,8 @@ from leafgit import __version__
 from leafgit.git_ops import GitError, GitManager
 from leafgit.registry import ProjectRegistry, get_default_config_dir
 
+Service = Literal["overleaf", "notebooklm"]
+
 
 class AddHostRequest(BaseModel):
     name: str
@@ -133,6 +135,25 @@ def hosts_router(
     @router.post("/{name}/disconnect")
     def disconnect(name: str, tasks: BackgroundTasks) -> dict[str, str]:
         return _stop("disconnect", name, tasks)
+
+    # Sign-ins use the Firefox of this machine, so they are answered here as well.
+    @router.post("/{name}/login/{provider}", status_code=202)
+    def login(name: str, provider: Service) -> dict[str, str]:
+        from leafgit.desktop import Desktop, DesktopError
+
+        _call("get_remote", _config_dir(), name)
+        try:
+            Desktop(_config_dir()).start_server_login(provider, name)
+        except DesktopError as exc:
+            raise HTTPException(status_code=503, detail=str(exc)) from exc
+        return {"provider": provider, "state": "pending"}
+
+    @router.get("/{name}/login/{provider}")
+    def login_status(name: str, provider: Service) -> dict[str, Any]:
+        from leafgit.desktop import Desktop, login_key
+
+        _call("get_remote", _config_dir(), name)
+        return {"provider": provider, **Desktop(_config_dir()).status(login_key(provider, name))}
 
     @router.delete("/{name}")
     def remove(name: str, tasks: BackgroundTasks) -> dict[str, str]:

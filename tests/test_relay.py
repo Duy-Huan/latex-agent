@@ -226,7 +226,7 @@ def test_refuses_other_sites_and_unknown_host_names(
 
 
 def test_a_missing_tunnel_or_token_is_an_error(
-    serve: Any, token_file: Path, config_dir: Path
+    serve: Any, token_file: Path, config_dir: Path, fake_remote: FakeRemote
 ) -> None:
     with socket.socket() as free:
         free.bind(("127.0.0.1", 0))
@@ -241,6 +241,10 @@ def test_a_missing_tunnel_or_token_is_an_error(
     assert page.status_code == 502
     assert "&lt;pc&gt;" in page.text and "<pc>" not in page.text
     assert f"href='{server.url(server.DEFAULT_PORT)}'" in page.text
+    assert "http-equiv='refresh'" not in page.text  # the user disconnected: it stays so
+    fake_remote.lost.add("<pc>")
+    page = httpx.get(f"{base}/", headers={"accept": "text/html"})
+    assert "http-equiv='refresh'" in page.text and "Reconnecting" in page.text
     with pytest.raises(InvalidStatus), connect(f"ws://127.0.0.1:{port}/ws/events"):
         pass
 
@@ -321,3 +325,45 @@ def test_main_listens_on_localhost_only(
     )
     assert (seen["host"], seen["port"]) == ("127.0.0.1", 8801)
     assert seen["access_log"] is False
+
+
+def test_reconnects_with_backoff(
+    config_dir: Path, fake_remote: FakeRemote, monkeypatch: pytest.MonkeyPatch, capsys: Any
+) -> None:
+    error = fake_remote.RemoteError("No route to host")
+    answers: list[Any] = [error, error, error, OSError("full"), True, False]
+    waits: list[float] = []
+
+    def reconnect(folder: Path, name: str) -> bool:
+        answer = answers.pop(0)
+        if isinstance(answer, Exception):
+            raise answer
+        return bool(answer)
+
+    async def sleep(seconds: float) -> None:
+        waits.append(seconds)
+        if not answers:
+            raise asyncio.CancelledError
+
+    monkeypatch.setattr(fake_remote, "reconnect", reconnect)
+    monkeypatch.setattr(relay, "MAX_DELAY", 10.0)
+    monkeypatch.setattr(relay.asyncio, "sleep", sleep)
+    with pytest.raises(asyncio.CancelledError):
+        asyncio.run(relay._keep_connected(config_dir, "home-pc"))
+    assert waits == [2, 4, 8, 10, 10, 2, 2]
+    log = capsys.readouterr().err
+    assert "next try in 4 s: No route to host" in log and "Reconnected to home-pc." in log
+
+
+def test_the_running_relay_keeps_watching(
+    serve: Any,
+    token_file: Path,
+    config_dir: Path,
+    fake_remote: FakeRemote,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    looked: list[str] = []
+    monkeypatch.setattr(relay, "CHECK_EVERY", 0.01)
+    monkeypatch.setattr(fake_remote, "reconnect", lambda folder, name: looked.append(name))
+    serve(relay.create_relay("home-pc", 1, token_file, config_dir))
+    _wait_for(lambda: len(looked) > 2)
