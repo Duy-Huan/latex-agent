@@ -126,7 +126,9 @@ function diffTokens(a, b) {
 
 export function buildReplaceOps(oldContent, newContent) {
   const lines = (s) => s.match(/[^\n]*\n|[^\n]+$/g) || [];
-  const words = (s) => s.match(/\s+|\\[A-Za-z]+|[A-Za-z0-9]+|[\uD800-\uDBFF][\uDC00-\uDFFF]|[^\s]/g) || [];
+  // Words, commands, runs of space and single characters; never half of a surrogate pair
+  const word = /\s+|\\[A-Za-z]+|[A-Za-z0-9]+|[\uD800-\uDBFF][\uDC00-\uDFFF]|[^\s]/g;
+  const words = (s) => s.match(word) || [];
   const offsets = (tokens) => tokens.reduce((o, t) => (o.push(o[o.length - 1] + t.length), o), [0]);
   const oldLines = lines(oldContent);
   const newLines = lines(newContent);
@@ -158,9 +160,13 @@ FLAG_FIXED = FLAG_ANCHOR + (
     "    else if (a === '--expect-file' && i + 1 < args.length) flags.expectFile = args[++i];\n"
 )
 
-CHECK_ANCHOR = """          if (currentContent === newContent) { out({ success: true, message: 'No changes needed' }); break; }
-"""
-CHECK_FIXED = CHECK_ANCHOR + r"""          // Added by LeafGit
+CHECK_ANCHOR = (
+    "          if (currentContent === newContent) "
+    "{ out({ success: true, message: 'No changes needed' }); break; }\n"
+)
+CHECK_FIXED = (
+    CHECK_ANCHOR
+    + r"""          // Added by LeafGit
           if (flags.expectFile != null) {
             const { readFileSync } = await import('node:fs');
             const expected = readFileSync(flags.expectFile, 'utf8');
@@ -168,6 +174,7 @@ CHECK_FIXED = CHECK_ANCHOR + r"""          // Added by LeafGit
             if (lf(currentContent) !== lf(expected)) die(`CHANGED_ON_OVERLEAF: ${filePath}`);
           }
 """
+)
 
 PATCHES = (
     ("lib/socket.mjs", DECODE_ANCHOR, DECODE_FIXED),

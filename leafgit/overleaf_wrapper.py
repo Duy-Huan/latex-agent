@@ -224,6 +224,7 @@ class OverleafClient:
         self.skipped: list[str] = []  # files the last push could not place
         self.folders: dict[str, str] = {}  # folder path -> id, from the last list_files()
         self.too_large: list[str] = []  # documents the last push left out for their size
+        self.stale: list[str] = []  # changed on Overleaf since the caller read them
 
     def _run(self, args: list[str], stdin: str | None = None) -> str:
         for _ in range(_CONNECT_ATTEMPTS - 1):
@@ -455,7 +456,27 @@ class OverleafClient:
             only_remote=only_remote,
         )
 
-    def _send(self, project_id: str, local_file: Path, rel_posix: str, exists: bool) -> bool:
+    def _edit(self, project_id: str, rel_posix: str, content: str, known: bytes | None) -> None:
+        """Replace a document's text, only if it still holds `known` when that is given."""
+        args = ["edit", project_id, rel_posix]
+        # stdin, because argv rejects arguments larger than 128 KiB
+        if known is None:
+            self._run(args, stdin=content)
+            return
+        with tempfile.NamedTemporaryFile(prefix="leafgit_expect_") as expect:
+            expect.write(known)
+            expect.flush()
+            # Added by container/patch_overleaf_cli.py, which checks before it writes.
+            self._run([*args, "--expect-file", expect.name], stdin=content)
+
+    def _send(
+        self,
+        project_id: str,
+        local_file: Path,
+        rel_posix: str,
+        exists: bool,
+        known: bytes | None = None,
+    ) -> bool:
         """Create or replace one remote file; False if Overleaf cannot take it."""
         is_text = local_file.suffix.lower() in TEXT_SUFFIXES
         content = ""
@@ -481,8 +502,7 @@ class OverleafClient:
             return self._upload(project_id, local_file, parent)
         if not exists:
             self._run(["create-doc", project_id, name, *parent])
-        # stdin, because argv rejects arguments larger than 128 KiB
-        self._run(["edit", project_id, rel_posix], stdin=content)
+        self._edit(project_id, rel_posix, content, known)
         return True
 
     def push(
@@ -491,8 +511,13 @@ class OverleafClient:
         src_dir: Path,
         files: list[str] | None = None,
         mirror: bool = True,
+        expected: dict[str, bytes] | None = None,
     ) -> list[str]:
-        """Push local LaTeX and asset files to Overleaf, mirroring deletions when mirror=True."""
+        """Push local LaTeX and asset files to Overleaf, mirroring deletions when mirror=True.
+
+        `expected` holds what the caller last read from Overleaf. A document that no longer
+        matches it, or a file deleted there since, is left alone and listed in `stale`.
+        """
         clean_id = _validate_project_id(project_id)
         src_root = src_dir.resolve()
         remote_files = self.list_files(clean_id)
@@ -502,6 +527,7 @@ class OverleafClient:
 
         self.skipped = []
         self.too_large = []
+        self.stale = []
         local_files = self._collect_local_files(src_root, files)
         withheld: set[str] = set()
         if files is None:
@@ -515,9 +541,18 @@ class OverleafClient:
         for local_file in local_files:
             rel_posix = local_file.relative_to(src_root).as_posix()
             local_rel_set.add(rel_posix)
+            exists = rel_posix in remote_by_path
+            if expected is not None and not exists and rel_posix in expected:
+                self.stale.append(rel_posix)  # deleted there: do not bring it back
+                continue
+            # A document the caller has not seen must still be empty.
+            known = None if expected is None else expected.get(rel_posix, b"")
             try:
-                sent = self._send(clean_id, local_file, rel_posix, rel_posix in remote_by_path)
+                sent = self._send(clean_id, local_file, rel_posix, exists, known)
             except OverleafCommandError as exc:
+                if "CHANGED_ON_OVERLEAF" in str(exc):
+                    self.stale.append(rel_posix)
+                    continue
                 raise OverleafCommandError(f"{rel_posix}: {exc}") from exc
             if not sent:
                 self.skipped.append(rel_posix)

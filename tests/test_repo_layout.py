@@ -819,9 +819,9 @@ def test_init_layout_data_materials_skeleton_and_gitignore_log_negations(tmp_pat
     assert "others/data/" in created
     assert ".paper_materials/" in created
     assert ".paper_materials/reviews/" in created
-    assert (repo / ".paper_materials" / "01_idea_and_notes").is_dir()
+    assert (repo / ".paper_materials" / "01_idea_summary.md").is_file()
     assert (repo / ".paper_materials" / "02_experimental_logs").is_dir()
-    assert (repo / ".paper_materials" / "03_literature_pdfs").is_dir()
+    assert (repo / ".paper_materials" / "03_latex_template").is_dir()
     assert (repo / ".paper_materials" / "reviews").is_dir()
 
     # Logs in others/ and .paper_materials/ are committed; LaTeX build logs outside are ignored.

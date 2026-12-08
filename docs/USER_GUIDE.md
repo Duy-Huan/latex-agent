@@ -216,6 +216,7 @@ sudo ln -s /run/host/usr/bin/lgit /usr/local/bin/lgit
 - **Ngoại lệ:** hình PDF được `\includegraphics` vẫn được gửi dù bị ignore, vì Overleaf cần nó để biên dịch. File `.tex`/dữ liệu bị ignore mà bài báo cần thì hãy track nó (`git add -f`).
 - **File đã lỡ lên Overleaf:** LeafGit không tự xóa, chỉ nêu tên (`git-ignored here but on Overleaf`). Hãy xóa tay trên Overleaf và đổi mật khẩu/token nếu file chứa bí mật.
 - **Hình PDF bị ignore mà người khác thay trên Overleaf:** Git không merge được, nên mỗi lần `sync` đều báo `CONFLICT` và không bên nào bị ghi đè. Lấy bản của họ: xóa file ở máy rồi `lgit sync`. Giữ bản của bạn: `lgit push --force` (ghi đè mọi file đang bị chặn).
+- **Bạn đang sửa trên Overleaf trong lúc `sync`/`push`:** LeafGit chỉ gửi những từ đã đổi (comment ở phần khác được giữ), và chỉ ghi khi tài liệu vẫn đúng như bản vừa tải về. Nếu đã khác, `sync` tải lại, merge rồi gửi tiếp (tối đa thêm 2 lần); sửa trùng chỗ thì báo xung đột. Ảnh và thao tác xóa được kiểm tra bằng một lần tải ngay trước khi ghi, nên vẫn còn khe hở vài giây.
 
 ### 3.3. Khởi chạy Web UI & MCP Server
 
