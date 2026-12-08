@@ -1047,3 +1047,30 @@ def test_a_file_overleaf_refused_is_not_recorded_by_a_one_way_push(
     hashes = engine.load_sync_state().file_hashes
     assert "main.tex" in hashes and "fig.png" not in hashes
     assert "fig.png" not in engine.git._run(["ls-tree", "--name-only", OVERLEAF_BRANCH])
+
+
+def test_rollback_keeps_history_and_uncommitted_work(
+    sample_git_repo: Path, config_dir: Path
+) -> None:
+    from leafgit.orchestra import PaperOrchestra
+
+    main = sample_git_repo / "main.tex"
+    good = main.read_text(encoding="utf-8")
+    orchestra = PaperOrchestra(sample_git_repo)
+    orchestra.record_review("improvement", "good")
+    main.write_text("worse\n", encoding="utf-8")
+    _git(sample_git_repo, "commit", "-qam", "worse")
+    (sample_git_repo / "new.tex").write_text("uncommitted\n", encoding="utf-8")
+    note = sample_git_repo / ".paper_materials" / "note.md"
+    note.parent.mkdir(exist_ok=True)
+    note.write_text("keep me", encoding="utf-8")
+
+    entry = orchestra.record_review("degradation", "worse")
+
+    assert entry["rolled_back"] is True
+    assert main.read_text(encoding="utf-8") == good
+    assert not (sample_git_repo / "new.tex").exists()
+    assert note.read_text(encoding="utf-8") == "keep me"
+    git = GitManager(sample_git_repo)
+    assert git._run(["show", f"{entry['backup_sha']}:new.tex"]) == "uncommitted"
+    assert "worse" in git._run(["log", "--format=%s"])

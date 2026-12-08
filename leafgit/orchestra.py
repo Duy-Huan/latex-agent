@@ -150,6 +150,19 @@ class PaperOrchestra:
         }
         return prompts[stage]
 
+    def _restore_checkpoint(self, sha: str) -> str:
+        """Bring the paper back to a checkpoint as a new commit; return the discarded state.
+
+        History is kept: nothing is lost, and the next Overleaf sync sees a normal change
+        instead of merging the rejected text back from a base that is ahead of HEAD.
+        """
+        self.git.auto_backup("pre-rollback")
+        discarded = self.git._run(["rev-parse", "--short", "HEAD"])
+        keep = [":(exclude).paper_materials", ":(exclude).leafgit"]
+        self.git._run(["restore", f"--source={sha}", "--staged", "--worktree", "--", ".", *keep])
+        self.git.commit(f"chore(orchestra): roll back to {sha}", add_all=False)
+        return discarded
+
     def record_review(
         self,
         verdict: str,
@@ -165,6 +178,7 @@ class PaperOrchestra:
 
         state = self._load()
         rolled_back = False
+        backup_sha: str | None = None
         checkpoint_sha: str | None = None
 
         if verdict == "improvement":
@@ -187,7 +201,7 @@ class PaperOrchestra:
         ):
             if not _GIT_SHA_RE.match(state.last_good_checkpoint):
                 raise ValueError(f"Invalid checkpoint SHA: {state.last_good_checkpoint!r}")
-            self.git._run(["reset", "--hard", state.last_good_checkpoint])
+            backup_sha = self._restore_checkpoint(state.last_good_checkpoint)
             rolled_back = True
 
         entry: dict[str, Any] = {
@@ -197,6 +211,7 @@ class PaperOrchestra:
             "feedback": feedback,
             "checkpoint_sha": checkpoint_sha or state.last_good_checkpoint,
             "rolled_back": rolled_back,
+            "backup_sha": backup_sha,
             "timestamp": datetime.now(UTC).isoformat(),
         }
         state.review_history.append(entry)
