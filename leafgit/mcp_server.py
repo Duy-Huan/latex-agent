@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import functools
+import importlib
 import inspect
 import threading
 import time
 from collections import defaultdict
 from collections.abc import Callable
+from dataclasses import asdict
 from pathlib import Path
 from typing import Any, Literal
 
@@ -1213,7 +1215,77 @@ def init_repo_layout(
     return {"project": proj.name, "created": created}
 
 
+def _issue_call(project: str | None, action: Callable[[Any], Any]) -> tuple[str, Any]:
+    """Run an action on the project's ticket store; its errors are messages for the agent."""
+    issues = importlib.import_module("leafgit.issues")
+    proj = _resolve_project(project)
+    try:
+        return proj.name, action(issues.IssueStore(proj.path))
+    except issues.IssueError as exc:
+        raise ValueError(str(exc)) from exc
+
+
+@mcp.tool()
+def leafgit_issue_list(
+    status: str | None = None, source: str | None = None, project: str | None = None
+) -> dict[str, Any]:
+    """List the paper's Revision Tickets (.agents/issues), optionally by status or source."""
+    name, found = _issue_call(project, lambda store: store.list(status=status, source=source))
+    return {"project": name, "issues": [asdict(issue) for issue in found]}
+
+
+@mcp.tool()
+def leafgit_issue_get(issue_id: str, project: str | None = None) -> dict[str, Any]:
+    """Read one Revision Ticket. While open_conflicts is not empty, do not edit .tex files for
+    it: ask the author to decide the guidance first."""
+    name, (issue, conflicts) = _issue_call(
+        project, lambda store: (store.get(issue_id), store.open_conflicts(issue_id))
+    )
+    return {"project": name, "issue": asdict(issue), "open_conflicts": conflicts}
+
+
+@mcp.tool()
+def leafgit_issue_create(
+    source: str,
+    type: Literal["minor-wording", "major-method", "new-exp", "figure"],
+    target: str,
+    request: str = "",
+    conflicts_with: list[str] | None = None,
+    depends_on: list[str] | None = None,
+    project: str | None = None,
+) -> dict[str, Any]:
+    """Open a Revision Ticket. target is like "sections/03_method.tex#L45-L62"; request is the
+    reviewer's comment or the author's note, word for word."""
+    name, issue = _issue_call(
+        project,
+        lambda store: store.create(
+            source, type, target, request, conflicts_with or (), depends_on or ()
+        ),
+    )
+    return {"project": name, "issue": asdict(issue)}
+
+
+@mcp.tool()
+def leafgit_issue_submit_fix(
+    issue_id: str, commit: str, response: str, project: str | None = None
+) -> dict[str, Any]:
+    """Hand a fix to the author for review: the Git commit that makes it and a draft reply to
+    the reviewer. Only the author approves or rejects it."""
+
+    def submit(store: Any) -> Any:
+        if store.get(issue_id).status in ("open", "blocked"):
+            store.start(issue_id)
+        return store.submit_fix(issue_id, commit, response)
+
+    name, issue = _issue_call(project, submit)
+    return {"project": name, "issue": asdict(issue)}
+
+
 MCP_TOOL_FUNCTIONS: dict[str, Any] = {
+    "leafgit_issue_list": leafgit_issue_list,
+    "leafgit_issue_get": leafgit_issue_get,
+    "leafgit_issue_create": leafgit_issue_create,
+    "leafgit_issue_submit_fix": leafgit_issue_submit_fix,
     "check_repo_layout": check_repo_layout,
     "init_repo_layout": init_repo_layout,
     "list_projects": list_projects,
