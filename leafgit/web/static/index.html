@@ -254,8 +254,8 @@
         <span class="text-emerald-400">🍃</span><span class="brand-name">LeafGit</span>
       </div>
       <span class="text-zinc-700">/</span>
-      <div class="relative min-w-[6rem]">
-        <button id="btnProjectPicker" type="button" onclick="toggleProjectPicker()" class="max-w-full sm:max-w-[14rem] flex items-center gap-1 bg-[#1b1b21] hover:bg-[#24242c] border border-zinc-800 rounded-lg px-2.5 py-1 text-xs font-medium text-zinc-100 transition" title="Open project">
+      <div class="relative min-w-[6rem] min-[1400px]:min-w-[9rem] max-w-[14rem]">
+        <button id="btnProjectPicker" type="button" onclick="toggleProjectPicker()" class="max-w-full flex items-center gap-1 bg-[#1b1b21] hover:bg-[#24242c] border border-zinc-800 rounded-lg px-2.5 py-1 text-xs font-medium text-zinc-100 transition" title="Open project">
           <span id="projectPickerName" class="truncate">No project</span><span class="text-zinc-500">▾</span>
         </button>
         <div id="projectPicker" class="hidden whitespace-normal absolute left-0 top-9 w-96 max-w-[90vw] bg-[#18181c] border border-zinc-700/90 rounded-xl shadow-2xl text-xs text-zinc-200 z-50">
@@ -2709,6 +2709,7 @@
       if (!res.ok) return;
       const data = await res.json();
       document.getElementById('branchBadge').textContent = `branch: ${data.status.branch}`;
+      document.getElementById('branchBadge').title = data.status.branch;  // it may be cut off
       document.getElementById('gitSummary').innerHTML = `
         <div>Branch: <strong class="text-slate-100">${escHtml(data.status.branch)}</strong> (${data.status.clean ? 'clean' : 'modified'})</div>
         <div>Modified: ${escHtml(data.status.modified.join(', ')) || 'none'}</div>
