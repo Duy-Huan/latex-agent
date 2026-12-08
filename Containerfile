@@ -8,8 +8,6 @@ FROM fedora:41
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     LEAFGIT_CONFIG_DIR=/home/leafgit/.config/leafgit \
-    NOTEBOOKLM_HOME=/home/leafgit/.config/leafgit/notebooklm \
-    LEAFGIT_GIT_CREDENTIALS=/home/leafgit/.config/leafgit/git-credentials \
     LEAFGIT_HOST=0.0.0.0 \
     LEAFGIT_PORT=8765
 
@@ -55,6 +53,10 @@ RUN useradd -m -u 1000 -s /bin/bash leafgit \
     && chown -R leafgit:leafgit /app /workspace /home/leafgit
 
 WORKDIR /app
+
+# Sign-in locations on the config volume (declared late to keep the TeX Live layer cached)
+ENV NOTEBOOKLM_HOME=/home/leafgit/.config/leafgit/notebooklm \
+    LEAFGIT_GIT_CREDENTIALS=/home/leafgit/.config/leafgit/git-credentials
 
 # Install LeafGit Python package
 COPY --chown=leafgit:leafgit pyproject.toml README.md ./
