@@ -211,6 +211,9 @@ def write_latex_file(rel_path: str, content: str, project: str | None = None) ->
         raise ValueError("latexmkrc files cannot be written: latexmk executes them.")
     if target.name.lower() == "notebooklm_config.json":
         raise ValueError("The NotebookLM link is the author's choice: it cannot be written here.")
+    parts = [part.lower() for part in target.relative_to(proj.path.resolve()).parts]
+    if parts[:2] == [".agents", "issues"]:
+        raise ValueError("Revision tickets change only through the leafgit_issue_* tools.")
     atomic_write_text(target, content)
     EventBus().publish_sync(
         SyncEvent(

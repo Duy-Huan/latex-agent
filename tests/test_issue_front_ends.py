@@ -204,3 +204,12 @@ def test_issues_tab_escapes_ticket_text() -> None:
     assert "return escHtml(diff)" in tab
     for element in ("tabIssues", "tabBtnIssues", "btnTicketFromSelection"):
         assert f'id="{element}"' in PAGE
+
+
+def test_mcp_cannot_write_ticket_files(config_dir: Path, sample_git_repo: Path) -> None:
+    from leafgit import mcp_server
+    from leafgit.registry import ProjectRegistry
+
+    ProjectRegistry(config_dir).add_project("paper", sample_git_repo, "local_only")
+    with pytest.raises(ValueError, match="leafgit_issue"):
+        mcp_server.write_latex_file(".agents/issues/REV-001.md", "status: resolved", "paper")
