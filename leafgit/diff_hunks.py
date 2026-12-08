@@ -76,6 +76,8 @@ def _read_head_file(repo_path: Path, rel_posix: str) -> tuple[str, str]:
         ["git", "-C", str(repo_path), "show", f"HEAD:{rel_posix}"],
         capture_output=True,
         text=True,
+        encoding="utf-8",
+        errors="replace",
         check=False,
     )
     if show_proc.returncode != 0:

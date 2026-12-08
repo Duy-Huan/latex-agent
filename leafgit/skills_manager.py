@@ -6,6 +6,7 @@ from pathlib import Path
 from typing import Any
 
 from leafgit.compiler import LatexCompiler
+from leafgit.fsutil import atomic_write_text
 from leafgit.orchestra import PaperOrchestra
 
 SKILLS_DIR_NAME = "skills"
@@ -151,9 +152,19 @@ class SkillsManager:
 
     def _safe_skill_path(self, skill_name: str) -> Path:
         clean = skill_name.removesuffix(".md").strip()
-        if not clean or "/" in clean or "\\" in clean or ".." in clean:
+        if (
+            not clean
+            or clean in {".", ".."}
+            or "/" in clean
+            or "\\" in clean
+            or ".." in clean
+            or "\x00" in clean
+        ):
             raise ValueError(f"Unsafe skill name: {skill_name}")
-        return self.skills_dir / f"{clean}.md"
+        target = self.skills_dir / f"{clean}.md"
+        if not target.resolve().is_relative_to(self.skills_dir.resolve()):
+            raise ValueError(f"Unsafe skill name: {skill_name}")
+        return target
 
     def init_default_skills(self) -> list[str]:
         """Populate default core skill references into <repo>/skills/ if missing."""
@@ -162,7 +173,7 @@ class SkillsManager:
         for name, content in CORE_MCP_SKILLS.items():
             target = self.skills_dir / f"{name}.md"
             if not target.exists():
-                target.write_text(content, encoding="utf-8")
+                atomic_write_text(target, content)
                 created.append(name)
         return sorted(created)
 
@@ -211,7 +222,7 @@ class SkillsManager:
         target = self._safe_skill_path(skill_name)
         if not target.is_file():
             raise FileNotFoundError(f"Skill not found: {skill_name}")
-        return target.read_text(encoding="utf-8")
+        return target.read_text(encoding="utf-8", errors="replace")
 
     def save_skill(self, skill_name: str, content: str) -> dict[str, Any]:
         """Create or update a per-repo custom skill (locked Core MCP skills cannot be modified)."""
@@ -220,8 +231,7 @@ class SkillsManager:
             raise PermissionError(
                 f"Core MCP skill '{target.stem}' is locked. Save a custom repo skill name instead."
             )
-        target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_text(content, encoding="utf-8")
+        atomic_write_text(target, content)
         return {
             "name": target.stem,
             "rel_path": target.relative_to(self.repo_path).as_posix(),
@@ -253,7 +263,15 @@ def create_and_compile_tikz_figure(
 ) -> dict[str, Any]:
     """Create standalone images/<figure_name>.tex, compile to PDF, return import snippet."""
     clean = figure_name.removesuffix(".tex").strip()
-    if not clean or "/" in clean or "\\" in clean or ".." in clean:
+    if (
+        not clean
+        or clean in {".", ".."}
+        or clean.startswith("-")
+        or "/" in clean
+        or "\\" in clean
+        or ".." in clean
+        or "\x00" in clean
+    ):
         raise ValueError(f"Unsafe figure name: {figure_name}")
 
     root = repo_path.resolve()
@@ -261,8 +279,10 @@ def create_and_compile_tikz_figure(
     images_dir.mkdir(parents=True, exist_ok=True)
 
     tex_path = images_dir / f"{clean}.tex"
+    if not tex_path.resolve().is_relative_to(images_dir.resolve()):
+        raise ValueError(f"Unsafe figure name: {figure_name}")
     tex_source = _STANDALONE_TEMPLATE.replace("__TIKZ_BODY__", tikz_code.strip())
-    tex_path.write_text(tex_source, encoding="utf-8")
+    atomic_write_text(tex_path, tex_source)
 
     result = LatexCompiler().compile(project_dir=images_dir, main_tex=tex_path.name, engine=engine)
     pdf_rel = f"{IMAGES_DIR_NAME}/{clean}.pdf"

@@ -2,12 +2,18 @@
 
 from __future__ import annotations
 
+import contextlib
+import fcntl
 import json
 import re
+import uuid
+from collections.abc import Iterator
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
 from leafgit.agent_sessions import AgentSessionStore, get_device_id, save_active_remote
+from leafgit.fsutil import atomic_write_text
 
 REMOTE_URL_RE = re.compile(
     r"https://("
@@ -66,6 +72,8 @@ def _read_last_assistant_turn(transcript_path: str) -> tuple[str, str | None]:
             obj = json.loads(line)
         except json.JSONDecodeError:
             continue
+        if not isinstance(obj, dict):
+            continue
         msg = obj.get("message") if isinstance(obj.get("message"), dict) else {}
         if msg.get("model"):
             model_name = str(msg["model"])
@@ -92,6 +100,8 @@ def main() -> None:
         hook_data = json.loads(raw)
     except json.JSONDecodeError:
         return
+    if not isinstance(hook_data, dict):
+        return
 
     event = str(hook_data.get("hook_event_name") or "Stop")
     session_id = str(hook_data.get("session_id") or "")
@@ -112,7 +122,7 @@ def main() -> None:
         "model_name": model_name,
         "is_compaction": event == "PreCompact",
     }
-    base_url = os.environ.get("LEAFGIT_URL", "__LEAFGIT_URL__").rstrip("/")
+    base_url = os.environ.get("LEAFGIT_URL", __LEAFGIT_URL_JSON__).rstrip("/")
     req = urllib.request.Request(
         f"{base_url}/api/remote-sync/event",
         data=json.dumps(payload).encode("utf-8"),
@@ -123,7 +133,8 @@ def main() -> None:
     if token:
         req.add_header("Authorization", f"Bearer {token}")
     try:
-        urllib.request.urlopen(req, timeout=3)
+        with urllib.request.urlopen(req, timeout=3):
+            pass
     except Exception:
         pass
 
@@ -217,52 +228,60 @@ def install_remote_command_and_hooks(
     repo_path: Path, leafgit_url: str = "http://localhost:8765"
 ) -> dict[str, str]:
     """Install /leafgit-remote slash command and stdlib Claude Code real-time hooks into a repo."""
+    clean_url = leafgit_url.strip().rstrip("/")
+    if not clean_url.startswith(("http://", "https://")) or any(
+        ch in clean_url for ch in ("\r", "\n", "\x00")
+    ):
+        raise ValueError(f"Invalid LeafGit URL: {leafgit_url!r}")
+    url_json = json.dumps(clean_url)
+
     root = repo_path.resolve()
     cmd_dir = root / ".claude" / "commands"
-    cmd_dir.mkdir(parents=True, exist_ok=True)
     cmd_file = cmd_dir / "leafgit-remote.md"
-    cmd_file.write_text(LEAFGIT_REMOTE_COMMAND_MD, encoding="utf-8")
+    atomic_write_text(cmd_file, LEAFGIT_REMOTE_COMMAND_MD)
 
     hook_dir = root / ".paper_materials" / "agent_sessions"
-    hook_dir.mkdir(parents=True, exist_ok=True)
     hook_script = hook_dir / "leafgit_hook_sync.py"
-    hook_script.write_text(
-        HOOK_SYNC_SCRIPT.replace("__LEAFGIT_URL__", leafgit_url.rstrip("/")),
-        encoding="utf-8",
-    )
+    atomic_write_text(hook_script, HOOK_SYNC_SCRIPT.replace("__LEAFGIT_URL_JSON__", url_json))
 
     settings_file = root / ".claude" / "settings.local.json"
     existing_cfg: dict[str, Any] = {}
     if settings_file.is_file():
         try:
-            existing_cfg = json.loads(settings_file.read_text(encoding="utf-8"))
-        except json.JSONDecodeError:
+            loaded = json.loads(settings_file.read_text(encoding="utf-8"))
+            if isinstance(loaded, dict):
+                existing_cfg = loaded
+        except (json.JSONDecodeError, OSError, UnicodeDecodeError):
             existing_cfg = {}
 
-    hooks = existing_cfg.setdefault("hooks", {})
+    hooks = existing_cfg.get("hooks")
+    if not isinstance(hooks, dict):
+        hooks = {}
+        existing_cfg["hooks"] = hooks
     hook_cmd = "python3 .paper_materials/agent_sessions/leafgit_hook_sync.py"
     entry = {"hooks": [{"type": "command", "command": hook_cmd}]}
     for event_name in ("UserPromptSubmit", "Stop", "PreCompact"):
-        ev_list = hooks.setdefault(event_name, [])
+        ev_list = hooks.get(event_name)
+        if not isinstance(ev_list, list):
+            ev_list = []
+            hooks[event_name] = ev_list
         if not any(
             isinstance(item, dict)
-            and any(h.get("command") == hook_cmd for h in item.get("hooks", []))
+            and isinstance(item.get("hooks"), list)
+            and any(isinstance(h, dict) and h.get("command") == hook_cmd for h in item["hooks"])
             for item in ev_list
         ):
             ev_list.append(entry)
 
-    settings_file.write_text(json.dumps(existing_cfg, indent=2) + "\n", encoding="utf-8")
+    atomic_write_text(settings_file, json.dumps(existing_cfg, indent=2) + "\n")
     bridge_script = hook_dir / "leafgit_agent_bridge.py"
-    bridge_script.write_text(
-        AGENT_BRIDGE_SCRIPT.replace("__LEAFGIT_URL__", leafgit_url.rstrip("/")),
-        encoding="utf-8",
-    )
+    atomic_write_text(bridge_script, AGENT_BRIDGE_SCRIPT.replace("__LEAFGIT_URL_JSON__", url_json))
     return {
         "command_file": cmd_file.relative_to(root).as_posix(),
         "hook_script": hook_script.relative_to(root).as_posix(),
         "bridge_script": bridge_script.relative_to(root).as_posix(),
         "settings_file": settings_file.relative_to(root).as_posix(),
-        "leafgit_url": leafgit_url.rstrip("/"),
+        "leafgit_url": clean_url,
     }
 
 
@@ -296,17 +315,26 @@ def _api_request(base_url: str, path: str, payload: dict | None = None) -> dict:
 
 
 def _run_native_cli(provider: str, prompt: str, session_uid: str, model: str | None) -> str:
+    timeout_s = int(os.environ.get("LEAFGIT_BRIDGE_TIMEOUT", "300"))
     if provider == "claude":
-        cmd = ["claude", "-p", prompt]
-        if session_uid:
+        cmd = ["claude", "-p"]
+        if session_uid and not session_uid.startswith("-"):
             cmd.extend(["--resume", session_uid])
-        if model:
+        if model and not model.startswith("-"):
             cmd.extend(["--model", model])
+        cmd.extend(["--", prompt])  # everything after "--" is read as prompt text
     elif provider == "codex":
-        cmd = ["codex", "exec", prompt]
+        cmd = ["codex", "exec", "--", prompt]
     else:
-        cmd = ["agy", prompt]
-    proc = subprocess.run(cmd, text=True, capture_output=True, check=False)
+        cmd = ["agy", "-p", prompt]  # agy rejects positional prompts
+    try:
+        proc = subprocess.run(cmd, text=True, capture_output=True, timeout=timeout_s, check=False)
+    except FileNotFoundError:
+        return f"({provider} CLI binary not found in PATH)"
+    except subprocess.TimeoutExpired:
+        return f"({provider} timed out after {timeout_s}s)"
+    except OSError as exc:
+        return f"({provider} execution error: {exc})"
     output = (proc.stdout or "").strip() or (proc.stderr or "").strip()
     return output or f"({provider} exited with code {proc.returncode})"
 
@@ -336,7 +364,7 @@ def run_once(base_url: str, provider: str | None = None) -> int:
 
 
 def main() -> None:
-    base_url = os.environ.get("LEAFGIT_URL", "__LEAFGIT_URL__")
+    base_url = os.environ.get("LEAFGIT_URL", __LEAFGIT_URL_JSON__)
     provider = sys.argv[1] if len(sys.argv) > 1 else None
     print(f"[leafgit-bridge] Listening on {base_url} (provider={provider or 'all'})")
     while True:
@@ -356,6 +384,31 @@ def _pending_queue_path(repo_path: Path) -> Path:
     return repo_path.resolve() / ".paper_materials" / "agent_sessions" / "pending_prompts.json"
 
 
+@contextlib.contextmanager
+def _queue_lock(repo_path: Path) -> Iterator[Path]:
+    qpath = _pending_queue_path(repo_path)
+    qpath.parent.mkdir(parents=True, exist_ok=True)
+    lock_path = qpath.with_suffix(".lock")
+    with lock_path.open("a+", encoding="utf-8") as lock_fp:
+        fcntl.flock(lock_fp.fileno(), fcntl.LOCK_EX)
+        try:
+            yield qpath
+        finally:
+            fcntl.flock(lock_fp.fileno(), fcntl.LOCK_UN)
+
+
+def _read_queue_items(qpath: Path) -> list[dict[str, Any]]:
+    if not qpath.is_file():
+        return []
+    try:
+        raw = json.loads(qpath.read_text(encoding="utf-8"))
+        if not isinstance(raw, list):
+            return []
+        return [it for it in raw if isinstance(it, dict)]
+    except (json.JSONDecodeError, OSError, UnicodeDecodeError):
+        return []
+
+
 def enqueue_outbound_prompt(
     repo_path: Path,
     provider: str,
@@ -364,17 +417,6 @@ def enqueue_outbound_prompt(
     model_name: str | None = None,
 ) -> dict[str, Any]:
     """Queue a user prompt from the thin Chatbot Shell for native claude/agy/codex execution."""
-    import uuid
-    from datetime import UTC, datetime
-
-    qpath = _pending_queue_path(repo_path)
-    qpath.parent.mkdir(parents=True, exist_ok=True)
-    items: list[dict[str, Any]] = []
-    if qpath.is_file():
-        try:
-            items = json.loads(qpath.read_text(encoding="utf-8"))
-        except json.JSONDecodeError:
-            items = []
     entry = {
         "id": uuid.uuid4().hex[:12],
         "provider": provider.strip() or "claude",
@@ -383,24 +425,23 @@ def enqueue_outbound_prompt(
         "prompt": prompt,
         "created_at": datetime.now(UTC).isoformat(),
     }
-    items.append(entry)
-    qpath.write_text(json.dumps(items, indent=2) + "\n", encoding="utf-8")
+    with _queue_lock(repo_path) as qpath:
+        items = _read_queue_items(qpath)
+        items.append(entry)
+        atomic_write_text(qpath, json.dumps(items, indent=2) + "\n")
     return entry
 
 
 def pop_pending_prompts(repo_path: Path, provider: str | None = None) -> list[dict[str, Any]]:
     """Atomically claim and return queued outbound prompts for a native provider CLI."""
-    qpath = _pending_queue_path(repo_path)
-    if not qpath.is_file():
-        return []
-    try:
-        items: list[dict[str, Any]] = json.loads(qpath.read_text(encoding="utf-8"))
-    except json.JSONDecodeError:
-        return []
-    if not provider:
-        qpath.write_text("[]\n", encoding="utf-8")
-        return items
-    matched = [it for it in items if it.get("provider") == provider]
-    remaining = [it for it in items if it.get("provider") != provider]
-    qpath.write_text(json.dumps(remaining, indent=2) + "\n", encoding="utf-8")
-    return matched
+    with _queue_lock(repo_path) as qpath:
+        items = _read_queue_items(qpath)
+        if not items:
+            return []
+        if not provider:
+            atomic_write_text(qpath, "[]\n")
+            return items
+        matched = [it for it in items if it.get("provider") == provider]
+        remaining = [it for it in items if it.get("provider") != provider]
+        atomic_write_text(qpath, json.dumps(remaining, indent=2) + "\n")
+        return matched

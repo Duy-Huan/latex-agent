@@ -22,63 +22,95 @@ class GitStatus(BaseModel):
     staged: list[str] = Field(default_factory=list)
 
 
+_LATEX_SUFFIXES = (".tex", ".bib", ".cls", ".sty")
+
+
+def _latex_only(files: list[str]) -> list[str]:
+    return [f for f in files if f.endswith(_LATEX_SUFFIXES)]
+
+
+def _split_nul(raw: str) -> list[str]:
+    return [part for part in raw.split("\0") if part]
+
+
+def _parse_porcelain_z(raw: str) -> list[tuple[str, str]]:
+    """Parse `git status --porcelain -z` into (XY, path) pairs; paths are never quoted."""
+    fields = iter(raw.split("\0"))
+    entries: list[tuple[str, str]] = []
+    for field in fields:
+        if len(field) <= 3:
+            continue
+        xy, path = field[:2], field[3:]
+        entries.append((xy, path))
+        if "R" in xy or "C" in xy:
+            next(fields, None)  # the rename/copy source follows as its own field
+    return entries
+
+
+def _reject_option(value: str) -> str:
+    """Refuse user-supplied refs/remotes that git would parse as command-line options."""
+    if value.startswith("-"):
+        raise GitError(f"Invalid git argument: {value!r}")
+    return value
+
+
 class GitManager:
     """Wrapper around local git CLI operations for a single paper repository."""
 
     def __init__(self, repo_path: Path) -> None:
         self.repo_path = repo_path.resolve()
 
-    def _run(self, args: list[str]) -> str:
-        proc = subprocess.run(
-            ["git", "-C", str(self.repo_path), *args],
+    def run_raw(self, args: list[str], cwd: Path | None = None) -> subprocess.CompletedProcess[str]:
+        """Run git without raising; undecodable bytes (e.g. latin-1 sources) are replaced."""
+        return subprocess.run(
+            ["git", "-C", str(cwd or self.repo_path), *args],
             capture_output=True,
             text=True,
+            encoding="utf-8",
+            errors="replace",
             check=False,
         )
+
+    def _checked(self, args: list[str], cwd: Path | None = None) -> str:
+        proc = self.run_raw(args, cwd)
         if proc.returncode != 0:
             raise GitError(proc.stderr.strip() or proc.stdout.strip() or f"git {args} failed")
-        return proc.stdout.strip()
+        return proc.stdout
+
+    def _run(self, args: list[str]) -> str:
+        return self._checked(args).strip()
 
     def is_repo(self) -> bool:
         """Return True if repo_path is inside a valid Git working tree."""
-        proc = subprocess.run(
-            ["git", "-C", str(self.repo_path), "rev-parse", "--is-inside-work-tree"],
-            capture_output=True,
-            text=True,
-            check=False,
-        )
+        proc = self.run_raw(["rev-parse", "--is-inside-work-tree"])
         return proc.returncode == 0 and proc.stdout.strip() == "true"
+
+    def current_branch(self) -> str:
+        """Return the branch name (even before the first commit), or 'HEAD' when detached."""
+        proc = self.run_raw(["symbolic-ref", "--quiet", "--short", "HEAD"])
+        if proc.returncode == 0:
+            return proc.stdout.strip()
+        return self._run(["rev-parse", "--abbrev-ref", "HEAD"])
 
     def status(self) -> GitStatus:
         """Return structured branch and file status."""
-        branch = self._run(["rev-parse", "--abbrev-ref", "HEAD"])
-        raw = subprocess.run(
-            ["git", "-C", str(self.repo_path), "status", "--porcelain"],
-            capture_output=True,
-            text=True,
-            check=True,
-        ).stdout
-
+        branch = self.current_branch()
         modified: list[str] = []
         untracked: list[str] = []
         staged: list[str] = []
 
-        for line in raw.splitlines():
-            index_status = line[0]
-            worktree_status = line[1]
-            filename = line[3:]
-            if index_status == "?" and worktree_status == "?":
+        for xy, filename in _parse_porcelain_z(self._checked(["status", "--porcelain", "-z"])):
+            if xy == "??":
                 untracked.append(filename)
-            else:
-                if index_status not in (" ", "?"):
-                    staged.append(filename)
-                if worktree_status not in (" ", "?"):
-                    modified.append(filename)
+                continue
+            if xy[0] != " ":
+                staged.append(filename)
+            if xy[1] != " ":
+                modified.append(filename)
 
-        clean = not (modified or untracked or staged)
         return GitStatus(
             branch=branch,
-            clean=clean,
+            clean=not (modified or untracked or staged),
             modified=modified,
             untracked=untracked,
             staged=staged,
@@ -95,12 +127,7 @@ class GitManager:
         """Stage and commit changes, returning the commit SHA or None if clean."""
         if add_all:
             self._run(["add", "-A"])
-        staged_check = subprocess.run(
-            ["git", "-C", str(self.repo_path), "diff", "--cached", "--quiet"],
-            capture_output=True,
-            text=True,
-            check=False,
-        )
+        staged_check = self.run_raw(["diff", "--cached", "--quiet"])
         if staged_check.returncode == 0:
             return None
         self._run(["commit", "-m", message])
@@ -109,7 +136,7 @@ class GitManager:
     def push(self, remote: str = "origin", branch: str | None = None, tags: bool = False) -> str:
         """Push commits (and optionally tags) to the remote repository."""
         target_branch = branch or self.status().branch
-        args = ["push", remote, target_branch]
+        args = ["push", _reject_option(remote), _reject_option(target_branch)]
         if tags:
             args.append("--tags")
         return self._run(args)
@@ -117,7 +144,7 @@ class GitManager:
     def pull(self, remote: str = "origin", branch: str | None = None) -> str:
         """Pull latest commits from the remote repository."""
         target_branch = branch or self.status().branch
-        return self._run(["pull", remote, target_branch])
+        return self._run(["pull", _reject_option(remote), _reject_option(target_branch)])
 
     def diff(self, staged: bool = False, file_path: str | None = None) -> str:
         """Return git diff output for working tree or staged changes."""
@@ -140,6 +167,7 @@ class GitManager:
 
     def create_branch(self, name: str, checkout: bool = True) -> str:
         """Create a new Git branch, optionally checking it out."""
+        _reject_option(name)
         if checkout:
             self._run(["checkout", "-b", name])
         else:
@@ -148,6 +176,7 @@ class GitManager:
 
     def create_tag(self, tag: str, message: str | None = None) -> str:
         """Create a lightweight or annotated Git version tag."""
+        _reject_option(tag)
         if message:
             self._run(["tag", "-a", tag, "-m", message])
         else:
@@ -217,10 +246,27 @@ class GitManager:
             items.append({"path": rel_posix, "status": file_status})
         return items
 
+    def _dirty_files(self, worktree: Path) -> list[str]:
+        proc = self.run_raw(["status", "--porcelain", "-z"], cwd=worktree)
+        return [path for _, path in _parse_porcelain_z(proc.stdout)]
+
+    def _compare_with_head(self, branch: str) -> tuple[int, int, list[str]]:
+        """Return (ahead, behind, changed_files) of branch relative to the current HEAD."""
+        ahead = behind = 0
+        changed: list[str] = []
+        counts = self.run_raw(["rev-list", "--left-right", "--count", f"HEAD...{branch}"])
+        if counts.returncode == 0 and "\t" in counts.stdout.strip():
+            left, right = counts.stdout.strip().split("\t", 1)
+            behind, ahead = int(left), int(right)
+        diff = self.run_raw(["diff", "--name-only", "-z", f"HEAD...{branch}"])
+        if diff.returncode == 0:
+            changed = _split_nul(diff.stdout)
+        return ahead, behind, changed
+
     def list_worktrees(self) -> list[dict[str, object]]:
         """Inspect attached Git worktrees with ahead/behind counts and changed .tex files."""
         raw = self._run(["worktree", "list", "--porcelain"])
-        current_branch = self._run(["rev-parse", "--abbrev-ref", "HEAD"])
+        current_branch = self.current_branch()
         entries: list[dict[str, object]] = []
         blocks = [b.strip() for b in raw.split("\n\n") if b.strip()]
         for idx, block in enumerate(blocks):
@@ -238,74 +284,14 @@ class GitManager:
                     branch_name = f"detached@{head_sha}"
             wt_path = Path(wt_path_str).resolve()
             is_current = wt_path == self.repo_path
+            dirty_files = self._dirty_files(wt_path)
 
-            # Dirty files inside this worktree
-            dirty_proc = subprocess.run(
-                ["git", "-C", str(wt_path), "status", "--porcelain"],
-                capture_output=True,
-                text=True,
-                check=False,
-            )
-            dirty_files = [
-                ln[3:].strip()
-                for ln in dirty_proc.stdout.splitlines()
-                if len(ln) > 3 and ln[3:].strip()
-            ]
-            dirty_tex_files = [
-                f for f in dirty_files if f.endswith((".tex", ".bib", ".cls", ".sty"))
-            ]
-
-            ahead = 0
-            behind = 0
+            ahead = behind = 0
             changed_files: list[str] = []
             if branch_name and not branch_name.startswith("detached@") and not is_current:
-                cnt_proc = subprocess.run(
-                    [
-                        "git",
-                        "-C",
-                        str(self.repo_path),
-                        "rev-list",
-                        "--left-right",
-                        "--count",
-                        f"HEAD...{branch_name}",
-                    ],
-                    capture_output=True,
-                    text=True,
-                    check=False,
-                )
-                if cnt_proc.returncode == 0 and "\t" in cnt_proc.stdout.strip():
-                    left_s, right_s = cnt_proc.stdout.strip().split("\t", 1)
-                    behind = int(left_s)
-                    ahead = int(right_s)
+                ahead, behind, changed_files = self._compare_with_head(branch_name)
 
-                diff_proc = subprocess.run(
-                    [
-                        "git",
-                        "-C",
-                        str(self.repo_path),
-                        "diff",
-                        "--name-only",
-                        f"HEAD...{branch_name}",
-                    ],
-                    capture_output=True,
-                    text=True,
-                    check=False,
-                )
-                if diff_proc.returncode == 0:
-                    changed_files = [
-                        ln.strip() for ln in diff_proc.stdout.splitlines() if ln.strip()
-                    ]
-
-            changed_tex_files = [
-                f for f in changed_files if f.endswith((".tex", ".bib", ".cls", ".sty"))
-            ]
-            last_msg_proc = subprocess.run(
-                ["git", "-C", str(wt_path), "log", "-1", "--pretty=format:%s"],
-                capture_output=True,
-                text=True,
-                check=False,
-            )
-            last_commit = last_msg_proc.stdout.strip() if last_msg_proc.returncode == 0 else ""
+            last_msg = self.run_raw(["log", "-1", "--pretty=format:%s"], cwd=wt_path)
 
             if dirty_files:
                 freshness = "dirty"
@@ -327,10 +313,10 @@ class GitManager:
                     "ahead": ahead,
                     "behind": behind,
                     "dirty_files": dirty_files,
-                    "dirty_tex_files": dirty_tex_files,
+                    "dirty_tex_files": _latex_only(dirty_files),
                     "changed_files": changed_files,
-                    "changed_tex_files": changed_tex_files,
-                    "last_commit": last_commit,
+                    "changed_tex_files": _latex_only(changed_files),
+                    "last_commit": last_msg.stdout.strip() if last_msg.returncode == 0 else "",
                     "freshness": freshness,
                 }
             )
@@ -338,7 +324,7 @@ class GitManager:
 
     def file_freshness(self, file_path: str) -> dict[str, object]:
         """Check if any sibling Git worktree has newer commits or active edits for file_path."""
-        norm = file_path.strip().lstrip("./")
+        norm = file_path.strip().removeprefix("./").lstrip("/")
         worktrees = self.list_worktrees()
         warnings: list[dict[str, object]] = []
         for wt in worktrees:
@@ -382,29 +368,12 @@ class GitManager:
         clean_branch = branch.strip()
         if not clean_branch:
             raise GitError("Branch name cannot be empty.")
+        _reject_option(clean_branch)
         backup_sha = self.auto_backup(label=f"pre-merge-{clean_branch}")
-        proc = subprocess.run(
-            [
-                "git",
-                "-C",
-                str(self.repo_path),
-                "merge",
-                "--no-ff",
-                clean_branch,
-                "-m",
-                f"merge(leafgit): integrate worktree branch '{clean_branch}'",
-            ],
-            capture_output=True,
-            text=True,
-            check=False,
-        )
+        message = f"merge(leafgit): integrate worktree branch '{clean_branch}'"
+        proc = self.run_raw(["merge", "--no-ff", clean_branch, "-m", message])
         if proc.returncode != 0:
-            subprocess.run(
-                ["git", "-C", str(self.repo_path), "merge", "--abort"],
-                capture_output=True,
-                text=True,
-                check=False,
-            )
+            self.run_raw(["merge", "--abort"])
             raise GitError(
                 f"Merge conflict while integrating '{clean_branch}' (auto-aborted cleanly): "
                 f"{(proc.stderr or proc.stdout).strip()}"

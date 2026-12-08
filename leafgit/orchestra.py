@@ -3,14 +3,18 @@
 from __future__ import annotations
 
 import json
+import re
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
+from leafgit.fsutil import atomic_write_text
 from leafgit.git_ops import GitManager
 from leafgit.materials import MATERIALS_DIR_NAME, MaterialsManager
+
+_GIT_SHA_RE = re.compile(r"^[0-9a-fA-F]{7,40}$")
 
 OrchestraStage = Literal[
     "materials",
@@ -57,13 +61,13 @@ class PaperOrchestra:
         try:
             raw = json.loads(self.state_path.read_text(encoding="utf-8"))
             return OrchestraState.model_validate(raw)
-        except (json.JSONDecodeError, ValueError):
+        except (json.JSONDecodeError, ValueError, OSError):
             return OrchestraState()
 
     def _save(self, state: OrchestraState) -> OrchestraState:
         self.materials.ensure_structure()
         state.updated_at = datetime.now(UTC).isoformat()
-        self.state_path.write_text(state.model_dump_json(indent=2), encoding="utf-8")
+        atomic_write_text(self.state_path, state.model_dump_json(indent=2))
         return state
 
     def status(self) -> OrchestraState:
@@ -170,7 +174,8 @@ class PaperOrchestra:
                 if checkpoint_sha is None:
                     logs = self.git.log(limit=1)
                     checkpoint_sha = logs[0]["sha"] if logs else None
-            state.last_good_checkpoint = checkpoint_sha
+            if checkpoint_sha is not None:
+                state.last_good_checkpoint = checkpoint_sha
             state.current_stage = "refinement"
         elif (
             verdict == "degradation"
@@ -178,6 +183,8 @@ class PaperOrchestra:
             and state.last_good_checkpoint
             and self.git.is_repo()
         ):
+            if not _GIT_SHA_RE.match(state.last_good_checkpoint):
+                raise ValueError(f"Invalid checkpoint SHA: {state.last_good_checkpoint!r}")
             self.git._run(["reset", "--hard", state.last_good_checkpoint])
             rolled_back = True
 

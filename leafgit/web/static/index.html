@@ -240,10 +240,18 @@
       <div class="px-3 py-2 border-b border-slate-800 flex items-center justify-between">
         <span class="text-xs font-semibold uppercase tracking-wider text-slate-400">Project Files</span>
         <div class="flex items-center gap-2">
-          <button onclick="promptNewFile()" class="text-xs text-emerald-400 hover:text-emerald-300 font-semibold" title="New file">+ New</button>
+          <button id="newFileBtn" onclick="showNewEntry('file')" class="text-xs text-emerald-400 hover:text-emerald-300 font-semibold" title="New file">+ File</button>
+          <button id="newFolderBtn" onclick="showNewEntry('folder')" class="text-xs text-sky-400 hover:text-sky-300 font-semibold" title="New folder">+ Folder</button>
           <button onclick="loadFiles()" class="text-xs text-slate-400 hover:text-emerald-400" title="Refresh files">↻</button>
         </div>
       </div>
+      <form id="newEntryForm" onsubmit="createEntry(event)" class="hidden px-2 py-1.5 border-b border-slate-800 space-y-1">
+        <input id="newEntryInput" autocomplete="off" spellcheck="false" onkeydown="if (event.key === 'Escape') hideNewEntry()" class="w-full bg-slate-950 border border-slate-700 rounded px-2 py-1 text-xs font-mono text-slate-100 focus:outline-none focus:border-emerald-500" />
+        <div class="flex justify-end gap-2 text-xs">
+          <button type="button" onclick="hideNewEntry()" class="text-slate-400 hover:text-slate-200">Cancel</button>
+          <button type="submit" class="text-emerald-400 hover:text-emerald-300 font-semibold">Create</button>
+        </div>
+      </form>
       <ul id="fileList" class="flex-1 overflow-y-auto p-1.5 space-y-0.5 text-sm"></ul>
     </aside>
 
@@ -1459,26 +1467,51 @@
       ul.innerHTML = '';
       if (!res.ok) return;
       const data = await res.json();
-      for (const f of data.files) {
+      const entries = [
+        ...data.files.map(f => ({ path: f.path, isFolder: false })),
+        ...(data.folders || []).map(path => ({ path, isFolder: true })),
+      ].sort((a, b) => a.path.localeCompare(b.path));
+      for (const entry of entries) {
         const li = document.createElement('li');
-        li.innerHTML = `<button data-file="${f.path}" class="w-full text-left px-2 py-1.5 rounded hover:bg-slate-800 truncate flex items-center gap-1.5 ${
-          f.path === currentFile ? 'bg-slate-800 text-emerald-400 font-semibold' : 'text-slate-300'
-        }"><span>${fileIcon(f.path)}</span><span class="truncate">${f.path}</span></button>`;
-        li.onclick = () => openFile(f.path);
+        const tone = entry.path === currentFile ? 'bg-slate-800 text-emerald-400 font-semibold' : 'text-slate-300';
+        const label = escHtml(entry.isFolder ? `${entry.path}/` : entry.path);
+        li.innerHTML = `<button data-${entry.isFolder ? 'folder' : 'file'}="${escHtml(entry.path)}" class="w-full text-left px-2 py-1.5 rounded hover:bg-slate-800 truncate flex items-center gap-1.5 ${tone}"><span>${entry.isFolder ? '📁' : fileIcon(entry.path)}</span><span class="truncate">${label}</span></button>`;
+        li.onclick = () => entry.isFolder ? showNewEntry('file', `${entry.path}/`) : openFile(entry.path);
         ul.appendChild(li);
       }
       if (!currentFile && data.main_tex) openFile(data.main_tex);
     }
 
-    async function promptNewFile() {
-      const path = window.prompt('New file path (e.g. sections/intro.tex):');
-      if (!path) return;
-      await fetch('/api/files/content', {
-        method: 'PUT',
+    let newEntryKind = 'file';
+
+    function showNewEntry(kind, prefix = '') {
+      newEntryKind = kind;
+      const input = document.getElementById('newEntryInput');
+      input.placeholder = kind === 'folder' ? 'sections' : 'sections/intro.tex';
+      input.value = prefix;
+      document.getElementById('newEntryForm').classList.remove('hidden');
+      input.focus();
+    }
+
+    function hideNewEntry() {
+      document.getElementById('newEntryForm').classList.add('hidden');
+    }
+
+    async function createEntry(event) {
+      event.preventDefault();
+      const path = document.getElementById('newEntryInput').value.trim();
+      if (!path) return showToast('Enter a name', true);
+      const res = await fetch('/api/files', {
+        method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ path, content: '% New LaTeX file\n' }),
+        body: JSON.stringify({ path, kind: newEntryKind }),
       });
-      await openFile(path);
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) return showToast(data.detail || 'Create failed', true);
+      hideNewEntry();
+      showToast(`Created ${data.created}`);
+      if (data.kind === 'file') await openFile(data.created);
+      else await loadFiles();
     }
 
     async function openFile(path) {

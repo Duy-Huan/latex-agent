@@ -8,6 +8,8 @@ from typing import Literal
 
 from pydantic import BaseModel
 
+from leafgit.fsutil import atomic_write_bytes, atomic_write_text
+
 MATERIALS_DIR_NAME = ".paper_materials"
 
 MaterialKind = Literal["idea", "experiment", "template", "guideline"]
@@ -37,12 +39,12 @@ class MaterialsManager:
         (self.base_dir / "03_latex_template").mkdir(exist_ok=True)
         idea_file = self.base_dir / "01_idea_summary.md"
         if not idea_file.exists():
-            idea_file.write_text("# Idea Summary & Contributions\n", encoding="utf-8")
+            atomic_write_text(idea_file, "# Idea Summary & Contributions\n")
         guide_file = self.base_dir / "04_conference_guideline.md"
         if not guide_file.exists():
-            guide_file.write_text(
+            atomic_write_text(
+                guide_file,
                 "# Conference Guideline\n- Page limit: 8 pages\n- Double-blind: true\n",
-                encoding="utf-8",
             )
         return self.base_dir
 
@@ -51,58 +53,69 @@ class MaterialsManager:
             raise ValueError(f"Unsupported material kind: {kind}")
         return kind  # type: ignore[return-value]
 
+    def _make_item(self, kind: MaterialKind, path: Path) -> MaterialItem:
+        return MaterialItem(
+            kind=kind,
+            name=path.name,
+            rel_path=path.relative_to(self.repo_path).as_posix(),
+            size=path.stat().st_size,
+        )
+
     def _resolve_target(self, kind: str, filename: str) -> Path:
         valid_kind = self._validate_kind(kind)
-        if "/" in filename or "\\" in filename or ".." in filename or not filename.strip():
+        clean = filename.strip()
+        if (
+            not clean
+            or clean in {".", ".."}
+            or "/" in filename
+            or "\\" in filename
+            or ".." in filename
+            or "\x00" in filename
+        ):
             raise ValueError(f"Unsafe filename: {filename}")
         self.ensure_structure()
         if valid_kind == "idea":
-            return self.base_dir / "01_idea_summary.md"
-        if valid_kind == "guideline":
-            return self.base_dir / "04_conference_guideline.md"
-        if valid_kind == "experiment":
-            return self.base_dir / "02_experimental_logs" / filename
-        return self.base_dir / "03_latex_template" / filename
+            target = self.base_dir / "01_idea_summary.md"
+            allowed_dir = self.base_dir
+        elif valid_kind == "guideline":
+            target = self.base_dir / "04_conference_guideline.md"
+            allowed_dir = self.base_dir
+        elif valid_kind == "experiment":
+            allowed_dir = self.base_dir / "02_experimental_logs"
+            target = allowed_dir / clean
+        else:
+            allowed_dir = self.base_dir / "03_latex_template"
+            target = allowed_dir / clean
+        resolved = target.resolve()
+        if not resolved.is_relative_to(allowed_dir.resolve()):
+            raise ValueError(f"Unsafe filename: {filename}")
+        return target
 
     def import_text(self, kind: str, filename: str, content: str) -> MaterialItem:
         """Save text content into the appropriate .paper_materials/ slot."""
         valid_kind = self._validate_kind(kind)
         target = self._resolve_target(valid_kind, filename)
-        target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_text(content, encoding="utf-8")
-        return MaterialItem(
-            kind=valid_kind,
-            name=target.name,
-            rel_path=target.relative_to(self.repo_path).as_posix(),
-            size=target.stat().st_size,
-        )
+        atomic_write_text(target, content)
+        return self._make_item(valid_kind, target)
 
     def import_bytes(self, kind: str, filename: str, data: bytes) -> MaterialItem:
         """Save binary or uploaded file bytes into .paper_materials/."""
         valid_kind = self._validate_kind(kind)
         target = self._resolve_target(valid_kind, filename)
-        target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_bytes(data)
-        return MaterialItem(
-            kind=valid_kind,
-            name=target.name,
-            rel_path=target.relative_to(self.repo_path).as_posix(),
-            size=target.stat().st_size,
-        )
+        atomic_write_bytes(target, data)
+        return self._make_item(valid_kind, target)
 
     def import_file(self, src_path: Path, kind: str) -> MaterialItem:
         """Copy an existing local file into .paper_materials/."""
         valid_kind = self._validate_kind(kind)
         src = src_path.expanduser().resolve()
+        if not src.is_file():
+            raise FileNotFoundError(f"Source file not found: {src_path}")
         target = self._resolve_target(valid_kind, src.name)
         target.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(src, target)
-        return MaterialItem(
-            kind=valid_kind,
-            name=target.name,
-            rel_path=target.relative_to(self.repo_path).as_posix(),
-            size=target.stat().st_size,
-        )
+        if src != target.resolve():
+            shutil.copy2(src, target)
+        return self._make_item(valid_kind, target)
 
     def list_materials(self, kind: str | None = None) -> list[MaterialItem]:
         """List all raw materials (optionally filtered by kind)."""
@@ -113,14 +126,7 @@ class MaterialsManager:
 
         def _add(k: MaterialKind, p: Path) -> None:
             if p.is_file():
-                items.append(
-                    MaterialItem(
-                        kind=k,
-                        name=p.name,
-                        rel_path=p.relative_to(self.repo_path).as_posix(),
-                        size=p.stat().st_size,
-                    )
-                )
+                items.append(self._make_item(k, p))
 
         if kind in (None, "idea"):
             _add("idea", self.base_dir / "01_idea_summary.md")
@@ -142,8 +148,11 @@ class MaterialsManager:
         if target.suffix.lower() == ".pdf":
             from pypdf import PdfReader
 
-            reader = PdfReader(str(target))
-            extracted = "\n".join(page.extract_text() or "" for page in reader.pages)
+            try:
+                reader = PdfReader(str(target))
+                extracted = "\n".join(page.extract_text() or "" for page in reader.pages)
+            except Exception as exc:
+                raise ValueError(f"Failed to read PDF material '{target.name}': {exc}") from exc
             return extracted[:max_chars]
         return target.read_text(encoding="utf-8", errors="replace")[:max_chars]
 

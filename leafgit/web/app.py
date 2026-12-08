@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
+import codecs
+import re
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
+from urllib.parse import urlsplit
 
 from fastapi import FastAPI, File, HTTPException, Query, UploadFile, WebSocket
 from fastapi.responses import FileResponse, HTMLResponse
@@ -11,7 +14,7 @@ from pydantic import BaseModel
 
 from leafgit.compiler import LatexCompiler
 from leafgit.event_bus import EventBus, SyncEvent
-from leafgit.git_ops import GitManager
+from leafgit.git_ops import GitError, GitManager
 from leafgit.overleaf_wrapper import IGNORED_DIRS, OverleafAuthError, OverleafClient
 from leafgit.registry import (
     LatexEngine,
@@ -34,6 +37,11 @@ class AddProjectRequest(BaseModel):
 class SaveFileRequest(BaseModel):
     path: str
     content: str
+
+
+class CreateEntryRequest(BaseModel):
+    path: str
+    kind: Literal["file", "folder"] = "file"
 
 
 class CompileRequest(BaseModel):
@@ -254,9 +262,21 @@ def _safe_path(root: Path, rel_path: str) -> Path:
     return target
 
 
-def _compile_search_pattern(query: str, regex: bool, case_sensitive: bool) -> Any:
-    import re
+def _writable_path(root: Path, rel_path: str) -> Path:
+    """Like _safe_path, but refuse writes into .git (hooks and config can execute code)."""
+    target = _safe_path(root, rel_path)
+    if ".git" in target.relative_to(root.resolve()).parts:
+        raise HTTPException(status_code=400, detail="Writing inside .git is not allowed.")
+    return target
 
+
+def _same_origin(websocket: WebSocket) -> bool:
+    """Browsers do not apply CORS to WebSockets, so reject cross-site Origin headers."""
+    origin = websocket.headers.get("origin")
+    return origin is None or urlsplit(origin).netloc == websocket.headers.get("host")
+
+
+def _compile_search_pattern(query: str, regex: bool, case_sensitive: bool) -> Any:
     flags = 0 if case_sensitive else re.IGNORECASE
     pattern_str = query if regex else re.escape(query)
     try:
@@ -295,7 +315,7 @@ def create_app(config_dir: Path | None = None, auth_token: str | None = None) ->
     from leafgit.sync_engine import AutoSyncDaemon, SyncEngine
     from leafgit.web.pty_manager import PtyManager
 
-    fastapi_app = FastAPI(title="LeafGit Web IDE & Sync Dashboard", version="1.4.0")
+    fastapi_app = FastAPI(title="LeafGit Web IDE & Sync Dashboard", version="1.4.1")
     bus = EventBus(config_dir=config_dir)
     session_store = AgentSessionStore(config_dir=config_dir)
     pty_manager = PtyManager()
@@ -391,14 +411,52 @@ def create_app(config_dir: Path | None = None, auth_token: str | None = None) ->
         proj = _active_project()
         root = proj.path
         items: list[dict[str, Any]] = []
+        folders: list[str] = []
         for path in sorted(root.rglob("*")):
-            if not path.is_file():
-                continue
             rel = path.relative_to(root)
             if any(part in IGNORED_DIRS for part in rel.parts):
                 continue
-            items.append({"path": rel.as_posix(), "size": path.stat().st_size})
-        return {"project": proj.name, "main_tex": proj.main_tex, "files": items}
+            if path.is_dir():
+                folders.append(rel.as_posix())
+            elif path.is_file():
+                items.append({"path": rel.as_posix(), "size": path.stat().st_size})
+        return {
+            "project": proj.name,
+            "main_tex": proj.main_tex,
+            "files": items,
+            "folders": folders,
+        }
+
+    @fastapi_app.post("/api/files", status_code=201)
+    def create_entry(req: CreateEntryRequest) -> dict[str, str]:
+        proj = _active_project()
+        root = proj.path.resolve()
+        target = _writable_path(root, req.path.strip())
+        if target == root:
+            raise HTTPException(status_code=400, detail="Enter a file or folder name.")
+        rel = target.relative_to(root)
+        if any(part in IGNORED_DIRS for part in rel.parts):
+            raise HTTPException(status_code=400, detail=f"'{rel.as_posix()}' is a hidden folder.")
+        if target.exists():
+            raise HTTPException(status_code=409, detail=f"Already exists: {rel.as_posix()}")
+        try:
+            if req.kind == "folder":
+                target.mkdir(parents=True)
+            else:
+                target.parent.mkdir(parents=True, exist_ok=True)
+                with target.open("x", encoding="utf-8") as fp:
+                    fp.write("% New LaTeX file\n" if target.suffix == ".tex" else "")
+        except OSError as exc:
+            raise HTTPException(status_code=400, detail=f"Cannot create: {exc.strerror}") from exc
+        bus.publish_sync(
+            SyncEvent(
+                event_type="file_saved",
+                project=proj.name,
+                message=f"Created {req.kind} {rel.as_posix()}",
+                payload={"path": rel.as_posix()},
+            )
+        )
+        return {"created": rel.as_posix(), "kind": req.kind}
 
     @fastapi_app.get("/api/files/content")
     def read_file(path: str = Query(...)) -> dict[str, str]:
@@ -411,7 +469,7 @@ def create_app(config_dir: Path | None = None, auth_token: str | None = None) ->
     @fastapi_app.put("/api/files/content")
     def save_file(req: SaveFileRequest) -> dict[str, Any]:
         proj = _active_project()
-        target = _safe_path(proj.path, req.path)
+        target = _writable_path(proj.path, req.path)
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_text(req.content, encoding="utf-8")
         bus.publish_sync(
@@ -452,13 +510,27 @@ def create_app(config_dir: Path | None = None, auth_token: str | None = None) ->
         pattern = _compile_search_pattern(req.query, req.regex, req.case_sensitive)
         files_modified: list[str] = []
         total_replacements = 0
+        if req.file_path is not None:
+            _writable_path(proj.path, req.file_path)
+        # Outside regex mode the replacement is literal: "\textbf" must not become TAB + "extbf".
+        replacement: Any = req.replacement if req.regex else lambda _match: req.replacement
+        # Compute every file first so a bad group reference cannot leave a half-done replace.
+        pending: list[tuple[Path, str, int]] = []
         for path in _iter_text_files(proj.path, req.file_path):
-            original = path.read_text(encoding="utf-8", errors="replace")
-            updated, count = pattern.subn(req.replacement, original)
+            try:
+                original = path.read_bytes().decode("utf-8")
+            except UnicodeDecodeError:
+                continue  # rewriting a non-UTF-8 file would destroy its characters
+            try:
+                updated, count = pattern.subn(replacement, original)
+            except (re.error, IndexError) as exc:
+                raise HTTPException(status_code=400, detail=f"Invalid replacement: {exc}") from exc
             if count > 0:
-                path.write_text(updated, encoding="utf-8")
-                files_modified.append(path.relative_to(proj.path).as_posix())
-                total_replacements += count
+                pending.append((path, updated, count))
+        for path, updated, count in pending:
+            path.write_bytes(updated.encode("utf-8"))
+            files_modified.append(path.relative_to(proj.path).as_posix())
+            total_replacements += count
         if files_modified:
             bus.publish_sync(
                 SyncEvent(
@@ -604,6 +676,8 @@ def create_app(config_dir: Path | None = None, auth_token: str | None = None) ->
             return engine.sync_bidirectional(push_github=req.push_github).model_dump()
         except OverleafAuthError as exc:
             raise HTTPException(status_code=401, detail=str(exc)) from exc
+        except GitError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
 
     @fastapi_app.get("/api/daemon/status")
     def daemon_status() -> dict[str, Any]:
@@ -1336,10 +1410,10 @@ def create_app(config_dir: Path | None = None, auth_token: str | None = None) ->
 
     @fastapi_app.get("/api/git/commit/{sha}/diff")
     def git_commit_diff(sha: str) -> dict[str, str]:
-        from leafgit.git_ops import GitError
-
         proj = _active_project()
         gm = GitManager(proj.path)
+        if not re.fullmatch(r"[0-9a-fA-F]{4,64}", sha):
+            raise HTTPException(status_code=404, detail=f"Unknown commit: {sha}")
         try:
             diff_text = gm._run(["show", "--stat", "--patch", sha])
         except GitError as exc:
@@ -1368,7 +1442,7 @@ def create_app(config_dir: Path | None = None, auth_token: str | None = None) ->
         import contextlib
         import json
 
-        if resolved_token and token != resolved_token:
+        if not _same_origin(websocket) or (resolved_token and token != resolved_token):
             await websocket.close(code=1008)
             return
 
@@ -1379,15 +1453,20 @@ def create_app(config_dir: Path | None = None, auth_token: str | None = None) ->
         except ValueError:
             await websocket.close(code=1008)
             return
+        except OSError:  # command not installed (agent CLIs are absent from the container)
+            await websocket.close(code=1011)
+            return
 
         await websocket.accept()
         stop_event = asyncio.Event()
 
         async def _pump_output() -> None:
+            # A multi-byte character can straddle two reads.
+            decoder = codecs.getincrementaldecoder("utf-8")(errors="replace")
             while not stop_event.is_set() and session.alive:
                 chunk = await asyncio.to_thread(session.read_chunk, 4096)
                 if chunk:
-                    await websocket.send_text(chunk.decode("utf-8", errors="replace"))
+                    await websocket.send_text(decoder.decode(chunk))
 
         reader_task = asyncio.create_task(_pump_output())
         try:
@@ -1396,7 +1475,8 @@ def create_app(config_dir: Path | None = None, auth_token: str | None = None) ->
                 try:
                     ctrl = json.loads(msg)
                     if isinstance(ctrl, dict) and ctrl.get("type") == "resize":
-                        session.resize(int(ctrl.get("cols", 120)), int(ctrl.get("rows", 32)))
+                        with contextlib.suppress(ValueError, TypeError):
+                            session.resize(int(ctrl.get("cols", 120)), int(ctrl.get("rows", 32)))
                         continue
                 except json.JSONDecodeError:
                     pass
@@ -1439,7 +1519,10 @@ def create_app(config_dir: Path | None = None, auth_token: str | None = None) ->
         from leafgit.remote_bridge import install_remote_command_and_hooks
 
         proj = _active_project()
-        result = install_remote_command_and_hooks(proj.path, leafgit_url=req.leafgit_url)
+        try:
+            result = install_remote_command_and_hooks(proj.path, leafgit_url=req.leafgit_url)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
         return {"project": proj.name, **result}
 
     @fastapi_app.post("/api/remote-sync/dispatch")
@@ -1869,8 +1952,6 @@ def create_app(config_dir: Path | None = None, auth_token: str | None = None) ->
         branch: str = Query(..., min_length=1),
         path: str | None = Query(None),
     ) -> dict[str, Any]:
-        from leafgit.git_ops import GitError
-
         proj = _active_project()
         try:
             diff_text = GitManager(proj.path).worktree_diff(target_branch=branch, file_path=path)
@@ -1880,8 +1961,6 @@ def create_app(config_dir: Path | None = None, auth_token: str | None = None) ->
 
     @fastapi_app.post("/api/git/merge-branch")
     async def git_merge_branch_api(req: GitMergeBranchRequest) -> dict[str, Any]:
-        from leafgit.git_ops import GitError
-
         proj = _active_project()
         try:
             res = GitManager(proj.path).merge_branch(req.branch)
@@ -2050,7 +2129,10 @@ def create_app(config_dir: Path | None = None, auth_token: str | None = None) ->
         return {"events": [e.model_dump() for e in bus.recent_events(limit=limit)]}
 
     @fastapi_app.websocket("/ws/events")
-    async def ws_events(websocket: WebSocket) -> None:
+    async def ws_events(websocket: WebSocket, token: str | None = Query(None)) -> None:
+        if not _same_origin(websocket) or (resolved_token and token != resolved_token):
+            await websocket.close(code=1008)
+            return
         await websocket.accept()
         queue = bus.subscribe()
         try:

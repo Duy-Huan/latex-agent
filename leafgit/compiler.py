@@ -125,43 +125,41 @@ class LatexCompiler:
     ) -> CompileResult:
         """Compile main_tex inside project_dir and return structured diagnostics."""
         start = time.monotonic()
-        root = project_dir.resolve()
-        tex_path = root / main_tex
-        if not tex_path.exists():
+
+        def _failure(message: str, file: str | None = None) -> CompileResult:
             return CompileResult(
                 success=False,
-                pdf_path=None,
                 engine=engine,
                 duration_ms=int((time.monotonic() - start) * 1000),
-                errors=[CompileErrorItem(file=main_tex, message=f"File not found: {main_tex}")],
+                errors=[CompileErrorItem(file=file, message=message)],
             )
 
+        root = project_dir.resolve()
+        tex_path = root / main_tex
+        if not tex_path.is_file():
+            return _failure(f"File not found: {main_tex}", file=main_tex)
+
         cmd = self._build_command(engine, main_tex)
+        out_dir = Path(main_tex).parent
+        if out_dir != Path("."):
+            # Keep .pdf/.log/.synctex.gz beside a nested main file, where callers look for them.
+            flag = "-outdir" if engine == "latexmk" else "-output-directory"
+            cmd.insert(-1, f"{flag}={out_dir.as_posix()}")
         try:
             proc = subprocess.run(
                 cmd,
                 cwd=root,
                 capture_output=True,
                 text=True,
+                encoding="utf-8",
+                errors="replace",
                 timeout=timeout,
                 check=False,
             )
         except FileNotFoundError:
-            return CompileResult(
-                success=False,
-                pdf_path=None,
-                engine=engine,
-                duration_ms=int((time.monotonic() - start) * 1000),
-                errors=[CompileErrorItem(message=f"LaTeX engine '{engine}' is not installed.")],
-            )
+            return _failure(f"LaTeX engine '{engine}' is not installed.")
         except subprocess.TimeoutExpired:
-            return CompileResult(
-                success=False,
-                pdf_path=None,
-                engine=engine,
-                duration_ms=int((time.monotonic() - start) * 1000),
-                errors=[CompileErrorItem(message=f"Compilation timed out after {timeout}s.")],
-            )
+            return _failure(f"Compilation timed out after {timeout}s.")
 
         log_path = tex_path.with_suffix(".log")
         log_content = (

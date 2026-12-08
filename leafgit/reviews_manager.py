@@ -3,14 +3,32 @@
 from __future__ import annotations
 
 import json
+import re
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+from leafgit.fsutil import atomic_write_text
 from leafgit.materials import MATERIALS_DIR_NAME
 
 REVIEWS_SUBDIR = "reviews"
 VALID_SEVERITIES = {"Major", "Minor"}
+GENERATED_REBUTTAL_MD = "rebuttal_response.md"
+_REVIEW_ITEM_RE = re.compile(r"^\s*(?:\d+[.)]|[-*+]|Comment\s+\d+:|Weakness\s+\d+:)\s+(.+)$")
+
+
+def _escape_md_cell(value: str) -> str:
+    return value.replace("\r\n", " ").replace("\n", " ").replace("\r", " ").replace("|", "\\|")
+
+
+def _escape_latex_meta(value: str) -> str:
+    return (
+        value.replace("\\", "\\textbackslash{}")
+        .replace("_", "\\_")
+        .replace("%", "\\%")
+        .replace("#", "\\#")
+        .replace("&", "\\&")
+    )
 
 
 class ReviewsManager:
@@ -22,9 +40,19 @@ class ReviewsManager:
 
     def _safe_review_path(self, review_file: str) -> Path:
         clean = review_file.strip()
-        if not clean or "/" in clean or "\\" in clean or ".." in clean:
+        if (
+            not clean
+            or clean in {".", ".."}
+            or "/" in clean
+            or "\\" in clean
+            or ".." in clean
+            or "\x00" in clean
+        ):
             raise ValueError(f"Unsafe review filename: {review_file}")
-        return self.reviews_dir / clean
+        target = self.reviews_dir / clean
+        if not target.resolve().is_relative_to(self.reviews_dir.resolve()):
+            raise ValueError(f"Unsafe review filename: {review_file}")
+        return target
 
     def _matrix_path(self, review_file: str) -> Path:
         p = self._safe_review_path(review_file)
@@ -33,8 +61,7 @@ class ReviewsManager:
     def save_review(self, review_file: str, content: str) -> dict[str, Any]:
         """Store a reviewer feedback file (e.g. round_1_stanford.md, round_2_ieee_tgrs.md)."""
         target = self._safe_review_path(review_file)
-        target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_text(content, encoding="utf-8")
+        atomic_write_text(target, content)
         return {
             "name": target.name,
             "rel_path": target.relative_to(self.repo_path).as_posix(),
@@ -46,7 +73,12 @@ class ReviewsManager:
         if not self.reviews_dir.exists():
             return []
         items: list[dict[str, Any]] = []
+        reviews_root = self.reviews_dir.resolve()
         for path in sorted(self.reviews_dir.glob("*.md")):
+            if path.name == GENERATED_REBUTTAL_MD or not path.resolve().is_relative_to(
+                reviews_root
+            ):
+                continue
             mpath = self._matrix_path(path.name)
             items.append(
                 {
@@ -63,8 +95,14 @@ class ReviewsManager:
         mpath = self._matrix_path(review_file)
         if not mpath.exists():
             return []
-        data = json.loads(mpath.read_text(encoding="utf-8"))
-        return list(data.get("rows", []))
+        try:
+            data = json.loads(mpath.read_text(encoding="utf-8"))
+        except (json.JSONDecodeError, OSError, UnicodeDecodeError):
+            return []
+        if not isinstance(data, dict):
+            return []
+        rows = data.get("rows", [])
+        return [r for r in rows if isinstance(r, dict)] if isinstance(rows, list) else []
 
     def _format_markdown_table(self, rows: list[dict[str, str]]) -> str:
         lines = [
@@ -73,8 +111,10 @@ class ReviewsManager:
         ]
         for r in rows:
             lines.append(
-                f"| {r['reviewer_comment']} | {r['severity']} | "
-                f"`{r['target_location']}` | {r['response_plan']} |"
+                f"| {_escape_md_cell(str(r.get('reviewer_comment', '')))} "
+                f"| {_escape_md_cell(str(r.get('severity', '')))} "
+                f"| `{_escape_md_cell(str(r.get('target_location', '')))}` "
+                f"| {_escape_md_cell(str(r.get('response_plan', '')))} |"
             )
         return "\n".join(lines)
 
@@ -105,6 +145,8 @@ class ReviewsManager:
 
         validated: list[dict[str, str]] = []
         for idx, row in enumerate(revision_matrix, start=1):
+            if not isinstance(row, dict):
+                raise ValueError(f"Row {idx} must be a JSON object.")
             sev = str(row.get("severity", "")).strip()
             if sev not in VALID_SEVERITIES:
                 raise ValueError(f"Row {idx} invalid severity '{sev}'. Must be 'Major' or 'Minor'.")
@@ -124,7 +166,7 @@ class ReviewsManager:
             "rows": validated,
             "markdown_table": md_table,
         }
-        self._matrix_path(target.name).write_text(json.dumps(payload, indent=2), encoding="utf-8")
+        atomic_write_text(self._matrix_path(target.name), json.dumps(payload, indent=2))
         return {
             "status": "matrix_saved",
             "review_file": target.name,
@@ -161,18 +203,15 @@ class ReviewsManager:
 
     def parse_review_markdown(self, review_file: str) -> dict[str, Any]:
         """Parse a reviewer .md file into structured, triaged ReviewItems with item_ids."""
-        import re
-
         target = self._safe_review_path(review_file)
         if not target.is_file():
             raise FileNotFoundError(f"Review file not found: {review_file}")
         raw = target.read_text(encoding="utf-8", errors="replace")
         reviewer_id = target.stem.upper()
 
-        item_re = re.compile(r"^\s*(?:\d+[.)]|[-*+]|Comment\s+\d+:|Weakness\s+\d+:)\s+(.+)$")
         extracted: list[str] = []
         for line in raw.splitlines():
-            m = item_re.match(line)
+            m = _REVIEW_ITEM_RE.match(line)
             if m and len(m.group(1).strip()) >= 8:
                 extracted.append(m.group(1).strip())
         if not extracted and raw.strip():
@@ -214,7 +253,7 @@ class ReviewsManager:
             "rows": rows,
             "markdown_table": md_table,
         }
-        self._matrix_path(target.name).write_text(json.dumps(payload, indent=2), encoding="utf-8")
+        atomic_write_text(self._matrix_path(target.name), json.dumps(payload, indent=2))
         return {
             "review_file": target.name,
             "item_count": len(rows),
@@ -238,8 +277,13 @@ class ReviewsManager:
         mpath = self._matrix_path(review_file)
         if not mpath.is_file():
             raise FileNotFoundError(f"No parsed review matrix found for '{review_file}'.")
-        payload = json.loads(mpath.read_text(encoding="utf-8"))
-        rows: list[dict[str, str]] = list(payload.get("rows", []))
+        try:
+            payload = json.loads(mpath.read_text(encoding="utf-8"))
+        except (json.JSONDecodeError, UnicodeDecodeError) as exc:
+            raise ValueError(f"Corrupted review matrix for '{review_file}': {exc}") from exc
+        if not isinstance(payload, dict) or not isinstance(payload.get("rows", []), list):
+            raise ValueError(f"Corrupted review matrix for '{review_file}'.")
+        rows: list[dict[str, str]] = [r for r in payload.get("rows", []) if isinstance(r, dict)]
         target_row = next((r for r in rows if r.get("item_id") == item_id), None)
         if target_row is None:
             raise KeyError(f"Review item '{item_id}' not found in '{review_file}'.")
@@ -260,7 +304,7 @@ class ReviewsManager:
         payload["rows"] = rows
         payload["updated_at"] = datetime.now(UTC).isoformat()
         payload["markdown_table"] = self._format_markdown_table(rows)
-        mpath.write_text(json.dumps(payload, indent=2), encoding="utf-8")
+        atomic_write_text(mpath, json.dumps(payload, indent=2))
         return target_row
 
     def export_rebuttal_letter(self, review_files: list[str] | None = None) -> dict[str, str]:
@@ -277,31 +321,32 @@ class ReviewsManager:
             if not rows:
                 continue
             md_sections.append(f"## {fname}\n")
-            tex_sections.append(f"\\subsection*{{{fname.replace('_', ' ')}}}\n")
+            tex_sections.append(f"\\subsection*{{{_escape_latex_meta(fname.replace('_', ' '))}}}\n")
             for idx, r in enumerate(rows, start=1):
                 cid = r.get("item_id") or f"C{idx}"
                 comment = r.get("reviewer_comment", "")
                 loc = r.get("target_location", "TBD")
                 resp = r.get("rebuttal_response") or r.get("response_plan", "")
                 ev = r.get("experiment_evidence", "")
+                sev = r.get("severity", "Minor")
                 md_sections.append(
-                    f"### {cid} [{r.get('severity', 'Minor')}]\n"
+                    f"### {cid} [{sev}]\n"
                     f"> **Reviewer:** {comment}\n\n"
                     f"**Response (`{loc}`):** {resp}\n"
                     + (f"\n*Experimental evidence:* `{ev}`\n" if ev else "")
                 )
                 tex_sections.append(
-                    f"\\paragraph{{{cid} ({r.get('severity', 'Minor')})}}\n"
+                    f"\\paragraph{{{_escape_latex_meta(cid)} ({_escape_latex_meta(sev)})}}\n"
                     f"\\textit{{Reviewer:}} {comment}\\\\\n"
-                    f"\\textbf{{Response ({loc}):}} {resp}\n"
+                    f"\\textbf{{Response ({_escape_latex_meta(loc)}):}} {resp}\n"
                 )
 
         md_text = "\n".join(md_sections).strip() + "\n"
         tex_text = "\n".join(tex_sections).strip() + "\n"
-        md_path = self.reviews_dir / "rebuttal_response.md"
+        md_path = self.reviews_dir / GENERATED_REBUTTAL_MD
         tex_path = self.reviews_dir / "rebuttal_response.tex"
-        md_path.write_text(md_text, encoding="utf-8")
-        tex_path.write_text(tex_text, encoding="utf-8")
+        atomic_write_text(md_path, md_text)
+        atomic_write_text(tex_path, tex_text)
         return {
             "markdown_path": md_path.relative_to(self.repo_path).as_posix(),
             "latex_path": tex_path.relative_to(self.repo_path).as_posix(),

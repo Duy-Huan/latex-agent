@@ -9,11 +9,14 @@ from mcp.server.fastmcp import FastMCP
 
 from leafgit.compiler import LatexCompiler
 from leafgit.event_bus import EventBus, SyncEvent
+from leafgit.fsutil import atomic_write_text
 from leafgit.git_ops import GitManager
 from leafgit.overleaf_wrapper import OverleafClient
 from leafgit.registry import ProjectConfig, ProjectRegistry
 
 mcp = FastMCP("leafgit")
+
+_SENSITIVE_ARG_TOKENS = ("token", "secret", "password", "cookie", "api_key", "auth")
 
 
 def _resolve_project(project: str | None = None) -> ProjectConfig:
@@ -22,11 +25,31 @@ def _resolve_project(project: str | None = None) -> ProjectConfig:
 
 
 def _safe_project_path(root: Path, rel_path: str) -> Path:
+    if "\x00" in rel_path:
+        raise ValueError(f"Path '{rel_path}' contains invalid null byte.")
     resolved_root = root.resolve()
     target = (resolved_root / rel_path).resolve()
     if not target.is_relative_to(resolved_root):
         raise ValueError(f"Path '{rel_path}' resolves outside project root.")
     return target
+
+
+def _redact_arguments(arguments: dict[str, Any]) -> dict[str, Any]:
+    redacted: dict[str, Any] = {}
+    for key, val in arguments.items():
+        low = str(key).lower()
+        if any(tok in low for tok in _SENSITIVE_ARG_TOKENS):
+            redacted[key] = "<redacted>"
+        else:
+            redacted[key] = val
+    return redacted
+
+
+def _find_session(store: Any, project_name: str, session_uid: str | None) -> Any:
+    sessions = store.list_sessions(project=project_name, limit=50)
+    if session_uid:
+        return next((s for s in sessions if s.session_uid == session_uid), None)
+    return sessions[0] if sessions else None
 
 
 @mcp.tool()
@@ -58,7 +81,7 @@ def read_latex_file(rel_path: str, project: str | None = None) -> dict[str, Any]
     return {
         "project": proj.name,
         "path": rel_path,
-        "content": target.read_text(encoding="utf-8"),
+        "content": target.read_text(encoding="utf-8", errors="replace"),
     }
 
 
@@ -67,8 +90,9 @@ def write_latex_file(rel_path: str, content: str, project: str | None = None) ->
     """Create or overwrite a LaTeX file inside the active or specified project."""
     proj = _resolve_project(project)
     target = _safe_project_path(proj.path, rel_path)
-    target.parent.mkdir(parents=True, exist_ok=True)
-    target.write_text(content, encoding="utf-8")
+    if target == proj.path.resolve() or target.is_dir():
+        raise ValueError(f"Path '{rel_path}' points to a directory, not a file.")
+    atomic_write_text(target, content)
     EventBus().publish_sync(
         SyncEvent(
             event_type="file_saved",
@@ -218,7 +242,10 @@ def grep_project(
 
     proj = _resolve_project(project)
     flags = 0 if case_sensitive else re.IGNORECASE
-    pattern = re.compile(query if regex else re.escape(query), flags)
+    try:
+        pattern = re.compile(query if regex else re.escape(query), flags)
+    except re.error as exc:
+        raise ValueError(f"Invalid regular expression: {exc}") from exc
     matches: list[dict[str, Any]] = []
     for path in sorted(proj.path.rglob("*")):
         if not path.is_file() or path.suffix.lower() not in TEXT_SUFFIXES:
@@ -542,12 +569,7 @@ def get_session_handoff(
     proj = _resolve_project(project)
     store = AgentSessionStore()
     hydration = store.hydrate_from_repo(proj.path, proj.name)
-    sessions = store.list_sessions(project=proj.name, limit=50)
-    target = None
-    if session_uid:
-        target = next((s for s in sessions if s.session_uid == session_uid), None)
-    elif sessions:
-        target = sessions[0]
+    target = _find_session(store, proj.name, session_uid)
     handoff = store.build_handoff_context(target.id) if target is not None else None
     return {
         "project": proj.name,
@@ -569,12 +591,7 @@ def get_session_context(
     proj = _resolve_project(project)
     store = AgentSessionStore()
     store.hydrate_from_repo(proj.path, proj.name)
-    sessions = store.list_sessions(project=proj.name, limit=50)
-    target = (
-        next((s for s in sessions if s.session_uid == session_uid), None)
-        if session_uid
-        else (sessions[0] if sessions else None)
-    )
+    target = _find_session(store, proj.name, session_uid)
     if target is None:
         return {"project": proj.name, "session": None, "context_summary": ""}
     ctx = store.get_session_context(target.id)
@@ -595,12 +612,7 @@ def compact_session_context(
 
     proj = _resolve_project(project)
     store = AgentSessionStore()
-    sessions = store.list_sessions(project=proj.name, limit=50)
-    target = (
-        next((s for s in sessions if s.session_uid == session_uid), None)
-        if session_uid
-        else (sessions[0] if sessions else None)
-    )
+    target = _find_session(store, proj.name, session_uid)
     if target is None:
         raise ValueError(f"No session found to compact for project '{proj.name}'.")
     ctx = store.compact_session(
@@ -625,12 +637,7 @@ def update_session_pins(
 
     proj = _resolve_project(project)
     store = AgentSessionStore()
-    sessions = store.list_sessions(project=proj.name, limit=50)
-    target = (
-        next((s for s in sessions if s.session_uid == session_uid), None)
-        if session_uid
-        else (sessions[0] if sessions else None)
-    )
+    target = _find_session(store, proj.name, session_uid)
     if target is None:
         raise ValueError(f"No session found to pin files for project '{proj.name}'.")
     updated = store.update_pins(target.id, pinned_files, repo_path=proj.path)
@@ -1167,6 +1174,7 @@ def invoke_mcp_tool(tool_name: str, arguments: dict[str, Any]) -> Any:
         raise KeyError(f"Unknown MCP tool: {tool_name}")
     fn = MCP_TOOL_FUNCTIONS[tool_name]
     source = current_agent_source.get()
+    safe_args = _redact_arguments(arguments)
     start = time.monotonic()
     try:
         result = fn(**arguments)
@@ -1176,7 +1184,7 @@ def invoke_mcp_tool(tool_name: str, arguments: dict[str, Any]) -> Any:
             project=arguments.get("project"),
             agent_source=source,
             tool_name=tool_name,
-            arguments=arguments,
+            arguments=safe_args,
             result_summary=str(exc),
             success=False,
             duration_ms=duration_ms,
@@ -1189,7 +1197,7 @@ def invoke_mcp_tool(tool_name: str, arguments: dict[str, Any]) -> Any:
         project=proj_name,
         agent_source=source,
         tool_name=tool_name,
-        arguments=arguments,
+        arguments=safe_args,
         result_summary=str(result)[:300],
         success=True,
         duration_ms=duration_ms,
@@ -1209,12 +1217,14 @@ def create_mcp_sse_app(mount_path: str = "/mcp") -> Any:
         source = "sse"
         if scope.get("type") == "http":
             qs = parse_qs(scope.get("query_string", b"").decode("utf-8", errors="ignore"))
-            if "agent" in qs and qs["agent"]:
-                source = qs["agent"][0]
+            if "agent" in qs and qs["agent"] and qs["agent"][0].strip():
+                source = qs["agent"][0].strip()
             else:
                 for k, v in scope.get("headers", []):
                     if k.lower() == b"x-agent-source":
-                        source = v.decode("utf-8", errors="ignore")
+                        header_val = v.decode("utf-8", errors="ignore").strip()
+                        if header_val:
+                            source = header_val
                         break
         token = current_agent_source.set(source)
         try:

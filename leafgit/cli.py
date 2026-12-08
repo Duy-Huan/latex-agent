@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import contextlib
+import re
+from collections.abc import Iterator
 from pathlib import Path
 from typing import cast
 
@@ -12,12 +15,14 @@ from rich.table import Table
 
 from leafgit.compiler import LatexCompiler
 from leafgit.event_bus import EventBus, SyncEvent
+from leafgit.fsutil import atomic_write_text
 from leafgit.git_ops import GitManager
 from leafgit.mcp_server import run_mcp_server
 from leafgit.overleaf_wrapper import OverleafClient, OverleafError
 from leafgit.registry import (
     LatexEngine,
     ProjectAlreadyExistsError,
+    ProjectConfig,
     ProjectNotFoundError,
     ProjectRegistry,
 )
@@ -66,6 +71,38 @@ app.add_typer(orca_app, name="orca")
 
 console = Console()
 
+_URL_CREDS_RE = re.compile(r"(https?://)([^/\s@]+)@")
+
+
+@contextlib.contextmanager
+def _cli_errors(*exc_types: type[BaseException]) -> Iterator[None]:
+    try:
+        yield
+    except exc_types as exc:
+        console.print(f"[red]Error:[/red] {exc}")
+        raise typer.Exit(code=1) from exc
+
+
+def _get_project(project: str | None = None) -> ProjectConfig:
+    with _cli_errors(ProjectNotFoundError):
+        return ProjectRegistry().get_project(project)
+
+
+def _safe_repo_path(root: Path, rel_path: str) -> Path:
+    if "\x00" in rel_path:
+        console.print(f"[red]Error:[/red] Invalid path '{rel_path}'.")
+        raise typer.Exit(code=1)
+    resolved_root = root.resolve()
+    target = (resolved_root / rel_path).resolve()
+    if not target.is_relative_to(resolved_root):
+        console.print(f"[red]Error:[/red] Path '{rel_path}' resolves outside project root.")
+        raise typer.Exit(code=1)
+    return target
+
+
+def _redact_url_creds(text: str) -> str:
+    return _URL_CREDS_RE.sub(r"\1<redacted>@", text)
+
 
 @project_app.command("add")
 def project_add(
@@ -77,7 +114,7 @@ def project_add(
 ) -> None:
     """Register a local GitHub LaTeX repo linked to an Overleaf project."""
     reg = ProjectRegistry()
-    try:
+    with _cli_errors(ProjectAlreadyExistsError, ValueError):
         proj = reg.add_project(
             name=name,
             local_path=local_path,
@@ -85,9 +122,6 @@ def project_add(
             main_tex=main_tex,
             engine=cast(LatexEngine, engine),
         )
-    except ProjectAlreadyExistsError as exc:
-        console.print(f"[red]Error:[/red] {exc}")
-        raise typer.Exit(code=1) from exc
     console.print(f"[green]Added project '{proj.name}'[/green] -> {proj.local_path}")
 
 
@@ -116,11 +150,8 @@ def project_list() -> None:
 def project_use(name: str = typer.Argument(..., help="Project name to activate.")) -> None:
     """Switch the active project."""
     reg = ProjectRegistry()
-    try:
+    with _cli_errors(ProjectNotFoundError):
         proj = reg.set_active(name)
-    except ProjectNotFoundError as exc:
-        console.print(f"[red]Error:[/red] {exc}")
-        raise typer.Exit(code=1) from exc
     console.print(f"[green]Active project set to '{proj.name}'[/green]")
 
 
@@ -128,11 +159,8 @@ def project_use(name: str = typer.Argument(..., help="Project name to activate."
 def project_remove(name: str = typer.Argument(..., help="Project name to remove.")) -> None:
     """Unregister a project from LeafGit (does not delete local files)."""
     reg = ProjectRegistry()
-    try:
+    with _cli_errors(ProjectNotFoundError):
         reg.remove_project(name)
-    except ProjectNotFoundError as exc:
-        console.print(f"[red]Error:[/red] {exc}")
-        raise typer.Exit(code=1) from exc
     console.print(f"[yellow]Removed project '{name}'[/yellow]")
 
 
@@ -144,8 +172,9 @@ def bib_list(
     """List parsed BibTeX references with Google Scholar links."""
     from leafgit.bib_manager import BibManager
 
-    proj = ProjectRegistry().get_project(project)
-    entries = BibManager().list_entries(proj.path / bib_file)
+    proj = _get_project(project)
+    bib_path = _safe_repo_path(proj.path, bib_file)
+    entries = BibManager().list_entries(bib_path)
     if not entries:
         console.print(f"No references found in '{bib_file}'.")
         return
@@ -183,8 +212,10 @@ def bib_search(
     console.print(res.bibtex)
     console.print(f"[cyan]Scholar URL:[/cyan] {res.scholar_url}")
     if add:
-        proj = ProjectRegistry().get_project(project)
-        entry = BibManager(scholar_client=client).add_entry(proj.path / bib_file, res.bibtex)
+        proj = _get_project(project)
+        bib_path = _safe_repo_path(proj.path, bib_file)
+        with _cli_errors(ValueError):
+            entry = BibManager(scholar_client=client).add_entry(bib_path, res.bibtex)
         console.print(f"[green]Added '{entry.cite_key}' to {bib_file}[/green]")
 
 
@@ -199,11 +230,12 @@ def bib_normalize(
     """Normalize and synchronize .bib references against Google Scholar."""
     from leafgit.bib_manager import BibManager, ScholarBibClient, ScholarError
 
-    proj = ProjectRegistry().get_project(project)
+    proj = _get_project(project)
+    bib_path = _safe_repo_path(proj.path, bib_file)
     mgr = BibManager(scholar_client=ScholarBibClient(proxy=proxy))
     try:
         report = mgr.normalize_file(
-            proj.path / bib_file,
+            bib_path,
             sync_scholar=not no_scholar,
             cite_key=cite_key,
         )
@@ -225,8 +257,9 @@ def bib_enrich(
     """Enrich .bib entries via Official Semantic Scholar Graph API."""
     from leafgit.bib_manager import PaperReader
 
-    proj = ProjectRegistry().get_project(project)
-    report = PaperReader(proj.path).enrich_bib(proj.path / bib_file, cite_key=cite_key)
+    proj = _get_project(project)
+    bib_path = _safe_repo_path(proj.path, bib_file)
+    report = PaperReader(proj.path).enrich_bib(bib_path, cite_key=cite_key)
     console.print(
         f"[green]Enriched {len(report['enriched'])}/{report['total']} entry(ies).[/green]"
     )
@@ -241,8 +274,9 @@ def bib_read(
     """Read verified abstract, TLDR, and open-access PDF text of a cited paper."""
     from leafgit.bib_manager import PaperReader
 
-    proj = ProjectRegistry().get_project(project)
-    info = PaperReader(proj.path).read_paper(cite_key, proj.path / bib_file)
+    proj = _get_project(project)
+    bib_path = _safe_repo_path(proj.path, bib_file)
+    info = PaperReader(proj.path).read_paper(cite_key, bib_path)
     console.print(f"[bold green]{info['title'] or cite_key}[/bold green] ({info['year']})")
     console.print(f"Citations: {info['citation_count']} | PDF cached: {info['pdf_cached']}")
     if info["tldr"]:
@@ -259,8 +293,9 @@ def bib_verify(
     """Verify all \\cite{...} keys across .tex files against .bib."""
     from leafgit.bib_manager import verify_citations
 
-    proj = ProjectRegistry().get_project(project)
-    report = verify_citations(proj.path, proj.path / bib_file)
+    proj = _get_project(project)
+    bib_path = _safe_repo_path(proj.path, bib_file)
+    report = verify_citations(proj.path, bib_path)
     console.print(
         f"Valid: {len(report['valid_keys'])} | Missing: {len(report['missing_in_bib'])} | "
         f"Verified Metadata: {len(report['verified_metadata'])}"
@@ -281,12 +316,9 @@ def materials_import(
     """Import an experiment log, idea, template, or guideline into .paper_materials/."""
     from leafgit.materials import MaterialsManager
 
-    proj = ProjectRegistry().get_project(project)
-    try:
+    proj = _get_project(project)
+    with _cli_errors(ValueError, FileNotFoundError):
         item = MaterialsManager(proj.path).import_file(src_path, kind=kind)
-    except ValueError as exc:
-        console.print(f"[red]Error:[/red] {exc}")
-        raise typer.Exit(code=1) from exc
     console.print(f"[green]Imported {item.kind}[/green] -> {item.rel_path}")
 
 
@@ -298,8 +330,9 @@ def materials_list(
     """List raw research materials in .paper_materials/."""
     from leafgit.materials import MaterialsManager
 
-    proj = ProjectRegistry().get_project(project)
-    items = MaterialsManager(proj.path).list_materials(kind=kind)
+    proj = _get_project(project)
+    with _cli_errors(ValueError):
+        items = MaterialsManager(proj.path).list_materials(kind=kind)
     table = Table(title=f"Paper Materials ({proj.name})")
     table.add_column("Kind")
     table.add_column("Name")
@@ -319,8 +352,10 @@ def materials_remove(
     """Remove a material file from .paper_materials/."""
     from leafgit.materials import MaterialsManager
 
-    proj = ProjectRegistry().get_project(project)
-    if not MaterialsManager(proj.path).delete_material(kind, name):
+    proj = _get_project(project)
+    with _cli_errors(ValueError):
+        deleted = MaterialsManager(proj.path).delete_material(kind, name)
+    if not deleted:
         console.print(f"[red]Material '{kind}/{name}' not found.[/red]")
         raise typer.Exit(code=1)
     console.print(f"[yellow]Removed material '{kind}/{name}'[/yellow]")
@@ -333,7 +368,7 @@ def orchestra_status_cmd(
     """Show PaperOrchestra 5-stage progress for the active project."""
     from leafgit.orchestra import PaperOrchestra
 
-    proj = ProjectRegistry().get_project(project)
+    proj = _get_project(project)
     st = PaperOrchestra(proj.path).status()
     console.print(f"[bold green]PaperOrchestra[/bold green] ({proj.name})")
     console.print(
@@ -350,12 +385,9 @@ def orchestra_prompt_cmd(
     """Print the official PaperOrchestra prompt for a workflow stage."""
     from leafgit.orchestra import PaperOrchestra
 
-    proj = ProjectRegistry().get_project(project)
-    try:
+    proj = _get_project(project)
+    with _cli_errors(ValueError):
         console.print(PaperOrchestra(proj.path).get_stage_prompt(stage))
-    except ValueError as exc:
-        console.print(f"[red]Error:[/red] {exc}")
-        raise typer.Exit(code=1) from exc
 
 
 @orchestra_app.command("reset")
@@ -365,7 +397,7 @@ def orchestra_reset_cmd(
     """Reset PaperOrchestra workflow state back to materials stage."""
     from leafgit.orchestra import PaperOrchestra
 
-    proj = ProjectRegistry().get_project(project)
+    proj = _get_project(project)
     PaperOrchestra(proj.path).reset()
     console.print(f"[yellow]Reset PaperOrchestra state for '{proj.name}'.[/yellow]")
 
@@ -377,7 +409,7 @@ def skills_init_cmd(
     """Initialize default paper writing & TikZ skills inside <repo>/skills/."""
     from leafgit.skills_manager import SkillsManager
 
-    proj = ProjectRegistry().get_project(project)
+    proj = _get_project(project)
     created = SkillsManager(proj.path).init_default_skills()
     console.print(f"[green]Initialized {len(created)} skill(s) in skills/[/green]")
 
@@ -389,7 +421,7 @@ def skills_list_cmd(
     """List mandatory paper writing & TikZ skills in <repo>/skills/."""
     from leafgit.skills_manager import SkillsManager
 
-    proj = ProjectRegistry().get_project(project)
+    proj = _get_project(project)
     table = Table(title=f"Paper Skills ({proj.name})")
     table.add_column("Name")
     table.add_column("Title")
@@ -407,12 +439,9 @@ def skills_show_cmd(
     """Display full markdown instructions of a paper skill."""
     from leafgit.skills_manager import SkillsManager
 
-    proj = ProjectRegistry().get_project(project)
-    try:
+    proj = _get_project(project)
+    with _cli_errors(FileNotFoundError, ValueError):
         console.print(SkillsManager(proj.path).get_skill(skill_name))
-    except (FileNotFoundError, ValueError) as exc:
-        console.print(f"[red]Error:[/red] {exc}")
-        raise typer.Exit(code=1) from exc
 
 
 @skills_app.command("add")
@@ -427,13 +456,14 @@ def skills_add_cmd(
     """Create or update a per-repo custom skill (locked Core MCP skills cannot be overwritten)."""
     from leafgit.skills_manager import SkillsManager
 
-    proj = ProjectRegistry().get_project(project)
-    body = file.read_text(encoding="utf-8") if file else (content or f"# {skill_name}\n")
-    try:
+    proj = _get_project(project)
+    with _cli_errors(OSError, UnicodeDecodeError, PermissionError, ValueError):
+        body = (
+            file.read_text(encoding="utf-8", errors="replace")
+            if file
+            else (content or f"# {skill_name}\n")
+        )
         res = SkillsManager(proj.path).save_skill(skill_name, body)
-    except (PermissionError, ValueError) as exc:
-        console.print(f"[red]Error:[/red] {exc}")
-        raise typer.Exit(code=1) from exc
     console.print(f"[green]Saved repo skill '{res['name']}'[/green] -> {res['rel_path']}")
 
 
@@ -445,12 +475,9 @@ def skills_remove_cmd(
     """Delete a per-repo custom skill (locked Core MCP skills cannot be deleted)."""
     from leafgit.skills_manager import SkillsManager
 
-    proj = ProjectRegistry().get_project(project)
-    try:
+    proj = _get_project(project)
+    with _cli_errors(PermissionError, ValueError):
         deleted = SkillsManager(proj.path).delete_skill(skill_name)
-    except (PermissionError, ValueError) as exc:
-        console.print(f"[red]Error:[/red] {exc}")
-        raise typer.Exit(code=1) from exc
     if not deleted:
         console.print(f"[yellow]Repo skill '{skill_name}' not found.[/yellow]")
         raise typer.Exit(code=1)
@@ -480,7 +507,8 @@ def auth_github_cmd(
     """Save GitHub PAT securely (0600) and configure git credential-store for auto-sync."""
     from leafgit.auth_manager import AuthManager
 
-    res = AuthManager().save_github_auth(token=token, username=username, email=email)
+    with _cli_errors(ValueError):
+        res = AuthManager().save_github_auth(token=token, username=username, email=email)
     console.print(
         f"[green]GitHub credentials saved[/green] ({res['username']} / {res['token_masked']})"
     )
@@ -493,7 +521,8 @@ def auth_overleaf_cmd(
     """Save Overleaf session cookie for 2-way auto-sync."""
     from leafgit.auth_manager import AuthManager
 
-    res = AuthManager().save_overleaf_auth(cookie=cookie)
+    with _cli_errors(ValueError, OverleafError):
+        res = AuthManager().save_overleaf_auth(cookie=cookie)
     console.print(f"[green]Overleaf cookie saved[/green] ({res['cookie_masked']})")
 
 
@@ -506,9 +535,10 @@ def review_import_cmd(
     """Import a Stanford Agentic / IEEE / Scopus review into .paper_materials/reviews/."""
     from leafgit.reviews_manager import ReviewsManager
 
-    proj = ProjectRegistry().get_project(project)
-    content = src_path.expanduser().resolve().read_text(encoding="utf-8")
-    saved = ReviewsManager(proj.path).save_review(name or src_path.name, content)
+    proj = _get_project(project)
+    with _cli_errors(OSError, ValueError):
+        content = src_path.expanduser().resolve().read_text(encoding="utf-8", errors="replace")
+        saved = ReviewsManager(proj.path).save_review(name or src_path.name, content)
     console.print(f"[green]Imported review[/green] -> {saved['rel_path']}")
 
 
@@ -519,7 +549,7 @@ def review_list_cmd(
     """List stored review rounds and Point-by-Point Revision Matrix status."""
     from leafgit.reviews_manager import ReviewsManager
 
-    proj = ProjectRegistry().get_project(project)
+    proj = _get_project(project)
     items = ReviewsManager(proj.path).list_reviews()
     if not items:
         console.print("No review rounds stored in .paper_materials/reviews/.")
@@ -551,10 +581,12 @@ def status() -> None:
     """Show active project, Git working tree status, and Overleaf session health."""
     reg = ProjectRegistry()
     active = reg.get_active()
-    session_ok = OverleafClient().check_session()
-    console.print(
-        f"Overleaf session: {'[green]valid[/green]' if session_ok else '[red]expired[/red]'}"
-    )
+    try:
+        session_ok = OverleafClient().check_session()
+        ol_status = "[green]valid[/green]" if session_ok else "[red]expired[/red]"
+    except OverleafError:
+        ol_status = "[yellow]unavailable[/yellow]"
+    console.print(f"Overleaf session: {ol_status}")
     if active is None:
         console.print("Active project: [yellow]none[/yellow]")
         return
@@ -570,12 +602,13 @@ def pull(
     no_backup: bool = typer.Option(False, "--no-backup", help="Skip Git auto-backup before pull."),
 ) -> None:
     """Auto-backup local Git repo and pull latest files from Overleaf."""
-    proj = ProjectRegistry().get_project(project)
+    proj = _get_project(project)
     gm = GitManager(proj.path)
     backup_sha = None if no_backup else gm.auto_backup("pre-pull")
     if backup_sha:
         console.print(f"[cyan]Created Git auto-backup commit {backup_sha}[/cyan]")
-    files = OverleafClient().pull(proj.overleaf_id, proj.path)
+    with _cli_errors(OverleafError):
+        files = OverleafClient().pull(proj.overleaf_id, proj.path)
     EventBus().publish_sync(
         SyncEvent(
             event_type="overleaf_pull",
@@ -596,12 +629,13 @@ def push(
     no_github: bool = typer.Option(False, "--no-github", help="Skip git push to GitHub."),
 ) -> None:
     """Commit local changes, optionally push to GitHub, and push files to Overleaf."""
-    proj = ProjectRegistry().get_project(project)
+    proj = _get_project(project)
     gm = GitManager(proj.path)
     commit_sha = gm.commit(message, add_all=True)
     if not no_github:
         gm.push()
-    files = OverleafClient().push(proj.overleaf_id, proj.path)
+    with _cli_errors(OverleafError):
+        files = OverleafClient().push(proj.overleaf_id, proj.path)
     EventBus().publish_sync(
         SyncEvent(
             event_type="overleaf_push",
@@ -619,7 +653,7 @@ def compile_cmd(
     engine: str | None = typer.Option(None, "--engine", "-e", help="Override LaTeX engine."),
 ) -> None:
     """Compile the active LaTeX project locally using TeX Live."""
-    proj = ProjectRegistry().get_project(project)
+    proj = _get_project(project)
     res = LatexCompiler().compile(proj.path, main_tex=proj.main_tex, engine=engine or proj.engine)
     EventBus().publish_sync(
         SyncEvent(
@@ -653,7 +687,7 @@ def sync(
     if dry_run:
         from leafgit.sync_engine import SyncEngine
 
-        proj = ProjectRegistry().get_project(project)
+        proj = _get_project(project)
         plan = SyncEngine(proj.path, proj.overleaf_id, proj.name).dry_run_plan()
         console.print(f"[bold cyan]Dry-Run Sync Plan ({proj.name})[/bold cyan]")
         console.print(f"  Push to Overleaf ({len(plan.to_push)}): {plan.to_push}")
@@ -665,7 +699,7 @@ def sync(
     if direction == "3way":
         from leafgit.sync_engine import SyncEngine
 
-        proj = ProjectRegistry().get_project(project)
+        proj = _get_project(project)
         report = SyncEngine(proj.path, proj.overleaf_id, proj.name).sync_bidirectional(
             push_github=not no_github
         )
@@ -691,6 +725,10 @@ def daemon_cmd(
 
     from leafgit.sync_engine import AutoSyncDaemon
 
+    if interval < 1:
+        console.print("[red]Error:[/red] --interval must be at least 1 second.")
+        raise typer.Exit(code=1)
+
     daemon = AutoSyncDaemon()
     daemon.push_github = not no_github
     if once:
@@ -713,7 +751,7 @@ def monitor(
     events: int = typer.Option(10, "--events", "-n", help="Number of recent sync events to show."),
 ) -> None:
     """Display sync status dashboard, Git worktree <-> Overleaf parity, and GitTree graph."""
-    proj = ProjectRegistry().get_project(project)
+    proj = _get_project(project)
     gm = GitManager(proj.path)
     st = gm.status()
 
@@ -797,7 +835,7 @@ def remote_list(
     """List live /remote-control URLs published in .paper_materials/agent_sessions/."""
     from leafgit.agent_sessions import load_active_remotes
 
-    proj = ProjectRegistry().get_project(project)
+    proj = _get_project(project)
     remotes = load_active_remotes(proj.path)
     if not remotes:
         console.print("[yellow]No active /remote-control sessions published yet.[/yellow]")
@@ -829,7 +867,7 @@ def remote_publish(
     from leafgit.agent_sessions import get_device_id, save_active_remote
 
     reg = ProjectRegistry()
-    proj = reg.get_project(project)
+    proj = _get_project(project)
     dev = reg.get_node_config().get("device_name") or get_device_id()
     entry = save_active_remote(
         repo_path=proj.path,
@@ -854,7 +892,7 @@ def remote_open(
     """Print the latest live /remote-control URL for quick 1-click launch on Remote Laptop."""
     from leafgit.agent_sessions import load_active_remotes
 
-    proj = ProjectRegistry().get_project(project)
+    proj = _get_project(project)
     if pull:
         GitManager(proj.path).pull()
     remotes = load_active_remotes(proj.path)
@@ -873,8 +911,9 @@ def remote_init_hooks(
     """Install /leafgit-remote slash command and stdlib Claude Code real-time hooks into repo."""
     from leafgit.remote_bridge import install_remote_command_and_hooks
 
-    proj = ProjectRegistry().get_project(project)
-    res = install_remote_command_and_hooks(proj.path, leafgit_url=url)
+    proj = _get_project(project)
+    with _cli_errors(ValueError):
+        res = install_remote_command_and_hooks(proj.path, leafgit_url=url)
     console.print(
         f"[green]Installed /leafgit-remote & hooks for '{proj.name}':[/green]\n"
         f"  Command:  {res['command_file']}\n"
@@ -896,13 +935,34 @@ def bootstrap_cmd(
 
     from leafgit.agent_sessions import AgentSessionStore, load_active_remotes
 
-    inferred = Path(repo_url.rstrip("/")).stem
+    clean_url = repo_url.strip()
+    if not clean_url or clean_url.startswith("-"):
+        console.print("[red]Error:[/red] Invalid repository URL or path.")
+        raise typer.Exit(code=1)
+
+    inferred = Path(clean_url.rstrip("/")).stem
     proj_name = name or inferred
     target = (dest_dir or (Path.cwd() / proj_name)).expanduser().resolve()
-    subprocess.run(["git", "clone", repo_url, str(target)], check=True, capture_output=True)
+    try:
+        subprocess.run(
+            ["git", "clone", "--", clean_url, str(target)],
+            check=True,
+            capture_output=True,
+            text=True,
+            timeout=120,
+        )
+    except subprocess.CalledProcessError as exc:
+        detail = _redact_url_creds((exc.stderr or exc.stdout or str(exc)).strip())
+        console.print(f"[red]Error:[/red] git clone failed: {detail}")
+        raise typer.Exit(code=1) from exc
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        console.print(f"[red]Error:[/red] git clone failed: {_redact_url_creds(str(exc))}")
+        raise typer.Exit(code=1) from exc
+
     reg = ProjectRegistry()
-    reg.add_project(name=proj_name, local_path=target, overleaf_id=overleaf_id)
-    reg.set_active(proj_name)
+    with _cli_errors(ProjectAlreadyExistsError, ValueError):
+        reg.add_project(name=proj_name, local_path=target, overleaf_id=overleaf_id)
+        reg.set_active(proj_name)
     stats = AgentSessionStore().hydrate_from_repo(target, proj_name)
     remotes = load_active_remotes(target)
     console.print(
@@ -916,7 +976,7 @@ def repo_init_lfs(
     project: str | None = typer.Option(None, "--project", "-p", help="Target project name."),
 ) -> None:
     """Configure .gitattributes for Git LFS on large attachments & logs in .paper_materials/."""
-    proj = ProjectRegistry().get_project(project)
+    proj = _get_project(project)
     attrs = proj.path / ".gitattributes"
     rules = [
         ".paper_materials/**/*.pdf filter=lfs diff=lfs merge=lfs -text",
@@ -924,11 +984,11 @@ def repo_init_lfs(
         ".paper_materials/**/*.webp filter=lfs diff=lfs merge=lfs -text",
         ".paper_materials/**/*.csv filter=lfs diff=lfs merge=lfs -text",
     ]
-    existing = attrs.read_text(encoding="utf-8") if attrs.is_file() else ""
+    existing = attrs.read_text(encoding="utf-8", errors="replace") if attrs.is_file() else ""
     to_add = [r for r in rules if r not in existing]
     if to_add:
         prefix = existing + ("\n" if existing and not existing.endswith("\n") else "")
-        attrs.write_text(prefix + "\n".join(to_add) + "\n", encoding="utf-8")
+        atomic_write_text(attrs, prefix + "\n".join(to_add) + "\n")
     console.print(f"[green]Git LFS rules ready in {attrs} ({len(to_add)} added).[/green]")
 
 
@@ -939,7 +999,7 @@ def nlm_status_cmd(
     """Show bound NotebookLM notebook, notebooklm-py CLI status, synced sources & Q&A cache."""
     from leafgit.notebooklm_bridge import NotebookLMBridge
 
-    proj = ProjectRegistry().get_project(project)
+    proj = _get_project(project)
     st = NotebookLMBridge(proj.path).status()
     cli_lbl = "[green]installed[/green]" if st["cli_installed"] else "[yellow]missing[/yellow]"
     nb_lbl = (
@@ -964,8 +1024,11 @@ def nlm_bind_cmd(
     """Bind the active paper repository 1-to-1 to a Google NotebookLM notebook."""
     from leafgit.notebooklm_bridge import NotebookLMBridge
 
-    proj = ProjectRegistry().get_project(project)
-    st = NotebookLMBridge(proj.path).bind_notebook(notebook_id=notebook_id, title=title, url=url)
+    proj = _get_project(project)
+    with _cli_errors(ValueError):
+        st = NotebookLMBridge(proj.path).bind_notebook(
+            notebook_id=notebook_id, title=title, url=url
+        )
     console.print(
         f"[green]Bound '{proj.name}' -> NotebookLM '{st['notebook_title']}'[/green] "
         f"({st['notebook_url']})"
@@ -987,15 +1050,16 @@ def nlm_sync_cmd(
     project: str | None = typer.Option(None, "--project", "-p", help="Target project name."),
 ) -> None:
     """2-way sync sources between LeafGit (refs.bib/.paper_materials) and bound NotebookLM."""
-    from leafgit.notebooklm_bridge import NotebookLMBridge
+    from leafgit.notebooklm_bridge import NotebookLMBridge, NotebookLMError
 
-    proj = ProjectRegistry().get_project(project)
-    res = NotebookLMBridge(proj.path).sync_sources(
-        sync_bib_urls=not no_bib,
-        sync_materials=materials,
-        direction=direction,
-        pull_to_bib=pull_to_bib,
-    )
+    proj = _get_project(project)
+    with _cli_errors(ValueError, NotebookLMError):
+        res = NotebookLMBridge(proj.path).sync_sources(
+            sync_bib_urls=not no_bib,
+            sync_materials=materials,
+            direction=direction,
+            pull_to_bib=pull_to_bib,
+        )
     console.print(
         f"[green]NotebookLM 2-way sync ({res['direction']}):[/green] "
         f"{len(res['pulled'])} pulled, {len(res['added'])} pushed, "
@@ -1010,10 +1074,11 @@ def nlm_ask_cmd(
     project: str | None = typer.Option(None, "--project", "-p", help="Target project name."),
 ) -> None:
     """Query the paper's bound NotebookLM via notebooklm-py and print grounded answer."""
-    from leafgit.notebooklm_bridge import NotebookLMBridge
+    from leafgit.notebooklm_bridge import NotebookLMBridge, NotebookLMError
 
-    proj = ProjectRegistry().get_project(project)
-    res = NotebookLMBridge(proj.path).query(question=question, use_cache=not no_cache)
+    proj = _get_project(project)
+    with _cli_errors(ValueError, NotebookLMError):
+        res = NotebookLMBridge(proj.path).query(question=question, use_cache=not no_cache)
     tag = "[cyan](cached)[/cyan]" if res.cached else "[green](live notebooklm-py)[/green]"
     console.print(f"{tag} {res.answer}")
 
@@ -1023,7 +1088,7 @@ def worktrees_cmd(
     project: str | None = typer.Option(None, "--project", "-p", help="Target project name."),
 ) -> None:
     """List all attached Git worktrees and flag sibling branches with newer .tex edits."""
-    proj = ProjectRegistry().get_project(project)
+    proj = _get_project(project)
     wts = GitManager(proj.path).list_worktrees()
     for wt in wts:
         role = "[bold green]YOU[/bold green]" if wt["is_current"] else "[cyan]AGENT/WT[/cyan]"
@@ -1040,7 +1105,7 @@ def orca_status_cmd(
     """Show connection status of the external ai-agents Orca box and active workers."""
     from leafgit.orca_pool import OrcaPoolClient
 
-    proj = ProjectRegistry().get_project(project)
+    proj = _get_project(project)
     st = OrcaPoolClient(proj.path).status()
     state = "[green]online[/green]" if st["online"] else "[yellow]offline[/yellow]"
     console.print(
@@ -1057,12 +1122,13 @@ def orca_connect_cmd(
     project: str | None = typer.Option(None, "--project", "-p", help="Target project name."),
 ) -> None:
     """Configure LeafGit to connect to your external ai-agents Orca sidecar."""
-    from leafgit.orca_pool import OrcaPoolClient
+    from leafgit.orca_pool import OrcaPoolClient, OrcaPoolError
 
-    proj = ProjectRegistry().get_project(project)
-    st = OrcaPoolClient(proj.path).configure(
-        bridge_url=bridge_url, auth_token=token, enabled=enable
-    )
+    proj = _get_project(project)
+    with _cli_errors(ValueError, OrcaPoolError):
+        st = OrcaPoolClient(proj.path).configure(
+            bridge_url=bridge_url, auth_token=token, enabled=enable
+        )
     console.print(f"[green]Saved Orca Bridge:[/green] {st['bridge_url']} (online={st['online']})")
 
 
@@ -1087,10 +1153,13 @@ def orca_dispatch_cmd(
     project: str | None = typer.Option(None, "--project", "-p", help="Target project name."),
 ) -> None:
     """Dispatch a task to your external ai-agents Orca box."""
-    from leafgit.orca_pool import OrcaPoolClient
+    from leafgit.orca_pool import OrcaPoolClient, OrcaPoolError
 
-    proj = ProjectRegistry().get_project(project)
-    worker = OrcaPoolClient(proj.path).dispatch(prompt=prompt, agent=agent, worktree_mode=worktree)
+    proj = _get_project(project)
+    with _cli_errors(ValueError, OrcaPoolError):
+        worker = OrcaPoolClient(proj.path).dispatch(
+            prompt=prompt, agent=agent, worktree_mode=worktree
+        )
     console.print(
         f"[green]Dispatched {worker['dispatch_id']}[/green] -> agent={worker['agent']} "
         f"worktree={worker['worktree_mode']}"
@@ -1105,12 +1174,13 @@ def orca_send_cmd(
     project: str | None = typer.Option(None, "--project", "-p", help="Target project name."),
 ) -> None:
     """Send a follow-up turn to a running/finished --keep-open Orca worker."""
-    from leafgit.orca_pool import OrcaPoolClient
+    from leafgit.orca_pool import OrcaPoolClient, OrcaPoolError
 
-    proj = ProjectRegistry().get_project(project)
-    OrcaPoolClient(proj.path).send_followup(
-        dispatch_id=dispatch_id, message=message, interrupt=interrupt
-    )
+    proj = _get_project(project)
+    with _cli_errors(ValueError, OrcaPoolError):
+        OrcaPoolClient(proj.path).send_followup(
+            dispatch_id=dispatch_id, message=message, interrupt=interrupt
+        )
     console.print(f"[green]Sent follow-up to {dispatch_id}[/green]")
 
 

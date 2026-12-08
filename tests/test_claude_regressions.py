@@ -1,0 +1,298 @@
+"""Regression tests for data-loss, security and robustness bugs in the core and web layers."""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import subprocess
+from pathlib import Path
+from unittest.mock import MagicMock
+
+import pytest
+from fastapi.testclient import TestClient
+from starlette.websockets import WebSocketDisconnect
+
+from leafgit.agent_sessions import AgentSessionStore
+from leafgit.compiler import LatexCompiler
+from leafgit.event_bus import EventBus, SyncEvent
+from leafgit.git_ops import GitError, GitManager
+from leafgit.orca_pool import OrcaPoolClient
+from leafgit.overleaf_wrapper import OverleafClient
+from leafgit.registry import ProjectRegistry, RegistryError
+from leafgit.remote_bridge import AGENT_BRIDGE_SCRIPT
+from leafgit.scoped_edit import ScopedEditStore
+from leafgit.sync_engine import OVERLEAF_BRANCH, AutoSyncDaemon, SyncEngine
+from leafgit.web.app import create_app
+from leafgit.web.pty_manager import PtyManager
+
+
+def _git(repo: Path, *args: str) -> None:
+    subprocess.run(["git", *args], cwd=repo, check=True, capture_output=True)
+
+
+def _client(repo: Path, config_dir: Path, token: str | None = None) -> TestClient:
+    ProjectRegistry(config_dir=config_dir).add_project("p", repo, "ol")
+    return TestClient(create_app(config_dir=config_dir, auth_token=token))
+
+
+def _engine(repo: Path, config_dir: Path, overleaf: MagicMock) -> SyncEngine:
+    return SyncEngine(repo, "ol", "p", overleaf, EventBus(config_dir=config_dir))
+
+
+def test_status_handles_unicode_spaces_renames_and_dotfiles(sample_git_repo: Path) -> None:
+    (sample_git_repo / "chương 1.tex").write_text("x", encoding="utf-8")
+    _git(sample_git_repo, "mv", "refs.bib", "new refs.bib")
+    st = GitManager(sample_git_repo).status()
+    assert st.untracked == ["chương 1.tex"]
+    assert st.staged == ["new refs.bib"]
+    assert GitManager(sample_git_repo).file_freshness(".gitignore")["path"] == ".gitignore"
+
+
+def test_first_commit_in_empty_repo(tmp_path: Path) -> None:
+    _git(tmp_path, "init", "-b", "main")
+    _git(tmp_path, "config", "user.email", "a@example.com")
+    _git(tmp_path, "config", "user.name", "a")
+    (tmp_path / "main.tex").write_text("x", encoding="utf-8")
+    assert GitManager(tmp_path).status().branch == "main"
+    assert GitManager(tmp_path).commit("first")
+
+
+def test_option_like_refs_are_rejected(sample_git_repo: Path) -> None:
+    git = GitManager(sample_git_repo)
+    for call in (git.merge_branch, git.create_branch, git.create_tag):
+        with pytest.raises(GitError, match="Invalid git argument"):
+            call("--force")
+
+
+def test_web_blocks_option_injection_git_writes_and_cross_site_ws(
+    sample_git_repo: Path, config_dir: Path, tmp_path: Path
+) -> None:
+    client = _client(sample_git_repo, config_dir)
+    loot = tmp_path / "pwned"
+    assert client.get(f"/api/git/commit/--output={str(loot).lstrip('/')}/diff").status_code == 404
+    assert client.get("/api/git/commit/--all/diff").status_code == 404
+    res = client.put("/api/files/content", json={"path": ".git/hooks/pre-commit", "content": "x"})
+    assert res.status_code == 400
+    for url in ("/ws/pty?cmd=sh", "/ws/events"):
+        with (
+            pytest.raises(WebSocketDisconnect),
+            client.websocket_connect(url, headers={"origin": "https://evil.example"}),
+        ):
+            pass
+
+
+def test_events_socket_requires_token(sample_git_repo: Path, config_dir: Path) -> None:
+    client = _client(sample_git_repo, config_dir, token="s3cret")
+    with pytest.raises(WebSocketDisconnect), client.websocket_connect("/ws/events"):
+        pass
+
+
+def test_pty_missing_command_closes_cleanly(
+    sample_git_repo: Path, config_dir: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    client = _client(sample_git_repo, config_dir)
+    monkeypatch.setenv("PATH", "/nonexistent")
+    with pytest.raises(WebSocketDisconnect) as exc, client.websocket_connect("/ws/pty?cmd=agy"):
+        pass
+    assert exc.value.code == 1011
+
+
+def test_literal_replace_keeps_backslashes_and_skips_non_utf8(
+    sample_git_repo: Path, config_dir: Path
+) -> None:
+    latin = sample_git_repo / "latin.tex"
+    latin.write_bytes(b"Hello caf\xe9\n")
+    client = _client(sample_git_repo, config_dir)
+    res = client.post("/api/search/replace", json={"query": "Hello", "replacement": r"\textbf{Hi}"})
+    assert res.status_code == 200
+    assert r"\textbf{Hi}" in (sample_git_repo / "main.tex").read_text(encoding="utf-8")
+    assert latin.read_bytes() == b"Hello caf\xe9\n"
+    bad = client.post(
+        "/api/search/replace", json={"query": "(a)", "replacement": r"\9", "regex": True}
+    )
+    assert bad.status_code == 400
+
+
+def test_sync_keeps_remote_pdfs(sample_git_repo: Path, config_dir: Path) -> None:
+    ol = MagicMock(spec=OverleafClient)
+    ol.pull.return_value = []
+    ol.push.return_value = []
+    ol.list_files.return_value = [{"id": "d1", "path": "images/fig.pdf"}]
+    engine = _engine(sample_git_repo, config_dir, ol)
+    assert engine.dry_run_plan().only_remote == []
+    assert engine.sync_bidirectional(push_github=False).deleted_remote == []
+    ol._run.assert_not_called()
+
+
+def test_failed_pull_returns_to_user_branch(sample_git_repo: Path, config_dir: Path) -> None:
+    def _broken_pull(*_args: object, **_kwargs: object) -> list[str]:
+        (sample_git_repo / "main.tex").write_text("half written", encoding="utf-8")
+        raise RuntimeError("network down")
+
+    ol = MagicMock(spec=OverleafClient)
+    ol.pull.side_effect = _broken_pull
+    engine = _engine(sample_git_repo, config_dir, ol)
+    with pytest.raises(RuntimeError):
+        engine.sync_bidirectional(push_github=False)
+    assert engine.git.current_branch() == "main"
+    assert "Hello LeafGit" in (sample_git_repo / "main.tex").read_text(encoding="utf-8")
+
+
+@pytest.mark.parametrize("checkout", [["--detach"], ["-b", OVERLEAF_BRANCH]])
+def test_sync_refuses_unsafe_branch(
+    sample_git_repo: Path, config_dir: Path, checkout: list[str]
+) -> None:
+    _git(sample_git_repo, "checkout", *checkout)
+    client = _client(sample_git_repo, config_dir)
+    res = client.post("/api/sync/3way", json={"push_github": False})
+    assert res.status_code == 400
+
+
+async def test_daemon_survives_a_failed_cycle(
+    config_dir: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    daemon = AutoSyncDaemon(config_dir=config_dir)
+    monkeypatch.setattr(daemon, "run_once", MagicMock(side_effect=RuntimeError("boom")))
+    queue = daemon.bus.subscribe()
+    daemon.start(interval_seconds=60)
+    event = await asyncio.wait_for(queue.get(), 5)
+    assert event.event_type == "sync_error"
+    assert daemon.status()["running"] is True
+    await daemon.stop()
+
+
+async def test_publish_from_worker_thread_wakes_subscriber(config_dir: Path) -> None:
+    bus = EventBus(config_dir=config_dir)
+    queue = bus.subscribe()
+    waiter = asyncio.create_task(queue.get())
+    await asyncio.sleep(0)
+    await asyncio.to_thread(bus.publish_sync, SyncEvent(event_type="t", message="m"))
+    assert (await asyncio.wait_for(waiter, 2)).event_type == "t"
+
+
+def test_compiler_tolerates_binary_output_and_nested_main(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    fake = bin_dir / "pdflatex"
+    fake.write_text(
+        "#!/bin/sh\nprintf '\\351\\n'\nfor a; do case $a in -output-directory=*) "
+        'echo pdf > "${a#*=}/main.pdf";; esac; done\n',
+        encoding="utf-8",
+    )
+    fake.chmod(0o755)
+    (tmp_path / "paper").mkdir()
+    (tmp_path / "paper" / "main.tex").write_text("x", encoding="utf-8")
+    monkeypatch.setenv("PATH", f"{bin_dir}:/usr/bin:/bin")
+    assert LatexCompiler().compile(tmp_path, main_tex="paper/main.tex").success
+
+
+def test_corrupted_registry_is_reported_not_erased(config_dir: Path) -> None:
+    registry_file = config_dir / "projects.yaml"
+    registry_file.write_text("projects: [unclosed", encoding="utf-8")
+    with pytest.raises(RegistryError, match="Corrupted"):
+        ProjectRegistry(config_dir=config_dir)
+    assert registry_file.read_text(encoding="utf-8") == "projects: [unclosed"
+
+
+def test_rejected_edit_cannot_be_applied(sample_git_repo: Path) -> None:
+    store = ScopedEditStore(sample_git_repo)
+    task = store.create_task("p", "main.tex", 3, 3, "x")
+    store.submit_proposal(task.edit_id, "changed")
+    store.reject_task(task.edit_id)
+    with pytest.raises(ValueError, match="already rejected"):
+        store.accept_task(task.edit_id)
+
+
+def test_broken_scoped_edit_store_is_tolerated(sample_git_repo: Path) -> None:
+    store = ScopedEditStore(sample_git_repo)
+    store.store_path.parent.mkdir(parents=True)
+    for broken in ("{}", '[{"edit_id": 1}]'):
+        store.store_path.write_text(broken, encoding="utf-8")
+        assert store.list_tasks() == []
+
+
+def test_synced_record_cannot_escape_records_dir(sample_git_repo: Path, config_dir: Path) -> None:
+    records = sample_git_repo / ".paper_materials" / "agent_sessions" / "records"
+    records.mkdir(parents=True)
+    (records / "list.json").write_text("[]", encoding="utf-8")
+    evil = {"session": {"session_uid": "../../x", "device_id": "../../../evil"}}
+    (records / "evil.json").write_text(json.dumps(evil), encoding="utf-8")
+    store = AgentSessionStore(config_dir=config_dir)
+    assert store.hydrate_from_repo(sample_git_repo, "p")["imported"] == 1
+    target = store.export_session_record(store.list_sessions()[0].id, sample_git_repo)
+    assert target is not None and target.resolve().parent == records.resolve()
+
+
+def test_subscribe_without_running_loop_still_receives(config_dir: Path) -> None:
+    bus = EventBus(config_dir=config_dir)
+    queue = bus.subscribe()
+    bus.publish_sync(SyncEvent(event_type="t", message="m"))
+    assert queue.get_nowait().event_type == "t"
+
+
+def test_exited_pty_sessions_are_closed_once(tmp_path: Path) -> None:
+    manager = PtyManager()
+    first = manager.get_or_create("s", "sh", tmp_path)
+    first.write("exit\n")
+    first.proc.wait(timeout=5)
+    first.write("ignored")
+    second = manager.get_or_create("s", "sh", tmp_path)
+    assert second is not first
+    first.terminate()
+    assert second.alive
+    second.write("exit\n")
+    second.proc.wait(timeout=5)
+    assert manager.list_sessions() == []
+
+
+@pytest.mark.parametrize(
+    ("provider", "expected"),
+    [
+        ("claude", ["claude", "-p", "--resume", "uid", "--model", "m", "--", "hi"]),
+        ("agy", ["agy", "-p", "hi"]),
+    ],
+)
+def test_bridge_passes_options_the_cli_can_read(provider: str, expected: list[str]) -> None:
+    namespace: dict[str, object] = {"__name__": "bridge"}
+    exec(AGENT_BRIDGE_SCRIPT.replace("__LEAFGIT_URL_JSON__", '"http://x"'), namespace)
+    fake = MagicMock()
+    fake.run.return_value = MagicMock(stdout="ok", stderr="", returncode=0)
+    namespace["subprocess"] = fake
+    namespace["_run_native_cli"](provider, "hi", "uid", "m")  # type: ignore[operator]
+    assert fake.run.call_args.args[0] == expected
+
+
+def test_orca_token_is_never_committed(sample_git_repo: Path) -> None:
+    client = OrcaPoolClient(sample_git_repo)
+    client.config_path.parent.mkdir(parents=True)
+    (client.sessions_dir / ".gitignore").write_text("other", encoding="utf-8")
+    client.configure(bridge_url="http://127.0.0.1:1", auth_token="s3cret", enabled=False)
+    GitManager(sample_git_repo).commit("all")
+    tracked = GitManager(sample_git_repo)._run(["ls-files"])
+    assert "orca_pool.json" not in tracked
+
+
+def test_invalid_hook_url_is_a_client_error(sample_git_repo: Path, config_dir: Path) -> None:
+    client = _client(sample_git_repo, config_dir)
+    res = client.post("/api/remote-sync/install", json={"leafgit_url": "ftp://x"})
+    assert res.status_code == 400
+
+
+def test_create_files_and_folders(sample_git_repo: Path, config_dir: Path) -> None:
+    client = _client(sample_git_repo, config_dir)
+
+    def create(path: str, kind: str = "file") -> int:
+        return client.post("/api/files", json={"path": path, "kind": kind}).status_code
+
+    assert create("sections", "folder") == 201
+    assert "sections" in client.get("/api/files").json()["folders"]
+    assert create("sections/intro.tex") == 201
+    assert create("chapters/01/data.csv") == 201
+    assert (sample_git_repo / "chapters/01/data.csv").read_text(encoding="utf-8") == ""
+    original = (sample_git_repo / "main.tex").read_text(encoding="utf-8")
+    assert create("main.tex") == 409
+    assert (sample_git_repo / "main.tex").read_text(encoding="utf-8") == original
+    for bad in ("", ".", "../out.tex", ".git/x", "node_modules/x", "main.tex/child.tex"):
+        assert create(bad) == 400, bad
