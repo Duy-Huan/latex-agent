@@ -604,12 +604,13 @@ def pull(
 ) -> None:
     """Auto-backup local Git repo and pull latest files from Overleaf."""
     proj = _get_project(project)
-    gm = GitManager(proj.path)
-    backup_sha = None if no_backup else gm.auto_backup("pre-pull")
+    from leafgit.sync_engine import SyncEngine
+
+    engine = SyncEngine(proj.path, proj.overleaf_id, proj.name, OverleafClient(), EventBus())
+    with _cli_errors(OverleafError):
+        backup_sha, files = engine.mirror_pull(backup=not no_backup)
     if backup_sha:
         console.print(f"[cyan]Created Git auto-backup commit {backup_sha}[/cyan]")
-    with _cli_errors(OverleafError):
-        files = OverleafClient().pull(proj.overleaf_id, proj.path)
     EventBus().publish_sync(
         SyncEvent(
             event_type="overleaf_pull",
@@ -635,8 +636,11 @@ def push(
     commit_sha = gm.commit(message, add_all=True)
     if not no_github:
         gm.push()
+    from leafgit.sync_engine import SyncEngine
+
+    engine = SyncEngine(proj.path, proj.overleaf_id, proj.name, OverleafClient(), EventBus())
     with _cli_errors(OverleafError):
-        files = OverleafClient().push(proj.overleaf_id, proj.path)
+        files = engine.mirror_push()
     EventBus().publish_sync(
         SyncEvent(
             event_type="overleaf_push",

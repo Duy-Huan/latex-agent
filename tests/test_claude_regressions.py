@@ -1007,3 +1007,43 @@ def test_connection_timeouts_are_retried_but_other_errors_are_not(
 def test_unlinked_project_says_so(tmp_path: Path) -> None:
     with pytest.raises(OverleafCommandError, match="not linked to an Overleaf project"):
         OverleafClient().pull("local_only", tmp_path)
+
+
+def test_editing_after_a_one_way_push_or_pull_is_not_a_conflict(
+    sample_git_repo: Path, config_dir: Path
+) -> None:
+    main = sample_git_repo / "main.tex"
+    remote = {"main.tex": main.read_bytes()}
+    ol = _stateful_overleaf(sample_git_repo, remote, set())
+    push_files = ol.push.side_effect
+    ol.push.side_effect = lambda pid, src, files=None, mirror=False: push_files(
+        pid, src, files if files is not None else ["main.tex"], mirror
+    )
+    engine = _engine(sample_git_repo, config_dir, ol)
+    assert engine.sync_bidirectional(push_github=False).status == "synced"
+
+    main.write_text("pushed\n", encoding="utf-8")
+    engine.mirror_push()
+    main.write_text("pushed, then edited\n", encoding="utf-8")
+    assert engine.sync_bidirectional(push_github=False).status == "synced"
+    assert remote["main.tex"] == b"pushed, then edited\n"
+
+    remote["main.tex"] = b"from overleaf\n"
+    engine.mirror_pull()
+    main.write_text("from overleaf, then edited\n", encoding="utf-8")
+    assert engine.sync_bidirectional(push_github=False).status == "synced"
+    assert remote["main.tex"] == b"from overleaf, then edited\n"
+
+
+def test_a_file_overleaf_refused_is_not_recorded_by_a_one_way_push(
+    sample_git_repo: Path, config_dir: Path
+) -> None:
+    (sample_git_repo / "fig.png").write_bytes(b"png")
+    ol = MagicMock(spec=OverleafClient)
+    ol.push.return_value = ["main.tex"]
+    ol.skipped = ["fig.png"]
+    engine = _engine(sample_git_repo, config_dir, ol)
+    assert engine.mirror_push() == ["main.tex"]
+    hashes = engine.load_sync_state().file_hashes
+    assert "main.tex" in hashes and "fig.png" not in hashes
+    assert "fig.png" not in engine.git._run(["ls-tree", "--name-only", OVERLEAF_BRANCH])

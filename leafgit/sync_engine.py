@@ -370,11 +370,44 @@ class SyncEngine:
             deleted.append(remote_path)
         return pushed, sorted(deleted), curr_hashes, sorted(unsynced)
 
+    def _lock(self) -> FileLock:
+        # Web requests, the daemon and the CLI all switch branches: allow one sync per repo.
+        repo_key = hashlib.sha256(str(self.repo_path).encode()).hexdigest()[:16]
+        return FileLock(self.bus.config_dir / f"sync-{repo_key}.lock")
+
+    def _record_synced(self, unsynced: list[str]) -> None:
+        """After a one-way transfer, make HEAD the base of the next 3-way merge."""
+        hashes = compute_file_hashes(self.repo_path)
+        for rel in unsynced:
+            hashes.pop(rel, None)
+        self.save_sync_state(hashes)
+        if self.git.status().branch != OVERLEAF_BRANCH:
+            self._advance_overleaf_base([r for r in unsynced if not is_local_only(r)])
+
+    def mirror_pull(self, backup: bool = True) -> tuple[str | None, list[str]]:
+        """Make the worktree match Overleaf; return (backup commit, pulled files)."""
+        with self._lock():
+            if not backup:
+                return None, self.overleaf.pull(self.overleaf_id, self.repo_path)
+            self._ensure_gitignore_leafgit()
+            backup_sha = self.git.auto_backup("pre-pull")
+            files = self.overleaf.pull(self.overleaf_id, self.repo_path)
+            self.git.auto_backup("overleaf-pull")
+            self._record_synced([])
+            return backup_sha, files
+
+    def mirror_push(self) -> list[str]:
+        """Make Overleaf match the worktree and commit what was sent; return the pushed files."""
+        with self._lock():
+            files = self.overleaf.push(self.overleaf_id, self.repo_path)
+            self._ensure_gitignore_leafgit()
+            self.git.auto_backup("overleaf-push")
+            self._record_synced(list(getattr(self.overleaf, "skipped", [])))
+            return files
+
     def sync_bidirectional(self, push_github: bool = True) -> SyncReport:
         """Perform 3-way Git merge between local branch and Overleaf, then incremental push."""
-        repo_key = hashlib.sha256(str(self.repo_path).encode()).hexdigest()[:16]
-        # Web requests, the daemon and the CLI all switch branches: allow one sync per repo.
-        with FileLock(self.bus.config_dir / f"sync-{repo_key}.lock"):
+        with self._lock():
             return self._sync_locked(push_github)
 
     def _sync_locked(self, push_github: bool) -> SyncReport:

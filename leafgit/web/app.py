@@ -767,10 +767,9 @@ def create_app(config_dir: Path | None = None, auth_token: str | None = None) ->
     @fastapi_app.post("/api/overleaf/pull")
     def overleaf_pull(req: OverleafPullRequest) -> dict[str, Any]:
         proj = _active_project()
-        gm = GitManager(proj.path)
-        backup_sha = gm.auto_backup("pre-pull") if req.auto_backup else None
+        engine = SyncEngine(proj.path, proj.overleaf_id, proj.name, OverleafClient(), bus)
         try:
-            files = OverleafClient().pull(proj.overleaf_id, proj.path)
+            backup_sha, files = engine.mirror_pull(backup=req.auto_backup)
         except OverleafAuthError as exc:
             raise HTTPException(status_code=401, detail=str(exc)) from exc
         bus.publish_sync(
@@ -786,7 +785,8 @@ def create_app(config_dir: Path | None = None, auth_token: str | None = None) ->
     @fastapi_app.post("/api/overleaf/push")
     def overleaf_push() -> dict[str, Any]:
         proj = _active_project()
-        files = OverleafClient().push(proj.overleaf_id, proj.path)
+        engine = SyncEngine(proj.path, proj.overleaf_id, proj.name, OverleafClient(), bus)
+        files = engine.mirror_push()
         bus.publish_sync(
             SyncEvent(
                 event_type="overleaf_push",

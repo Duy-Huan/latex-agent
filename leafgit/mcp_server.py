@@ -209,9 +209,10 @@ def git_commit_and_push(
 def sync_pull_overleaf(project: str | None = None, auto_backup: bool = True) -> dict[str, Any]:
     """Auto-backup local Git changes and pull latest files from Overleaf."""
     proj = _resolve_project(project)
-    gm = GitManager(proj.path)
-    backup_sha = gm.auto_backup("pre-pull") if auto_backup else None
-    files = OverleafClient().pull(proj.overleaf_id, proj.path)
+    from leafgit.sync_engine import SyncEngine
+
+    engine = SyncEngine(proj.path, proj.overleaf_id, proj.name, OverleafClient(), EventBus())
+    backup_sha, files = engine.mirror_pull(backup=auto_backup)
     EventBus().publish_sync(
         SyncEvent(
             event_type="overleaf_pull",
@@ -227,7 +228,10 @@ def sync_pull_overleaf(project: str | None = None, auto_backup: bool = True) -> 
 def sync_push_overleaf(project: str | None = None) -> dict[str, Any]:
     """Push local LaTeX and figure files to Overleaf, mirroring Git worktree deletions."""
     proj = _resolve_project(project)
-    files = OverleafClient().push(proj.overleaf_id, proj.path)
+    from leafgit.sync_engine import SyncEngine
+
+    engine = SyncEngine(proj.path, proj.overleaf_id, proj.name, OverleafClient(), EventBus())
+    files = engine.mirror_push()
     EventBus().publish_sync(
         SyncEvent(
             event_type="overleaf_push",
