@@ -328,6 +328,47 @@ def _claude_commands(prompt: str, session_uid: str, model: str | None) -> list[l
     return [base + ["--resume", sid] + tail, base + ["--session-id", sid] + tail]
 
 
+def _agy_state_path() -> str:
+    default = os.path.join(os.path.expanduser("~"), ".leafgit_bridge_agy.json")
+    return os.environ.get("LEAFGIT_BRIDGE_STATE", default)
+
+
+def _agy_conversations() -> dict:
+    """LeafGit chat id -> agy conversation id, kept across bridge restarts."""
+    try:
+        with open(_agy_state_path(), encoding="utf-8") as fp:
+            data = json.load(fp)
+    except (OSError, ValueError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def _agy_command(prompt: str, session_uid: str) -> list[str]:
+    cmd = ["agy", "-p", prompt, "--output-format", "json"]  # agy rejects positional prompts
+    conversation = _agy_conversations().get(session_uid)
+    if conversation:
+        cmd.extend(["--conversation", conversation])
+    return cmd
+
+
+def _agy_reply(stdout: str, session_uid: str) -> str:
+    try:
+        data = json.loads(stdout)
+        reply = str(data["response"]).strip()
+    except (ValueError, KeyError, TypeError):
+        return stdout.strip()
+    conversation = str(data.get("conversation_id") or "")
+    if session_uid and conversation and not conversation.startswith("-"):
+        state = _agy_conversations()
+        state[session_uid] = conversation
+        try:
+            with open(_agy_state_path(), "w", encoding="utf-8") as fp:
+                json.dump(state, fp)
+        except OSError as exc:
+            print(f"[leafgit-bridge] cannot save agy conversation: {exc}", file=sys.stderr)
+    return reply
+
+
 def _run_native_cli(provider: str, prompt: str, session_uid: str, model: str | None) -> str:
     timeout_s = int(os.environ.get("LEAFGIT_BRIDGE_TIMEOUT", "300"))
     if provider == "claude":
@@ -335,7 +376,7 @@ def _run_native_cli(provider: str, prompt: str, session_uid: str, model: str | N
     elif provider == "codex":
         commands = [["codex", "exec", "--", prompt]]
     else:
-        commands = [["agy", "-p", prompt]]  # agy rejects positional prompts
+        commands = [_agy_command(prompt, session_uid)]
     try:
         for cmd in commands:
             proc = subprocess.run(
@@ -349,7 +390,10 @@ def _run_native_cli(provider: str, prompt: str, session_uid: str, model: str | N
         return f"({provider} timed out after {timeout_s}s)"
     except OSError as exc:
         return f"({provider} execution error: {exc})"
-    output = (proc.stdout or "").strip() or (proc.stderr or "").strip()
+    stdout = (proc.stdout or "").strip()
+    if provider not in ("claude", "codex"):
+        stdout = _agy_reply(stdout, session_uid)
+    output = stdout or (proc.stderr or "").strip()
     return output or f"({provider} exited with code {proc.returncode})"
 
 

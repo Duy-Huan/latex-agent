@@ -270,8 +270,12 @@ def _bridge_calls(provider: str, session_uid: str, *results: tuple[int, str]) ->
     return [call.args[0] for call in fake.run.call_args_list]
 
 
-def test_bridge_passes_options_the_cli_can_read() -> None:
-    assert _bridge_calls("agy", "uid", (0, "")) == [["agy", "-p", "hi"]]
+def test_bridge_passes_options_the_cli_can_read(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("LEAFGIT_BRIDGE_STATE", str(tmp_path / "state.json"))
+    agy = ["agy", "-p", "hi", "--output-format", "json"]
+    assert _bridge_calls("agy", "uid", (0, "")) == [agy]
     assert _bridge_calls("claude", "-x", (0, "")) == [["claude", "-p", "--model", "m", "--", "hi"]]
 
 
@@ -285,6 +289,25 @@ def test_bridge_creates_the_claude_session_on_first_turn() -> None:
     assert _bridge_calls("claude", uid, missing, (0, "")) == [resume, create]
     assert _bridge_calls("claude", uid, (0, "")) == [resume]
     assert _bridge_calls("claude", uid, (1, "rate limited")) == [resume]
+
+
+@pytest.mark.parametrize("writable", [True, False])
+def test_bridge_continues_the_agy_conversation(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, writable: bool
+) -> None:
+    state = tmp_path / "state.json" if writable else tmp_path / "missing" / "state.json"
+    monkeypatch.setenv("LEAFGIT_BRIDGE_STATE", str(state))
+    namespace: dict[str, object] = {"__name__": "bridge"}
+    exec(AGENT_BRIDGE_SCRIPT.replace("__LEAFGIT_URL_JSON__", '"http://x"'), namespace)
+    fake = MagicMock()
+    answer = json.dumps({"conversation_id": "c-1", "response": "OK\n"})
+    fake.run.return_value = MagicMock(returncode=0, stdout=answer, stderr="")
+    namespace["subprocess"] = fake
+    run = namespace["_run_native_cli"]
+    assert run("agy", "one", "chat", None) == "OK"  # type: ignore[operator]
+    assert run("agy", "two", "chat", None) == "OK"  # type: ignore[operator]
+    resumed = fake.run.call_args.args[0][-2:] == ["--conversation", "c-1"]
+    assert resumed is writable
 
 
 def test_orca_token_is_never_committed(sample_git_repo: Path) -> None:
