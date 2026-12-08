@@ -113,6 +113,23 @@ Chỉ chạy phần 1.9.0 thay đổi; cột "Bản cài" đầy đủ để dà
 | Settings → Updates có dòng TeX Live | Đạt; xem Q36 |
 | Nâng gói TeX Live thật (cần sudo) | Chưa chạy: đang 0 gói chờ |
 
+## 3d. 1.10.0 trước release: hai container podman (2026-12-09)
+
+RPM do CI build (`dev` fa782c5), cài vào hai container `fedora-toolbox:45`: "PC" chạy `sshd`, "laptop" nối bằng SSH thật. `toolbox run` được giả bằng một script vì container chính là toolbox.
+
+| Kiểm | Kết quả |
+|---|---|
+| Từ chối khi chưa `serve on`; `connect` lấy đúng project của PC | Đạt |
+| `connect` tự bật server trên PC, server sống sau khi phiên SSH đóng | Đạt |
+| Giết phiên SSH, đóng băng PC hơn 60 s: tự nối lại; ngắt chủ động thì không tự nối | Đạt |
+| Terminal chạy trên PC, gắn lại thấy output sinh ra lúc đóng trang; token không có trong terminal | Đạt |
+| Duyệt thư mục và biên dịch trên PC | Đạt |
+| Cookie giả đi qua SSH stdin bị từ chối, không lưu | Đạt |
+| `lgit plugin update` (cả hai, bằng sudo), trả lời "no", `reset` | Đạt |
+| `dnf remove` khi có plugin đã cập nhật: không còn `/usr/lib/leafgit`, `/var/lib/leafgit`; cấu hình còn | Đạt; cổng trung chuyển đang chạy không bị tắt (đã ghi ở Uninstall) |
+
+Chưa kiểm: hai máy thật, Tailscale/ZeroTier thật, đăng nhập bằng Firefox thật cho server, ngủ máy thật.
+
 ## 4. Lỗi
 
 Mức: A = mất dữ liệu hoặc lỗ hổng, B = tính năng hỏng, C = khó hiểu hoặc hiển thị. Đã sửa nghĩa là sửa trong 1.9.0 kèm test, **chưa** kiểm lại trên bản cài.
