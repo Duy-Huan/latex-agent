@@ -2036,7 +2036,8 @@ def create_app(config_dir: Path | None = None, auth_token: str | None = None) ->
 
         desktop = Desktop(config_dir)
         managed = is_installed()  # false: a development checkout, updated with git
-        if managed and desktop.age("version") > updates.CHECK_EVERY:
+        outdated = desktop.status("version").get("installed") != __version__
+        if managed and (outdated or desktop.age("version") > updates.CHECK_EVERY):
             threading.Thread(target=updates.check, args=(config_dir,), daemon=True).start()
         return {"version": __version__, "managed": managed, "release": desktop.status("version")}
 
