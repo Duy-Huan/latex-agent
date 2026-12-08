@@ -17,7 +17,8 @@ depends:
   - python3-rich
   - python3-pyyaml
   - python3-pydantic
-  - python3-mcp
+  - python3-mcp >= 1.10
+  - python3-mcp < 2
   - python3-httpx
   - python3-pypdf
   # needed by the bundled notebooklm
@@ -52,6 +53,8 @@ depends:
   - texlive-subfig
   - texlive-xcolor
   - texlive-collection-fontsrecommended
+scripts:
+  postinstall: packaging/postinstall.sh
 contents:
   # Filled by packaging/build_rpm.sh
   - src: build/leafgit/

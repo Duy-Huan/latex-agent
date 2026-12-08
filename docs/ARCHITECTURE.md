@@ -110,7 +110,7 @@ Gói cài không chứa token, cookie hay khóa SSH. dnf không đụng vào cá
 
 ### 4.1. Server và đăng ký repo
 
-1. `lgit up` chạy `lgit ui` thành tiến trình nền (phiên riêng), chỉ nghe `127.0.0.1`, ghi PID vào `server.json`. Không dùng systemd, không tự bật.
+1. `lgit up` chạy `lgit ui` thành tiến trình nền (phiên riêng), chỉ nghe `127.0.0.1`, ghi PID và version vào `server.json` (khác version thì `up` khởi động lại; Python chạy với `-P`). Không dùng systemd, không tự bật.
 2. `lgit down` chờ mọi khóa `sync-*.lock` rồi mới dừng, để không cắt ngang một lần đẩy.
 3. `lgit register` chỉ ghi vào `projects.yaml`: đường dẫn trong toolbox giống host.
 
