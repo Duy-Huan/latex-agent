@@ -114,6 +114,8 @@ Nút **⚙** trên thanh trên cùng gom mọi cấu hình:
 
 **Cập nhật:** Web UI hỏi GitHub tối đa một lần mỗi ngày; có bản mới thì nút ⚙ hiện chấm vàng. Trong terminal của toolbox chạy `lgit update`: tải RPM, kiểm sha256, gọi `sudo dnf install` (hỏi mật khẩu toolbox) rồi khởi động lại server. `lgit update --check` chỉ xem.
 
+**TeX Live:** không khóa phiên bản. `lgit update` nâng luôn các gói `texlive*` của toolbox lên bản mới nhất mà Fedora phát hành (`--no-tex` để bỏ qua), và Settings → Updates báo khi có gói đang chờ. Năm TeX Live mới hơn chỉ đến cùng toolbox Fedora mới hơn. Sau khi cập nhật, bố cục bài có thể khác: biên dịch và xem lại trước khi nộp.
+
 ## 2. Hướng dẫn chi tiết Giao diện Web UI (7 Tab)
 
 - Khởi động bằng `lgit up`, mở **`http://127.0.0.1:8765`** (MCP HTTP tại `/mcp`). Dừng bằng `lgit down`, xem log bằng `lgit logs -f`.

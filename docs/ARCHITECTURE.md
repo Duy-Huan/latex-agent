@@ -191,6 +191,7 @@ Ngoài skill theo từng repo (`skills/`), gói có 6 skill chung cho agent vi�
 
 1. Mở Web UI thì LeafGit hỏi `releases/latest` (tối đa một lần mỗi ngày) và hiện chấm báo. Web UI không tự cài.
 2. `lgit update` trong terminal: tải RPM của release, kiểm sha256, dừng server, `sudo dnf install`, chạy lại server.
+3. Sau đó `lgit update` nâng các gói `texlive*` bằng `sudo dnf upgrade` (`--no-tex` để bỏ qua). TeX Live không bị khóa; lần kiểm tra hằng ngày ghi lại số gói đang chờ để Settings hiển thị.
 
 ## 6. Quy tắc an toàn
 
@@ -241,7 +242,8 @@ Ngoài skill theo từng repo (`skills/`), gói có 6 skill chung cho agent vi�
 
 - **Hạ cấp an toàn:** `overleaf-cli` và `notebooklm-py` đi kèm trong cùng một RPM nhưng chỉ được gọi khi cần. Chúng hỏng thì MCP, biên dịch và Git vẫn chạy: `sync` vẫn đẩy GitHub rồi báo lỗi Overleaf, `export-zip` thay cho việc đẩy lên Overleaf, `notebooklm_query` trả lời từ `.bib` và `REFERENCES.md` kèm lý do trong `degraded`.
 - Chưa có adapter Git Bridge chính thức của Overleaf Premium.
-- TeX Live là gói Fedora của toolbox (Fedora 45: TeX Live 2026), LeafGit chưa tự khóa phiên bản.
+- TeX Live là gói Fedora của toolbox (Fedora 45: TeX Live 2026), cố ý không khóa; năm TeX Live mới đến cùng Fedora mới.
+- Dự kiến ở bản sau 1.9.0: tách `overleaf-cli` và `notebooklm-py` thành gói plugin riêng. Phải giữ được đường nâng cấp: `lgit update` của bản cũ chỉ tải gói chính.
 
 - Đăng nhập bằng Firefox, chọn thư mục bằng `zenity` và `lgit update` mới được kiểm bằng test giả lập cho tới khi thử trên máy thật.
 - Gói dựng cho Fedora 45. Nâng toolbox lên Fedora mới thì cần kiểm tra lại phụ thuộc.

@@ -64,14 +64,14 @@ Cột "Nhánh phải kiểm" gồm cả đường lỗi.
 | W02 | Bảo vệ web | Origin lạ, Host lạ, token, đường dẫn thoát repo, `.git/` | Bị từ chối | ĐẠT | - |
 | M01 | Agent (stdio) | `lgit mcp`, `mcp-config` | Phiên Claude CLI thật | ĐẠT (gọi trực tiếp) | - |
 | M02 | Agent (HTTP) | `/mcp?agent=` | Kết nối, audit log | - | - |
-| U01 | Cập nhật | `update` | sha256 sai, không có bản mới | ĐẠT (giả lập) | - |
+| U01 | Cập nhật | `update`, `--check`, `--no-tex` | sha256 sai, không có bản mới, gói TeX Live đang chờ hoặc không kiểm được | ĐẠT (giả lập) | - |
 | X01 | Gỡ cài | `dnf remove` | Gỡ sạch gói; repo và đăng nhập `gh` còn | - | CHỜ |
 
 ## 3. Độ phủ đã chạy (trước release 1.9.0)
 
 | Phần | Đã chạy | Ghi chú |
 |---|---|---|
-| Test tự động | 388 test, coverage 100% `leafgit/` | `overleaf`, `notebooklm`, `gh`, `dnf` là giả lập |
+| Test tự động | 393 test, coverage 100% `leafgit/` | `overleaf`, `notebooklm`, `gh`, `dnf` là giả lập |
 | E2E trình duyệt | `tests/e2e_playwright.py` đạt | |
 | CLI | 69/69 lệnh được gọi (`auth notebooklm` thêm sau, chỉ có test tự động) | Lệnh cần đăng nhập chỉ chạy nhánh lỗi |
 | MCP | 57/57 tool được gọi | Như trên |

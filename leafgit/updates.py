@@ -1,4 +1,4 @@
-"""New releases: look for one, and install its RPM with dnf."""
+"""New releases of LeafGit and of the TeX Live packages: look for them, install with dnf."""
 
 from __future__ import annotations
 
@@ -20,6 +20,7 @@ RELEASE_API = f"https://api.github.com/repos/{REPOSITORY}/releases/latest"
 DOWNLOADS = f"https://github.com/{REPOSITORY}/releases/download"
 MAX_RPM = 200 * 1024 * 1024
 CHECK_EVERY = 24 * 3600
+TEX = "texlive*"  # not pinned: papers are compiled with what Fedora currently ships
 
 
 class UpdateError(Exception):
@@ -52,9 +53,33 @@ def rpm_name(version: str) -> str:
     return f"leafgit-{version}-1.noarch.rpm"
 
 
+def _output(command: list[str]) -> tuple[int, str]:
+    try:
+        proc = subprocess.run(command, capture_output=True, text=True, timeout=300, check=False)
+    except (OSError, subprocess.SubprocessError):
+        return -1, ""
+    return proc.returncode, proc.stdout
+
+
+def tex_year() -> str:
+    """Which TeX Live is installed, or "" if it is not from Fedora's packages."""
+    code, out = _output(["rpm", "-q", "--qf", "%{VERSION}", "texlive-base"])
+    return out[:4] if code == 0 else ""
+
+
+def tex_pending(refresh: bool = False) -> int | None:
+    """How many TeX Live packages have an update; None if dnf cannot say."""
+    command = ["dnf", "-q", "check-upgrade", *(["--refresh"] if refresh else []), TEX]
+    code, out = _output(command)
+    if code not in (0, 100):  # 100: there are updates
+        return None
+    return sum(line.startswith("texlive") for line in out.splitlines())
+
+
 def check(config_dir: Path | None = None) -> bool:
     """Record for the Web UI whether a newer release exists."""
     desktop = Desktop(config_dir)
+    tex = {"tex_year": tex_year(), "tex_pending": tex_pending()}
     info = {"latest": "", "notes": "", "available": False}
     try:
         version, notes, _ = latest_release()
@@ -64,9 +89,9 @@ def check(config_dir: Path | None = None) -> bool:
             "available": version_tuple(version) > version_tuple(__version__),
         }
     except UpdateError as exc:
-        desktop.set_status("version", "error", str(exc), **info)
+        desktop.set_status("version", "error", str(exc), **info, **tex)
         return False
-    desktop.set_status("version", "success", "", **info)
+    desktop.set_status("version", "success", "", **info, **tex)
     return bool(info["available"])
 
 
@@ -86,16 +111,42 @@ def download(version: str, digest: str, folder: Path) -> Path:
     return target
 
 
-def update(say: Callable[[str], None]) -> None:
-    """Install the newest release and restart the server if it was running."""
+def _need_terminal() -> None:
+    if not sys.stdin.isatty():
+        raise UpdateError("Run `lgit update` in a terminal: dnf asks for your password.")
+
+
+def update(say: Callable[[str], None], tex: bool = True) -> None:
+    """Install the newest release, then the newest TeX Live packages."""
     if not server.is_installed():
         raise UpdateError("This is a development checkout; update it with git.")
+    _update_leafgit(say)
+    if tex:
+        update_tex(say)
+
+
+def update_tex(say: Callable[[str], None]) -> None:
+    pending = tex_pending(refresh=True)
+    if pending is None:
+        say("Could not check the TeX Live packages; try again later.")
+        return
+    if pending == 0:
+        say(f"TeX Live {tex_year()} packages are up to date.")
+        return
+    _need_terminal()
+    say(f"Updating {pending} TeX Live package(s)...")
+    if subprocess.run(["sudo", "dnf", "upgrade", "--refresh", TEX], check=False).returncode:
+        raise UpdateError("dnf did not update TeX Live.")
+    say(f"TeX Live {tex_year()} packages updated.")
+
+
+def _update_leafgit(say: Callable[[str], None]) -> None:
+    """Install the newest release and restart the server if it was running."""
     version, _, digest = latest_release()
     if version_tuple(version) <= version_tuple(__version__):
         say(f"{__version__} is the newest version.")
         return
-    if not sys.stdin.isatty():
-        raise UpdateError("Run `lgit update` in a terminal: dnf asks for your password.")
+    _need_terminal()
     with tempfile.TemporaryDirectory() as tmp:
         say(f"Downloading {version}...")
         package = download(version, digest, Path(tmp))
