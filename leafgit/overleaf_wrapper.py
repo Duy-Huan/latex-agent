@@ -28,6 +28,7 @@ AUTH_ERROR_MARKERS = (
 
 IGNORED_DIRS = {
     ".git",
+    ".agents",  # agent memory, tickets and skills: never for co-authors
     ".claude",
     ".leafgit",
     ".paper_materials",

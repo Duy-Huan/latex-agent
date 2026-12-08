@@ -91,7 +91,7 @@ MCP tools construct `ProjectRegistry()` with no arguments, so they find config t
 
 `overleaf_wrapper.py` shells out to the external `overleaf` binary (npm package `dylantmoore/overleaf-cli`). The RPM build pins it and patches it (`packaging/patch_overleaf_cli.py`): non-ASCII reading, the `tree` and `delete-file` commands, `edit` sending only the changed words, and `edit --expect-file`. An unpatched install cannot edit documents containing accents, create files in new folders or delete remote files. It also owns `IGNORED_DIRS`, `IGNORED_SUFFIXES`, `TEXT_SUFFIXES`, `DATA_DIR = "others"`, `AGENT_NOTES = {"AGENT.md", "AGENTS.md", "CLAUDE.md"}`, `is_ignored_path`, `is_local_only`, `referenced_pdfs`, and `withheld_files`, which other modules reuse:
 
-- `_is_private` excludes `DATA_DIR` (`others/`), `AGENT_NOTES` at repo root, and `IGNORED_DIRS` (`.git`, `.claude`, `.leafgit`, `.paper_materials`, `skills`, `__pycache__`, `.venv`, `node_modules`) from Overleaf push, extraction, and remote deletion.
+- `_is_private` excludes `DATA_DIR` (`others/`), `AGENT_NOTES` at repo root, and `IGNORED_DIRS` (`.git`, `.agents`, `.claude`, `.leafgit`, `.paper_materials`, `skills`, `__pycache__`, `.venv`, `node_modules`) from Overleaf push, extraction, and remote deletion.
 - `withheld_files()` (via `git ls-files --others --ignored`) lists untracked Git-ignored files, which never go to Overleaf, except PDF figures included by `\includegraphics` (`referenced_pdfs`). It raises rather than return nothing when Git cannot read a repository. `compute_file_hashes` still includes them; `SyncEngine._local_hashes` drops them.
 - `is_local_only` protects dotfiles, `others/`, `README.md`, `LICENSE`, and `AGENT_NOTES` from local deletion during mirror pulls.
 

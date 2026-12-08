@@ -267,3 +267,11 @@ def test_load_corrupt_sync_state_returns_empty(sample_git_repo: Path, config_dir
 def test_daemon_run_once_without_active_project_returns_none(config_dir: Path) -> None:
     daemon = AutoSyncDaemon(config_dir=config_dir, event_bus=EventBus(config_dir=config_dir))
     assert daemon.run_once() is None
+
+
+def test_agent_folder_never_goes_to_overleaf() -> None:
+    from leafgit.overleaf_wrapper import is_ignored_path
+
+    for path in (".agents/memory/HANDOFF.md", ".agents/issues/REV-001.md", "a/.agents/x.md"):
+        assert is_ignored_path(path)
+    assert not is_ignored_path("sections/agents.tex")
