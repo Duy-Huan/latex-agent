@@ -43,9 +43,12 @@ RUN dnf -y install --setopt=install_weak_deps=False \
     && dnf clean all \
     && rm -rf /var/cache/dnf
 
-# Install dylantmoore/overleaf-cli globally so `overleaf` is available in $PATH
-RUN npm install -g git+https://github.com/dylantmoore/overleaf-cli.git \
+# Install dylantmoore/overleaf-cli globally so `overleaf` is available in $PATH.
+# Pinned because container/patch_overleaf_cli.py edits its source.
+RUN npm install -g git+https://github.com/dylantmoore/overleaf-cli.git#3deb40f3b49ca4c80f41db95bd1cb216cafc6a4a \
     && npm cache clean --force
+COPY container/patch_overleaf_cli.py /tmp/patch_overleaf_cli.py
+RUN python3 /tmp/patch_overleaf_cli.py "$(npm root -g)/overleaf-cli" && rm /tmp/patch_overleaf_cli.py
 
 # Create non-root user for rootless Podman execution
 RUN useradd -m -u 1000 -s /bin/bash leafgit \
@@ -54,12 +57,19 @@ RUN useradd -m -u 1000 -s /bin/bash leafgit \
 
 WORKDIR /app
 
+# Sign-in locations on the config volume (declared late to keep the TeX Live layer cached)
+ENV NOTEBOOKLM_HOME=/home/leafgit/.config/leafgit/notebooklm \
+    LEAFGIT_GIT_CREDENTIALS=/home/leafgit/.config/leafgit/git-credentials
+
 # Install LeafGit Python package
 COPY --chown=leafgit:leafgit pyproject.toml README.md ./
 COPY --chown=leafgit:leafgit leafgit ./leafgit
 
 RUN pip3 install --no-cache-dir --upgrade pip \
-    && pip3 install --no-cache-dir .
+    && pip3 install --no-cache-dir '.[notebooklm]' 'notebooklm-py==0.8.7'
+
+# Sign-ins live on the config volume, so they survive re-creating the container
+RUN git config --system credential.helper "store --file=$LEAFGIT_GIT_CREDENTIALS"
 
 USER leafgit
 

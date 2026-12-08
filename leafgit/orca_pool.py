@@ -13,6 +13,7 @@ import httpx
 from pydantic import BaseModel, Field
 
 from leafgit.agent_sessions import AgentSessionStore
+from leafgit.fsutil import atomic_write_text
 from leafgit.materials import MATERIALS_DIR_NAME
 from leafgit.remote_bridge import process_remote_sync_event
 
@@ -72,14 +73,21 @@ ORCA_SIDECAR_SCRIPT = '''#!/usr/bin/env python3
 from __future__ import annotations
 
 import argparse
+import hmac
 import json
 import os
 import platform
+import re
 import shutil
 import subprocess
 import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any
+
+_DISPATCH_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$")
+_VALID_AGENTS = {"claude", "antigravity", "codex"}
+_VALID_WT_MODES = {"current", "new-child"}
+_MAX_BODY_BYTES = 1_048_576
 
 
 def resolve_orca_binary() -> str | None:
@@ -96,21 +104,31 @@ def run_orca(args: list[str], cwd: str | None = None, timeout: int = 90) -> dict
     binary = resolve_orca_binary()
     if not binary:
         return {"ok": False, "error": "orca-ide CLI not found in ai-agents box PATH."}
-    proc = subprocess.run(
-        [binary, *args],
-        cwd=cwd,
-        capture_output=True,
-        text=True,
-        timeout=timeout,
-        check=False,
-    )
+    try:
+        proc = subprocess.run(
+            [binary, *args],
+            cwd=cwd,
+            capture_output=True,
+            text=True,
+            timeout=timeout,
+            check=False,
+        )
+    except subprocess.TimeoutExpired:
+        return {"ok": False, "error": f"orca command timed out after {timeout}s."}
+    except OSError as exc:
+        return {"ok": False, "error": f"failed to run orca binary: {exc}"}
     out = proc.stdout.strip()
     if proc.returncode != 0:
         return {"ok": False, "error": (proc.stderr or out or "orca command failed").strip()}
     try:
-        return {"ok": True, "data": json.loads(out) if out else {}}
+        data = json.loads(out) if out else {}
     except json.JSONDecodeError:
         return {"ok": True, "data": {"raw": out}}
+    if isinstance(data, dict) and "ok" in data:  # --json wraps answers: {"ok", "result"}
+        if not data["ok"]:
+            return {"ok": False, "error": json.dumps(data.get("error") or data)}
+        data = data.get("result", {})
+    return {"ok": True, "data": data}
 
 
 def push_to_leafgit(leafgit_url: str, payload: dict[str, Any], token: str = "") -> None:
@@ -125,7 +143,8 @@ def push_to_leafgit(leafgit_url: str, payload: dict[str, Any], token: str = "") 
     if token:
         req.add_header("Authorization", f"Bearer {token}")
     try:
-        urllib.request.urlopen(req, timeout=3)
+        with urllib.request.urlopen(req, timeout=3):
+            pass
     except Exception:
         pass
 
@@ -144,38 +163,75 @@ def make_handler(leafgit_url: str, auth_token: str) -> type[BaseHTTPRequestHandl
             if not auth_token:
                 return True
             hdr = self.headers.get("Authorization", "")
-            if hdr != f"Bearer {auth_token}":
+            if not hmac.compare_digest(hdr, f"Bearer {auth_token}"):
                 self._send(401, {"detail": "Unauthorized"})
                 return False
             return True
 
-        def _read_json(self) -> dict[str, Any]:
-            length = int(self.headers.get("Content-Length", "0"))
-            raw = self.rfile.read(length).decode("utf-8") if length else "{}"
-            return json.loads(raw or "{}")
+        def _read_json(self) -> dict[str, Any] | None:
+            try:
+                length = int(self.headers.get("Content-Length", "0"))
+            except ValueError:
+                self._send(400, {"detail": "Invalid Content-Length"})
+                return None
+            if length < 0 or length > _MAX_BODY_BYTES:
+                self._send(413, {"detail": "Request body too large"})
+                return None
+            raw = self.rfile.read(length).decode("utf-8", errors="replace") if length else "{}"
+            try:
+                parsed = json.loads(raw or "{}")
+            except json.JSONDecodeError:
+                self._send(400, {"detail": "Invalid JSON body"})
+                return None
+            if not isinstance(parsed, dict):
+                self._send(400, {"detail": "JSON body must be an object"})
+                return None
+            return parsed
+
+        def _valid_dispatch_id(self, raw_id: str) -> str | None:
+            if not _DISPATCH_ID_RE.match(raw_id):
+                self._send(400, {"detail": "Invalid dispatch_id"})
+                return None
+            return raw_id
 
         def do_GET(self) -> None:
             if not self._check_auth():
                 return
             if self.path == "/health":
                 st = run_orca(["status", "--json"])
-                wt = run_orca(["worktree", "list", "--json"])
+                wt = run_orca(["worktree", "list", "--json"]).get("data", [])
+                if isinstance(wt, dict):
+                    wt = wt.get("worktrees", [])
                 self._send(
                     200,
                     {
                         "online": st["ok"],
                         "binary": resolve_orca_binary(),
                         "status": st.get("data", {}),
-                        "worktrees": wt.get("data", []),
+                        "worktrees": wt,
                         "agents": ["claude", "antigravity", "codex"],
                         "error": st.get("error", ""),
                     },
                 )
                 return
             if self.path.startswith("/workers/") and self.path.endswith("/read"):
-                dispatch_id = self.path.split("/")[2]
+                parts = self.path.split("/")
+                if len(parts) != 4:
+                    self._send(404, {"detail": "Not found"})
+                    return
+                dispatch_id = self._valid_dispatch_id(parts[2])
+                if not dispatch_id:
+                    return
                 res = run_orca(
-                    ["orchestration", "worker-read", "--dispatch", dispatch_id, "--limit", "50"]
+                    [
+                        "orchestration",
+                        "worker-read",
+                        "--dispatch",
+                        dispatch_id,
+                        "--limit",
+                        "50",
+                        "--json",
+                    ]
                 )
                 self._send(200 if res["ok"] else 502, res)
                 return
@@ -185,25 +241,34 @@ def make_handler(leafgit_url: str, auth_token: str) -> type[BaseHTTPRequestHandl
             if not self._check_auth():
                 return
             body = self._read_json()
+            if body is None:
+                return
             if self.path == "/dispatch":
                 objective = str(body.get("prompt", "")).strip()
                 agent = str(body.get("agent", "claude")).strip()
                 wt_mode = str(body.get("worktree_mode", "current")).strip()
+                if not objective:
+                    self._send(400, {"detail": "prompt cannot be empty"})
+                    return
+                if agent not in _VALID_AGENTS or wt_mode not in _VALID_WT_MODES:
+                    self._send(400, {"detail": "Invalid agent or worktree_mode"})
+                    return
                 run_res = run_orca(
-                    ["orchestration", "run-create", "--objective", objective[:120], "--json"]
+                    ["orchestration", "run-create", f"--objective={objective[:120]}", "--json"]
                 )
                 run_id = str((run_res.get("data") or {}).get("runId") or "run_local")
                 task_res = run_orca(
                     [
                         "orchestration",
                         "task-create",
-                        "--spec",
-                        objective,
-                        "--task-title",
-                        objective[:60],
+                        f"--spec={objective}",
+                        f"--task-title={objective[:60]}",
                         "--json",
                     ]
                 )
+                if not task_res["ok"]:
+                    self._send(502, task_res)
+                    return
                 task_id = str((task_res.get("data") or {}).get("taskId") or "task_local")
                 cmd = [
                     "orchestration",
@@ -217,12 +282,10 @@ def make_handler(leafgit_url: str, auth_token: str) -> type[BaseHTTPRequestHandl
                     "--keep-open",
                     "--json",
                 ]
-                if body.get("name"):
-                    cmd.extend(["--name", str(body["name"])])
-                if body.get("model"):
-                    cmd.extend(["--model", str(body["model"])])
-                if body.get("effort"):
-                    cmd.extend(["--effort", str(body["effort"])])
+                for opt in ("name", "model", "effort"):
+                    val = str(body.get(opt) or "").strip()
+                    if val and not val.startswith("-"):
+                        cmd.extend([f"--{opt}", val])
                 w_res = run_orca(cmd)
                 if not w_res["ok"]:
                     self._send(502, w_res)
@@ -243,16 +306,20 @@ def make_handler(leafgit_url: str, auth_token: str) -> type[BaseHTTPRequestHandl
                 )
                 return
             if self.path.startswith("/workers/") and self.path.endswith("/send"):
-                dispatch_id = self.path.split("/")[2]
+                parts = self.path.split("/")
+                if len(parts) != 4:
+                    self._send(404, {"detail": "Not found"})
+                    return
+                dispatch_id = self._valid_dispatch_id(parts[2])
+                if not dispatch_id:
+                    return
                 cmd = [
                     "orchestration",
                     "send",
                     "--to",
                     f"dispatch:{dispatch_id}",
-                    "--subject",
-                    str(body.get("subject") or "Follow-up"),
-                    "--body",
-                    str(body.get("message") or ""),
+                    f"--subject={str(body.get('subject') or 'Follow-up')}",
+                    f"--body={str(body.get('message') or '')}",
                 ]
                 if body.get("interrupt"):
                     cmd.append("--interrupt")
@@ -265,8 +332,15 @@ def make_handler(leafgit_url: str, auth_token: str) -> type[BaseHTTPRequestHandl
             if not self._check_auth():
                 return
             if self.path.startswith("/workers/"):
-                dispatch_id = self.path.split("/")[2].split("?")[0]
-                action = "worker-release" if "release=true" in self.path else "worker-stop"
+                raw_path, _, query = self.path.partition("?")
+                parts = raw_path.split("/")
+                if len(parts) != 3:
+                    self._send(404, {"detail": "Not found"})
+                    return
+                dispatch_id = self._valid_dispatch_id(parts[2])
+                if not dispatch_id:
+                    return
+                action = "worker-release" if "release=true" in query else "worker-stop"
                 res = run_orca(["orchestration", action, "--dispatch", dispatch_id])
                 self._send(200 if res["ok"] else 502, res)
                 return
@@ -312,11 +386,33 @@ def route_agent(prompt: str, preferred: str = "auto") -> tuple[str, str]:
     return "claude", clean
 
 
+_DISPATCH_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$")
+
+
+def _worker_text(data: dict[str, Any]) -> str:
+    """The worker's latest answer from `worker-read --json`, not the whole transcript."""
+    transcript = data.get("transcript")
+    messages = transcript.get("messages", []) if isinstance(transcript, dict) else []
+    for message in reversed(messages):
+        if message.get("role") != "assistant":
+            continue
+        parts = [b.get("text", "") for b in message.get("blocks", []) if b.get("type") == "text"]
+        if text := "\n".join(p for p in parts if p).strip():
+            return text
+    return str(data.get("output") or data.get("raw") or json.dumps(data))
+
+
+def _validate_dispatch_id(dispatch_id: str) -> str:
+    clean = dispatch_id.strip()
+    if not _DISPATCH_ID_RE.match(clean):
+        raise ValueError(f"Invalid dispatch_id: {dispatch_id!r}")
+    return clean
+
+
 def export_sidecar_script(dest_path: Path) -> Path:
     """Write the standalone zero-dependency Orca sidecar script for the ai-agents box."""
     dest = dest_path.resolve()
-    dest.parent.mkdir(parents=True, exist_ok=True)
-    dest.write_text(ORCA_SIDECAR_SCRIPT, encoding="utf-8")
+    atomic_write_text(dest, ORCA_SIDECAR_SCRIPT)
     return dest
 
 
@@ -336,8 +432,8 @@ class OrcaPoolClient:
             return OrcaPoolConfig(bridge_url=env_url, auth_token=env_token)
         try:
             raw = json.loads(self.config_path.read_text(encoding="utf-8"))
-            cfg = OrcaPoolConfig(**raw)
-        except (json.JSONDecodeError, ValueError):
+            cfg = OrcaPoolConfig(**raw) if isinstance(raw, dict) else OrcaPoolConfig()
+        except (json.JSONDecodeError, ValueError, TypeError, OSError):
             cfg = OrcaPoolConfig()
         if not cfg.bridge_url and env_url:
             cfg.bridge_url = env_url
@@ -346,9 +442,18 @@ class OrcaPoolClient:
         return cfg
 
     def _save_config(self, cfg: OrcaPoolConfig) -> None:
-        self.sessions_dir.mkdir(parents=True, exist_ok=True)
         cfg.updated_at = datetime.now(UTC).isoformat()
-        self.config_path.write_text(json.dumps(cfg.model_dump(), indent=2) + "\n", encoding="utf-8")
+        self._ignore_config_in_git()
+        atomic_write_text(
+            self.config_path, json.dumps(cfg.model_dump(), indent=2) + "\n", mode=0o600
+        )
+
+    def _ignore_config_in_git(self) -> None:
+        ignore = self.sessions_dir / ".gitignore"
+        existing = ignore.read_text(encoding="utf-8") if ignore.is_file() else ""
+        if self.config_path.name not in existing.splitlines():
+            separator = "\n" if existing and not existing.endswith("\n") else ""
+            atomic_write_text(ignore, f"{existing}{separator}{self.config_path.name}\n")
 
     def _headers(self, cfg: OrcaPoolConfig) -> dict[str, str]:
         headers = {"Content-Type": "application/json"}
@@ -364,6 +469,36 @@ class OrcaPoolClient:
                 "or run `lgit orca connect http://ai-agents:8766`."
             )
         return url
+
+    def _sidecar_request(
+        self,
+        method: str,
+        path: str,
+        cfg: OrcaPoolConfig,
+        action: str,
+        *,
+        json_body: dict[str, Any] | None = None,
+        params: dict[str, str] | None = None,
+        expect_json: bool = True,
+    ) -> Any:
+        base_url = self._require_url(cfg)
+        url = f"{base_url}{path}"
+        headers = self._headers(cfg)
+        timeout = max(self.timeout, 15.0)
+        try:
+            if method == "POST":
+                resp = httpx.post(url, json=json_body, headers=headers, timeout=timeout)
+            elif method == "DELETE":
+                resp = httpx.delete(url, params=params, headers=headers, timeout=timeout)
+            else:
+                resp = httpx.get(url, headers=headers, timeout=timeout)
+            if resp.status_code >= 400:
+                raise OrcaPoolError(f"Orca {action} failed ({resp.status_code}): {resp.text}")
+            return resp.json() if expect_json else None
+        except OrcaPoolError:
+            raise
+        except Exception as exc:
+            raise OrcaPoolError(f"Cannot reach Orca sidecar at {base_url}: {exc}") from exc
 
     def configure(
         self,
@@ -437,7 +572,6 @@ class OrcaPoolClient:
         if not clean_prompt:
             raise ValueError("Prompt cannot be empty.")
         cfg = self._load_config()
-        base_url = self._require_url(cfg)
         resolved_agent, routed_prompt = route_agent(clean_prompt, preferred=agent)
         wt_mode = worktree_mode or cfg.default_worktree or "current"
         if wt_mode not in {"current", "new-child"}:
@@ -453,20 +587,9 @@ class OrcaPoolClient:
         if effort:
             payload["effort"] = effort
 
-        try:
-            resp = httpx.post(
-                f"{base_url}/dispatch",
-                json=payload,
-                headers=self._headers(cfg),
-                timeout=max(self.timeout, 15.0),
-            )
-            if resp.status_code >= 400:
-                raise OrcaPoolError(f"Orca dispatch failed ({resp.status_code}): {resp.text}")
-            data = resp.json()
-        except OrcaPoolError:
-            raise
-        except Exception as exc:
-            raise OrcaPoolError(f"Cannot reach Orca sidecar at {base_url}: {exc}") from exc
+        data = self._sidecar_request("POST", "/dispatch", cfg, "dispatch", json_body=payload)
+        if not isinstance(data, dict):
+            data = {}
 
         dispatch_id = str(data.get("dispatch_id") or "")
         provider_alias = "agy" if resolved_agent == "antigravity" else resolved_agent
@@ -538,25 +661,19 @@ class OrcaPoolClient:
         interrupt: bool = False,
     ) -> dict[str, Any]:
         """Send a follow-up instruction to an active or finished --keep-open Orca worker."""
+        clean_id = _validate_dispatch_id(dispatch_id)
         clean_msg = message.strip()
         if not clean_msg:
             raise ValueError("Follow-up message cannot be empty.")
         cfg = self._load_config()
-        base_url = self._require_url(cfg)
-        try:
-            resp = httpx.post(
-                f"{base_url}/workers/{dispatch_id}/send",
-                json={"message": clean_msg, "interrupt": interrupt},
-                headers=self._headers(cfg),
-                timeout=max(self.timeout, 15.0),
-            )
-            if resp.status_code >= 400:
-                raise OrcaPoolError(f"Orca send failed ({resp.status_code}): {resp.text}")
-            return {"dispatch_id": dispatch_id, "sent": True, "response": resp.json()}
-        except OrcaPoolError:
-            raise
-        except Exception as exc:
-            raise OrcaPoolError(f"Cannot reach Orca sidecar at {base_url}: {exc}") from exc
+        response = self._sidecar_request(
+            "POST",
+            f"/workers/{clean_id}/send",
+            cfg,
+            "send",
+            json_body={"message": clean_msg, "interrupt": interrupt},
+        )
+        return {"dispatch_id": clean_id, "sent": True, "response": response}
 
     def sync_worker(
         self,
@@ -565,63 +682,42 @@ class OrcaPoolClient:
         project: str,
     ) -> dict[str, Any]:
         """Read latest output from an Orca worker and sync it into Tab 5 unified remote timeline."""
+        clean_id = _validate_dispatch_id(dispatch_id)
         cfg = self._load_config()
-        base_url = self._require_url(cfg)
-        try:
-            resp = httpx.get(
-                f"{base_url}/workers/{dispatch_id}/read",
-                headers=self._headers(cfg),
-                timeout=max(self.timeout, 15.0),
-            )
-            if resp.status_code >= 400:
-                raise OrcaPoolError(f"Orca read failed ({resp.status_code}): {resp.text}")
-            raw_data = resp.json().get("data", {})
-        except OrcaPoolError:
-            raise
-        except Exception as exc:
-            raise OrcaPoolError(f"Cannot reach Orca sidecar at {base_url}: {exc}") from exc
+        payload_data = self._sidecar_request("GET", f"/workers/{clean_id}/read", cfg, "read")
+        raw_data = payload_data.get("data", {}) if isinstance(payload_data, dict) else {}
 
-        text_out = (
-            str(raw_data.get("output") or raw_data.get("raw") or json.dumps(raw_data))
-            if isinstance(raw_data, dict)
-            else str(raw_data)
-        ).strip()
-        worker = next((w for w in cfg.workers if w.get("dispatch_id") == dispatch_id), None)
+        text_out = (_worker_text(raw_data) if isinstance(raw_data, dict) else str(raw_data)).strip()
+        worker = next((w for w in cfg.workers if w.get("dispatch_id") == clean_id), None)
         provider = str(worker.get("provider", "claude")) if worker else "claude"
 
         sync_res = process_remote_sync_event(
             payload={
                 "provider": provider,
-                "native_session_id": f"orca:{dispatch_id}",
+                "native_session_id": f"orca:{clean_id}",
                 "assistant_message": text_out[:4000],
-                "orca_dispatch_id": dispatch_id,
+                "orca_dispatch_id": clean_id,
             },
             session_store=session_store,
             repo_path=self.repo_path,
             project=project,
         )
-        return {"dispatch_id": dispatch_id, "synced": True, "session": sync_res}
+        return {"dispatch_id": clean_id, "synced": True, "session": sync_res}
 
     def stop_worker(self, dispatch_id: str, release: bool = False) -> dict[str, Any]:
         """Stop or release an Orca worker on the external ai-agents box."""
+        clean_id = _validate_dispatch_id(dispatch_id)
         cfg = self._load_config()
-        base_url = self._require_url(cfg)
-        try:
-            resp = httpx.delete(
-                f"{base_url}/workers/{dispatch_id}",
-                params={"release": "true" if release else "false"},
-                headers=self._headers(cfg),
-                timeout=max(self.timeout, 15.0),
-            )
-            if resp.status_code >= 400:
-                raise OrcaPoolError(f"Orca stop failed ({resp.status_code}): {resp.text}")
-        except OrcaPoolError:
-            raise
-        except Exception as exc:
-            raise OrcaPoolError(f"Cannot reach Orca sidecar at {base_url}: {exc}") from exc
-
+        self._sidecar_request(
+            "DELETE",
+            f"/workers/{clean_id}",
+            cfg,
+            "stop",
+            params={"release": "true" if release else "false"},
+            expect_json=False,
+        )
         for w in cfg.workers:
-            if w.get("dispatch_id") == dispatch_id:
+            if w.get("dispatch_id") == clean_id:
                 w["status"] = "released" if release else "stopped"
         self._save_config(cfg)
-        return {"dispatch_id": dispatch_id, "status": "released" if release else "stopped"}
+        return {"dispatch_id": clean_id, "status": "released" if release else "stopped"}

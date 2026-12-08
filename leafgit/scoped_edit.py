@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import difflib
 import json
 import uuid
@@ -10,6 +11,8 @@ from pathlib import Path
 from typing import Any, Literal
 
 from pydantic import BaseModel, Field
+
+from leafgit.fsutil import atomic_write_text
 
 
 class ScopedEditTask(BaseModel):
@@ -46,16 +49,28 @@ class ScopedEditStore:
             return []
         try:
             raw = json.loads(self.store_path.read_text(encoding="utf-8"))
-        except json.JSONDecodeError:
+        except (json.JSONDecodeError, UnicodeDecodeError):
             return []
-        return [ScopedEditTask(**item) for item in raw if isinstance(item, dict)]
+        if not isinstance(raw, list):
+            return []
+        tasks: list[ScopedEditTask] = []
+        for item in raw:
+            # The store is git-synced; skip records broken by a merge instead of failing all.
+            with contextlib.suppress(ValueError, TypeError):
+                tasks.append(ScopedEditTask(**item))
+        return tasks
 
     def _save_all(self, tasks: list[ScopedEditTask]) -> None:
-        self.store_path.parent.mkdir(parents=True, exist_ok=True)
-        self.store_path.write_text(
-            json.dumps([t.model_dump() for t in tasks[-50:]], indent=2) + "\n",
-            encoding="utf-8",
+        atomic_write_text(
+            self.store_path, json.dumps([t.model_dump() for t in tasks[-50:]], indent=2) + "\n"
         )
+
+    def _find(self, edit_id: str) -> tuple[list[ScopedEditTask], ScopedEditTask]:
+        tasks = self._load_all()
+        task = next((t for t in tasks if t.edit_id == edit_id), None)
+        if task is None:
+            raise KeyError(f"Scoped edit task '{edit_id}' not found.")
+        return tasks, task
 
     def _resolve_target(self, file_path: str) -> Path:
         target = (self.repo_path / file_path).resolve()
@@ -126,11 +141,7 @@ class ScopedEditStore:
         self, edit_id: str, replacement_latex: str, explanation: str = ""
     ) -> ScopedEditTask:
         """Record an AI's scoped replacement proposal and compute a locked unified diff."""
-        tasks = self._load_all()
-        idx = next((i for i, t in enumerate(tasks) if t.edit_id == edit_id), None)
-        if idx is None:
-            raise KeyError(f"Scoped edit task '{edit_id}' not found.")
-        task = tasks[idx]
+        tasks, task = self._find(edit_id)
         clean_replacement = replacement_latex.rstrip("\n")
         diff_lines = list(
             difflib.unified_diff(
@@ -145,7 +156,6 @@ class ScopedEditStore:
         task.unified_diff = "\n".join(diff_lines)
         task.explanation = explanation.strip()
         task.status = "ready"
-        tasks[idx] = task
         self._save_all(tasks)
         if task.auto_apply:
             return self.accept_task(edit_id)
@@ -153,11 +163,7 @@ class ScopedEditStore:
 
     def accept_task(self, edit_id: str) -> ScopedEditTask:
         """Surgically apply ONLY lines [start_line..end_line], leaving all other lines untouched."""
-        tasks = self._load_all()
-        idx = next((i for i, t in enumerate(tasks) if t.edit_id == edit_id), None)
-        if idx is None:
-            raise KeyError(f"Scoped edit task '{edit_id}' not found.")
-        task = tasks[idx]
+        tasks, task = self._find(edit_id)
         if task.proposed_latex is None:
             raise ValueError(f"Scoped edit task '{edit_id}' has no proposed replacement yet.")
         target = self._resolve_target(task.file_path)
@@ -170,23 +176,20 @@ class ScopedEditStore:
                 f"File '{task.file_path}' changed outside locked span "
                 f"L{task.start_line}-L{task.end_line}."
             )
+        if task.status != "ready":
+            # Re-applying an insertion would duplicate it; a rejected proposal must stay rejected.
+            raise ValueError(f"Scoped edit task '{edit_id}' is already {task.status}.")
         replacement_lines = task.proposed_latex.splitlines()
         new_lines = lines[: task.start_line - 1] + replacement_lines + lines[task.end_line :]
         new_text = "\n".join(new_lines) + ("\n" if had_trailing_nl else "")
         target.write_text(new_text, encoding="utf-8")
         task.status = "accepted"
-        tasks[idx] = task
         self._save_all(tasks)
         return task
 
     def reject_task(self, edit_id: str) -> ScopedEditTask:
         """Reject a proposed scoped edit without modifying the LaTeX file."""
-        tasks = self._load_all()
-        idx = next((i for i, t in enumerate(tasks) if t.edit_id == edit_id), None)
-        if idx is None:
-            raise KeyError(f"Scoped edit task '{edit_id}' not found.")
-        task = tasks[idx]
+        tasks, task = self._find(edit_id)
         task.status = "rejected"
-        tasks[idx] = task
         self._save_all(tasks)
         return task

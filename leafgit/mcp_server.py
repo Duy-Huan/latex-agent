@@ -2,18 +2,64 @@
 
 from __future__ import annotations
 
+import time
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 from mcp.server.fastmcp import FastMCP
+from mcp.server.streamable_http_manager import StreamableHTTPSessionManager
 
-from leafgit.compiler import LatexCompiler
+from leafgit.compiler import LATEXMK_RC_NAMES, LatexCompiler
 from leafgit.event_bus import EventBus, SyncEvent
+from leafgit.fsutil import atomic_write_text
 from leafgit.git_ops import GitManager
 from leafgit.overleaf_wrapper import OverleafClient
 from leafgit.registry import ProjectConfig, ProjectRegistry
 
-mcp = FastMCP("leafgit")
+_SENSITIVE_ARG_TOKENS = ("token", "secret", "password", "cookie", "api_key", "auth")
+
+
+def _record_tool_action(
+    tool_name: str,
+    arguments: dict[str, Any],
+    result: Any,
+    summary: str,
+    success: bool,
+    start: float,
+) -> None:
+    """Write one tool call to the audit trail, attributed to the calling agent."""
+    from leafgit.agent_sessions import AgentSessionStore, current_agent_source
+
+    project = result.get("project") if isinstance(result, dict) else None
+    AgentSessionStore().record_tool_action(
+        project=project or arguments.get("project"),
+        agent_source=current_agent_source.get(),
+        tool_name=tool_name,
+        arguments=_redact_arguments(arguments),
+        result_summary=summary,
+        success=success,
+        duration_ms=int((time.monotonic() - start) * 1000),
+    )
+
+
+class _AuditedFastMCP(FastMCP):
+    """FastMCP that audits the calls of MCP clients (stdio, SSE and Streamable HTTP)."""
+
+    async def call_tool(self, name: str, arguments: dict[str, Any]) -> Any:
+        start = time.monotonic()
+        try:
+            result = await super().call_tool(name, arguments)
+        except Exception as exc:
+            _record_tool_action(name, arguments, None, str(exc), False, start)
+            raise
+        # (content blocks, structured result) for annotated tools, content blocks otherwise
+        structured = result[1] if isinstance(result, tuple) else None
+        summary = str(structured if structured is not None else result)[:300]
+        _record_tool_action(name, arguments, structured, summary, True, start)
+        return result
+
+
+mcp = _AuditedFastMCP("leafgit")
 
 
 def _resolve_project(project: str | None = None) -> ProjectConfig:
@@ -22,11 +68,31 @@ def _resolve_project(project: str | None = None) -> ProjectConfig:
 
 
 def _safe_project_path(root: Path, rel_path: str) -> Path:
+    if "\x00" in rel_path:
+        raise ValueError(f"Path '{rel_path}' contains invalid null byte.")
     resolved_root = root.resolve()
     target = (resolved_root / rel_path).resolve()
     if not target.is_relative_to(resolved_root):
         raise ValueError(f"Path '{rel_path}' resolves outside project root.")
     return target
+
+
+def _redact_arguments(arguments: dict[str, Any]) -> dict[str, Any]:
+    redacted: dict[str, Any] = {}
+    for key, val in arguments.items():
+        low = str(key).lower()
+        if any(tok in low for tok in _SENSITIVE_ARG_TOKENS):
+            redacted[key] = "<redacted>"
+        else:
+            redacted[key] = val
+    return redacted
+
+
+def _find_session(store: Any, project_name: str, session_uid: str | None) -> Any:
+    sessions = store.list_sessions(project=project_name, limit=50)
+    if session_uid:
+        return next((s for s in sessions if s.session_uid == session_uid), None)
+    return sessions[0] if sessions else None
 
 
 @mcp.tool()
@@ -58,7 +124,7 @@ def read_latex_file(rel_path: str, project: str | None = None) -> dict[str, Any]
     return {
         "project": proj.name,
         "path": rel_path,
-        "content": target.read_text(encoding="utf-8"),
+        "content": target.read_text(encoding="utf-8", errors="replace"),
     }
 
 
@@ -67,8 +133,11 @@ def write_latex_file(rel_path: str, content: str, project: str | None = None) ->
     """Create or overwrite a LaTeX file inside the active or specified project."""
     proj = _resolve_project(project)
     target = _safe_project_path(proj.path, rel_path)
-    target.parent.mkdir(parents=True, exist_ok=True)
-    target.write_text(content, encoding="utf-8")
+    if target == proj.path.resolve() or target.is_dir():
+        raise ValueError(f"Path '{rel_path}' points to a directory, not a file.")
+    if target.name.lower() in LATEXMK_RC_NAMES:
+        raise ValueError("latexmkrc files cannot be written: latexmk executes them.")
+    atomic_write_text(target, content)
     EventBus().publish_sync(
         SyncEvent(
             event_type="file_saved",
@@ -140,9 +209,10 @@ def git_commit_and_push(
 def sync_pull_overleaf(project: str | None = None, auto_backup: bool = True) -> dict[str, Any]:
     """Auto-backup local Git changes and pull latest files from Overleaf."""
     proj = _resolve_project(project)
-    gm = GitManager(proj.path)
-    backup_sha = gm.auto_backup("pre-pull") if auto_backup else None
-    files = OverleafClient().pull(proj.overleaf_id, proj.path)
+    from leafgit.sync_engine import SyncEngine
+
+    engine = SyncEngine(proj.path, proj.overleaf_id, proj.name, OverleafClient(), EventBus())
+    backup_sha, files = engine.mirror_pull(backup=auto_backup)
     EventBus().publish_sync(
         SyncEvent(
             event_type="overleaf_pull",
@@ -156,9 +226,12 @@ def sync_pull_overleaf(project: str | None = None, auto_backup: bool = True) -> 
 
 @mcp.tool()
 def sync_push_overleaf(project: str | None = None) -> dict[str, Any]:
-    """Push local LaTeX and figure files to Overleaf, mirroring Git worktree deletions."""
+    """Push local files to Overleaf; delete only files removed here since the last sync."""
     proj = _resolve_project(project)
-    files = OverleafClient().push(proj.overleaf_id, proj.path)
+    from leafgit.sync_engine import SyncEngine
+
+    engine = SyncEngine(proj.path, proj.overleaf_id, proj.name, OverleafClient(), EventBus())
+    files = engine.mirror_push()
     EventBus().publish_sync(
         SyncEvent(
             event_type="overleaf_push",
@@ -167,7 +240,7 @@ def sync_push_overleaf(project: str | None = None) -> dict[str, Any]:
             payload={"files": files},
         )
     )
-    return {"project": proj.name, "files": files}
+    return {"project": proj.name, "files": files, "kept_remote": engine.kept_remote}
 
 
 @mcp.tool()
@@ -218,7 +291,10 @@ def grep_project(
 
     proj = _resolve_project(project)
     flags = 0 if case_sensitive else re.IGNORECASE
-    pattern = re.compile(query if regex else re.escape(query), flags)
+    try:
+        pattern = re.compile(query if regex else re.escape(query), flags)
+    except re.error as exc:
+        raise ValueError(f"Invalid regular expression: {exc}") from exc
     matches: list[dict[str, Any]] = []
     for path in sorted(proj.path.rglob("*")):
         if not path.is_file() or path.suffix.lower() not in TEXT_SUFFIXES:
@@ -394,7 +470,7 @@ def orchestra_get_stage_prompt(stage: str, project: str | None = None) -> dict[s
 
 @mcp.tool()
 def orchestra_record_review(
-    verdict: str,
+    verdict: Literal["improvement", "neutral", "degradation"],
     feedback: str,
     score: float | None = None,
     auto_rollback: bool = True,
@@ -542,12 +618,7 @@ def get_session_handoff(
     proj = _resolve_project(project)
     store = AgentSessionStore()
     hydration = store.hydrate_from_repo(proj.path, proj.name)
-    sessions = store.list_sessions(project=proj.name, limit=50)
-    target = None
-    if session_uid:
-        target = next((s for s in sessions if s.session_uid == session_uid), None)
-    elif sessions:
-        target = sessions[0]
+    target = _find_session(store, proj.name, session_uid)
     handoff = store.build_handoff_context(target.id) if target is not None else None
     return {
         "project": proj.name,
@@ -569,12 +640,7 @@ def get_session_context(
     proj = _resolve_project(project)
     store = AgentSessionStore()
     store.hydrate_from_repo(proj.path, proj.name)
-    sessions = store.list_sessions(project=proj.name, limit=50)
-    target = (
-        next((s for s in sessions if s.session_uid == session_uid), None)
-        if session_uid
-        else (sessions[0] if sessions else None)
-    )
+    target = _find_session(store, proj.name, session_uid)
     if target is None:
         return {"project": proj.name, "session": None, "context_summary": ""}
     ctx = store.get_session_context(target.id)
@@ -595,12 +661,7 @@ def compact_session_context(
 
     proj = _resolve_project(project)
     store = AgentSessionStore()
-    sessions = store.list_sessions(project=proj.name, limit=50)
-    target = (
-        next((s for s in sessions if s.session_uid == session_uid), None)
-        if session_uid
-        else (sessions[0] if sessions else None)
-    )
+    target = _find_session(store, proj.name, session_uid)
     if target is None:
         raise ValueError(f"No session found to compact for project '{proj.name}'.")
     ctx = store.compact_session(
@@ -625,12 +686,7 @@ def update_session_pins(
 
     proj = _resolve_project(project)
     store = AgentSessionStore()
-    sessions = store.list_sessions(project=proj.name, limit=50)
-    target = (
-        next((s for s in sessions if s.session_uid == session_uid), None)
-        if session_uid
-        else (sessions[0] if sessions else None)
-    )
+    target = _find_session(store, proj.name, session_uid)
     if target is None:
         raise ValueError(f"No session found to pin files for project '{proj.name}'.")
     updated = store.update_pins(target.id, pinned_files, repo_path=proj.path)
@@ -1159,46 +1215,32 @@ def get_mcp_tools_manifest() -> list[dict[str, Any]]:
 
 def invoke_mcp_tool(tool_name: str, arguments: dict[str, Any]) -> Any:
     """Invoke a registered LeafGit MCP tool by name with audit logging."""
-    import time
-
-    from leafgit.agent_sessions import AgentSessionStore, current_agent_source
-
     if tool_name not in MCP_TOOL_FUNCTIONS:
         raise KeyError(f"Unknown MCP tool: {tool_name}")
-    fn = MCP_TOOL_FUNCTIONS[tool_name]
-    source = current_agent_source.get()
     start = time.monotonic()
     try:
-        result = fn(**arguments)
+        result = MCP_TOOL_FUNCTIONS[tool_name](**arguments)
     except Exception as exc:
-        duration_ms = int((time.monotonic() - start) * 1000)
-        AgentSessionStore().record_tool_action(
-            project=arguments.get("project"),
-            agent_source=source,
-            tool_name=tool_name,
-            arguments=arguments,
-            result_summary=str(exc),
-            success=False,
-            duration_ms=duration_ms,
-        )
+        _record_tool_action(tool_name, arguments, None, str(exc), False, start)
         raise
-
-    duration_ms = int((time.monotonic() - start) * 1000)
-    proj_name = result.get("project") if isinstance(result, dict) else arguments.get("project")
-    AgentSessionStore().record_tool_action(
-        project=proj_name,
-        agent_source=source,
-        tool_name=tool_name,
-        arguments=arguments,
-        result_summary=str(result)[:300],
-        success=True,
-        duration_ms=duration_ms,
-    )
+    _record_tool_action(tool_name, arguments, result, str(result)[:300], True, start)
     return result
 
 
-def create_mcp_sse_app() -> Any:
-    """Create a Dual-Mode Starlette SSE ASGI app capturing agent_source from headers/query."""
+def create_mcp_http_manager() -> StreamableHTTPSessionManager:
+    """Streamable HTTP transport (``/mcp/http``) for clients without SSE, such as agy.
+
+    Its ``run()`` context must be active, and may be entered only once per manager.
+    """
+    return StreamableHTTPSessionManager(
+        app=mcp._mcp_server,
+        stateless=True,
+        security_settings=mcp.settings.transport_security,
+    )
+
+
+def create_mcp_sse_app(http_manager: StreamableHTTPSessionManager | None = None) -> Any:
+    """Create the MCP ASGI app (SSE, plus Streamable HTTP) capturing the calling agent."""
     from urllib.parse import parse_qs
 
     from leafgit.agent_sessions import current_agent_source
@@ -1211,16 +1253,22 @@ def create_mcp_sse_app() -> Any:
         source = "sse"
         if scope.get("type") == "http":
             qs = parse_qs(scope.get("query_string", b"").decode("utf-8", errors="ignore"))
-            if "agent" in qs and qs["agent"]:
-                source = qs["agent"][0]
+            if "agent" in qs and qs["agent"] and qs["agent"][0].strip():
+                source = qs["agent"][0].strip()
             else:
                 for k, v in scope.get("headers", []):
                     if k.lower() == b"x-agent-source":
-                        source = v.decode("utf-8", errors="ignore")
+                        header_val = v.decode("utf-8", errors="ignore").strip()
+                        if header_val:
+                            source = header_val
                         break
         token = current_agent_source.set(source)
         try:
-            await inner(scope, receive, send)
+            path = str(scope.get("path", "")).rstrip("/")
+            if http_manager is not None and path.endswith("/mcp/http"):
+                await http_manager.handle_request(scope, receive, send)
+            else:
+                await inner(scope, receive, send)
         finally:
             current_agent_source.reset(token)
 

@@ -74,7 +74,6 @@ def test_mcp_compile_git_and_overleaf_tools(
     fake_gm = MagicMock()
     fake_gm.commit.return_value = "deadbeef"
     fake_gm.push.return_value = "ok"
-    fake_gm.auto_backup.return_value = "backup123"
     monkeypatch.setattr(mcp_server, "GitManager", lambda _p: fake_gm)
     commit_push = mcp_server.git_commit_and_push("Push test", push_remote=True)
     assert commit_push["pushed"] is True
@@ -85,8 +84,9 @@ def test_mcp_compile_git_and_overleaf_tools(
     fake_ol.push.return_value = ["main.tex"]
     monkeypatch.setattr(mcp_server, "OverleafClient", lambda: fake_ol)
 
+    (sample_git_repo / "main.tex").write_text("uncommitted\n", encoding="utf-8")
     pull_res = mcp_server.sync_pull_overleaf(auto_backup=True)
-    assert pull_res["backup_commit"] == "backup123"
+    assert pull_res["backup_commit"]
     assert pull_res["files"] == ["main.tex"]
 
     pull_nb = mcp_server.sync_pull_overleaf(auto_backup=False)

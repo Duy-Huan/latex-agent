@@ -178,7 +178,7 @@ def test_three_way_sync_first_run_creates_remote_branch_and_pushes_github(
     subprocess.run(["git", "remote", "add", "origin", str(bare)], cwd=sample_git_repo, check=True)
 
     def fake_pull(project_id: str, dest: Path, mirror: bool = True) -> list[str]:
-        return ["main.tex", "refs.bib"]
+        return ["main.tex", "refs.bib", "stale_remote.tex"]
 
     fake_ol = MagicMock(spec=OverleafClient)
     fake_ol.pull.side_effect = fake_pull

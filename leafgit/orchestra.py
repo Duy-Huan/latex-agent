@@ -3,14 +3,18 @@
 from __future__ import annotations
 
 import json
+import re
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
+from leafgit.fsutil import atomic_write_text
 from leafgit.git_ops import GitManager
 from leafgit.materials import MATERIALS_DIR_NAME, MaterialsManager
+
+_GIT_SHA_RE = re.compile(r"^[0-9a-fA-F]{7,40}$")
 
 OrchestraStage = Literal[
     "materials",
@@ -57,13 +61,13 @@ class PaperOrchestra:
         try:
             raw = json.loads(self.state_path.read_text(encoding="utf-8"))
             return OrchestraState.model_validate(raw)
-        except (json.JSONDecodeError, ValueError):
+        except (json.JSONDecodeError, ValueError, OSError):
             return OrchestraState()
 
     def _save(self, state: OrchestraState) -> OrchestraState:
         self.materials.ensure_structure()
         state.updated_at = datetime.now(UTC).isoformat()
-        self.state_path.write_text(state.model_dump_json(indent=2), encoding="utf-8")
+        atomic_write_text(self.state_path, state.model_dump_json(indent=2))
         return state
 
     def status(self) -> OrchestraState:
@@ -146,6 +150,19 @@ class PaperOrchestra:
         }
         return prompts[stage]
 
+    def _restore_checkpoint(self, sha: str) -> str:
+        """Bring the paper back to a checkpoint as a new commit; return the discarded state.
+
+        History is kept: nothing is lost, and the next Overleaf sync sees a normal change
+        instead of merging the rejected text back from a base that is ahead of HEAD.
+        """
+        self.git.auto_backup("pre-rollback")
+        discarded = self.git._run(["rev-parse", "--short", "HEAD"])
+        keep = [":(exclude).paper_materials", ":(exclude).leafgit"]
+        self.git._run(["restore", f"--source={sha}", "--staged", "--worktree", "--", ".", *keep])
+        self.git.commit(f"chore(orchestra): roll back to {sha}", add_all=False)
+        return discarded
+
     def record_review(
         self,
         verdict: str,
@@ -155,10 +172,13 @@ class PaperOrchestra:
     ) -> dict[str, Any]:
         """Step 5 (AgentReview): checkpoint improvements or rollback Git on degradation."""
         if verdict not in {"improvement", "neutral", "degradation"}:
-            raise ValueError(f"Invalid verdict: {verdict}")
+            raise ValueError(
+                f"Invalid verdict: {verdict}. Expected one of: improvement, neutral, degradation."
+            )
 
         state = self._load()
         rolled_back = False
+        backup_sha: str | None = None
         checkpoint_sha: str | None = None
 
         if verdict == "improvement":
@@ -170,7 +190,8 @@ class PaperOrchestra:
                 if checkpoint_sha is None:
                     logs = self.git.log(limit=1)
                     checkpoint_sha = logs[0]["sha"] if logs else None
-            state.last_good_checkpoint = checkpoint_sha
+            if checkpoint_sha is not None:
+                state.last_good_checkpoint = checkpoint_sha
             state.current_stage = "refinement"
         elif (
             verdict == "degradation"
@@ -178,7 +199,9 @@ class PaperOrchestra:
             and state.last_good_checkpoint
             and self.git.is_repo()
         ):
-            self.git._run(["reset", "--hard", state.last_good_checkpoint])
+            if not _GIT_SHA_RE.match(state.last_good_checkpoint):
+                raise ValueError(f"Invalid checkpoint SHA: {state.last_good_checkpoint!r}")
+            backup_sha = self._restore_checkpoint(state.last_good_checkpoint)
             rolled_back = True
 
         entry: dict[str, Any] = {
@@ -188,6 +211,7 @@ class PaperOrchestra:
             "feedback": feedback,
             "checkpoint_sha": checkpoint_sha or state.last_good_checkpoint,
             "rolled_back": rolled_back,
+            "backup_sha": backup_sha,
             "timestamp": datetime.now(UTC).isoformat(),
         }
         state.review_history.append(entry)

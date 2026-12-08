@@ -238,12 +238,23 @@
     <!-- Left Sidebar: File Tree -->
     <aside class="w-56 bg-slate-900 border-r border-slate-800 flex flex-col shrink-0">
       <div class="px-3 py-2 border-b border-slate-800 flex items-center justify-between">
-        <span class="text-xs font-semibold uppercase tracking-wider text-slate-400">Project Files</span>
+        <span class="text-xs font-semibold uppercase tracking-wider text-slate-400 truncate">Files</span>
         <div class="flex items-center gap-2">
-          <button onclick="promptNewFile()" class="text-xs text-emerald-400 hover:text-emerald-300 font-semibold" title="New file">+ New</button>
+          <button id="newFileBtn" onclick="showNewEntry('file')" class="text-emerald-400 hover:text-emerald-300" title="New file" aria-label="New file"><svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 3H6a1 1 0 0 0-1 1v16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V8z"/><path d="M14 3v5h5M12 11v6M9 14h6"/></svg></button>
+          <button id="newFolderBtn" onclick="showNewEntry('folder')" class="text-sky-400 hover:text-sky-300" title="New folder" aria-label="New folder"><svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6a1 1 0 0 1 1-1h5l2 2h9a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1z"/><path d="M12 10v6M9 13h6"/></svg></button>
+          <button id="uploadBtn" onclick="pickUpload()" class="text-slate-300 hover:text-white" title="Upload files" aria-label="Upload files"><svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 16V4M7 9l5-5 5 5M4 20h16"/></svg></button>
+          <input id="uploadInput" type="file" multiple class="hidden" onchange="uploadFiles(this.files)" />
           <button onclick="loadFiles()" class="text-xs text-slate-400 hover:text-emerald-400" title="Refresh files">↻</button>
         </div>
       </div>
+      <form id="newEntryForm" onsubmit="createEntry(event)" class="hidden px-2 py-1.5 border-b border-slate-800 space-y-1">
+        <input id="newEntryInput" autocomplete="off" spellcheck="false" onkeydown="if (event.key === 'Escape') hideNewEntry()" class="w-full bg-slate-950 border border-slate-700 rounded px-2 py-1 text-xs font-mono text-slate-100 focus:outline-none focus:border-emerald-500" />
+        <div class="flex justify-end gap-2 text-xs">
+          <button type="button" onclick="hideNewEntry()" class="text-slate-400 hover:text-slate-200">Cancel</button>
+          <button type="submit" class="text-emerald-400 hover:text-emerald-300 font-semibold">Create</button>
+        </div>
+      </form>
+      <div id="entryMenu" class="hidden fixed z-50 w-40 py-1 rounded-lg bg-slate-800 border border-slate-700 shadow-xl text-xs text-slate-200"></div>
       <ul id="fileList" class="flex-1 overflow-y-auto p-1.5 space-y-0.5 text-sm"></ul>
     </aside>
 
@@ -1415,11 +1426,31 @@
       }
     });
 
+    // Inline SVG: renders without emoji fonts and tells file types apart by shape and colour.
+    const svgIcon = (name, colour, body) =>
+      `<svg data-icon="${name}" class="w-4 h-4 shrink-0 ${colour}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${body}</svg>`;
+    const PAGE = '<path d="M14 3H6a1 1 0 0 0-1 1v16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V8z"/><path d="M14 3v5h5"/>';
+    const label = text => `<text x="12" y="17.5" text-anchor="middle" font-size="7" font-weight="700" fill="currentColor" stroke="none">${text}</text>`;
+    const FILE_ICONS = [
+      [/\.tex$/i, 'tex', 'text-emerald-400', PAGE + label('TeX')],
+      [/\.bib$/i, 'bib', 'text-amber-400', '<path d="M5 19V5a2 2 0 0 1 2-2h12v15H7a2 2 0 0 0-2 2 2 2 0 0 0 2 2h12"/><path d="M9 7h6"/>'],
+      [/\.(cls|sty|bst)$/i, 'style', 'text-sky-400', PAGE + '<path d="m10 12-2 3 2 3M14 12l2 3-2 3"/>'],
+      [/\.pdf$/i, 'pdf', 'text-rose-400', PAGE + label('PDF')],
+      [/\.(png|jpe?g|gif|webp|svg|eps)$/i, 'image', 'text-violet-400', '<rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="1.6"/><path d="m4 18 5-5 4 4 3-3 4 4"/>'],
+      [/\.(csv|tsv|xlsx?|dat)$/i, 'table', 'text-teal-300', '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 10h18M3 15h18M10 4v16"/>'],
+      [/\.(zip|gz|tar)$/i, 'archive', 'text-orange-300', '<path d="M4 7h16v13H4zM3 4h18v3H3zM10 11h4"/>'],
+      [/\.(md|txt)$/i, 'text', 'text-slate-300', PAGE + '<path d="M8 12h8M8 15h8M8 18h5"/>'],
+    ];
+
     function fileIcon(path) {
-      if (path.endsWith('.tex')) return '📄';
-      if (path.endsWith('.bib')) return '📚';
-      if (path.endsWith('.pdf')) return '📕';
-      return '📝';
+      const [, name, colour, body] = FILE_ICONS.find(([re]) => re.test(path)) || [null, 'file', 'text-slate-400', PAGE];
+      return svgIcon(name, colour, body);
+    }
+
+    function folderIcon(open) {
+      return open
+        ? svgIcon('folder-open', 'text-sky-400', '<path d="M3 19V6a1 1 0 0 1 1-1h5l2 2h8a1 1 0 0 1 1 1v2"/><path d="M3 19l3-9h16l-3 9z"/>')
+        : svgIcon('folder', 'text-sky-400', '<path fill="currentColor" fill-opacity="0.25" d="M3 6a1 1 0 0 1 1-1h5l2 2h9a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1z"/>');
     }
 
     async function loadProjects() {
@@ -1446,6 +1477,9 @@
     document.getElementById('projectSelect').addEventListener('change', async (e) => {
       if (!e.target.value) return;
       currentFile = null;
+      selectedFolder = '';
+      openFolders.clear();
+      hideNewEntry();
       await fetch(`/api/projects/${encodeURIComponent(e.target.value)}/activate`, { method: 'POST' });
       await loadFiles();
       await loadGitStatus();
@@ -1453,35 +1487,251 @@
       showToast(`Switched to ${e.target.value}`);
     });
 
+    // ── Project file tree (Overleaf-style) ──────────────────────────────────
+    const BUILD_FILE_RE = /\.(aux|bbl|blg|fdb_latexmk|fls|log|out|toc|lof|lot|nav|snm|synctex\.gz)$/i;
+    const BINARY_FILE_RE = /\.(pdf|png|jpe?g|gif|webp|eps|zip|gz|docx?|xlsx?|pptx?)$/i;
+    const openFolders = new Set();
+    let selectedFolder = '';
+    let treeData = { files: [], folders: [], main_tex: '' };
+    let newEntryKind = 'file';
+    let renamingPath = null;
+
+    const parentOf = path => path.includes('/') ? path.slice(0, path.lastIndexOf('/')) : '';
+    const nameOf = path => path.slice(path.lastIndexOf('/') + 1);
+    const joinPath = (folder, name) => folder ? `${folder}/${name}` : name;
+    const isInside = (path, folder) => path === folder || path.startsWith(`${folder}/`);
+
     async function loadFiles() {
       const res = await fetch('/api/files');
-      const ul = document.getElementById('fileList');
-      ul.innerHTML = '';
-      if (!res.ok) return;
-      const data = await res.json();
-      for (const f of data.files) {
-        const li = document.createElement('li');
-        li.innerHTML = `<button data-file="${f.path}" class="w-full text-left px-2 py-1.5 rounded hover:bg-slate-800 truncate flex items-center gap-1.5 ${
-          f.path === currentFile ? 'bg-slate-800 text-emerald-400 font-semibold' : 'text-slate-300'
-        }"><span>${fileIcon(f.path)}</span><span class="truncate">${f.path}</span></button>`;
-        li.onclick = () => openFile(f.path);
-        ul.appendChild(li);
+      if (!res.ok) {
+        document.getElementById('fileList').innerHTML = '';
+        return;
       }
-      if (!currentFile && data.main_tex) openFile(data.main_tex);
+      treeData = await res.json();
+      renderTree();
+      if (!currentFile && treeData.main_tex) openFile(treeData.main_tex);
     }
 
-    async function promptNewFile() {
-      const path = window.prompt('New file path (e.g. sections/intro.tex):');
-      if (!path) return;
-      await fetch('/api/files/content', {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ path, content: '% New LaTeX file\n' }),
-      });
-      await openFile(path);
+    function renderTree() {
+      const compiledPdf = treeData.main_tex.replace(/\.tex$/i, '.pdf');
+      const children = new Map();
+      const add = (path, isFolder) => {
+        const parent = parentOf(path);
+        if (!children.has(parent)) children.set(parent, []);
+        children.get(parent).push({ path, isFolder });
+      };
+      (treeData.folders || []).forEach(path => add(path, true));
+      treeData.files
+        .filter(f => !BUILD_FILE_RE.test(f.path) && f.path !== compiledPdf)
+        .forEach(f => add(f.path, false));
+
+      const ul = document.getElementById('fileList');
+      ul.innerHTML = '';
+      const walk = (folder, depth) => {
+        const entries = (children.get(folder) || []).sort((a, b) =>
+          (b.isFolder - a.isFolder) || nameOf(a.path).localeCompare(nameOf(b.path), undefined, { numeric: true }));
+        for (const entry of entries) {
+          ul.appendChild(treeRow(entry, depth));
+          if (entry.isFolder && openFolders.has(entry.path)) walk(entry.path, depth + 1);
+        }
+      };
+      walk('', 0);
+    }
+
+    function treeRow({ path, isFolder }, depth) {
+      const li = document.createElement('li');
+      const active = path === currentFile || (isFolder && path === selectedFolder);
+      const open = openFolders.has(path);
+      li.className = `group flex items-center rounded hover:bg-slate-800 ${active ? 'bg-slate-800' : ''}`;
+      li.draggable = true;
+      li.innerHTML = `
+        <button data-${isFolder ? 'folder' : 'file'}="${escHtml(path)}" title="${escHtml(path)}" style="padding-left:${6 + depth * 14}px"
+          class="flex-1 min-w-0 text-left py-1 pr-1 flex items-center gap-1.5 ${path === currentFile ? 'text-emerald-400 font-semibold' : 'text-slate-300'}">
+          <span class="w-3 text-[10px] text-slate-500">${isFolder ? (open ? '▼' : '▶') : ''}</span>
+          ${isFolder ? folderIcon(open) : fileIcon(path)}
+          <span class="truncate">${escHtml(nameOf(path))}</span>
+        </button>
+        <button data-menu="${escHtml(path)}" title="Actions" class="px-1.5 text-slate-500 hover:text-slate-100 opacity-0 group-hover:opacity-100 focus:opacity-100">⋮</button>`;
+      const [main, menu] = li.querySelectorAll('button');
+      main.onclick = () => {
+        if (!isFolder) {
+          selectedFolder = parentOf(path);
+          return openFile(path);
+        }
+        if (open) openFolders.delete(path);
+        else openFolders.add(path);
+        selectedFolder = path;
+        renderTree();
+      };
+      menu.onclick = event => { event.stopPropagation(); showEntryMenu(path, isFolder, event.clientX, event.clientY); };
+      li.oncontextmenu = event => { event.preventDefault(); showEntryMenu(path, isFolder, event.clientX, event.clientY); };
+      li.ondragstart = event => event.dataTransfer.setData('text/leafgit-path', path);
+      li.ondragover = event => { event.preventDefault(); event.stopPropagation(); };
+      li.ondrop = event => dropOnFolder(event, isFolder ? path : parentOf(path));
+      return li;
+    }
+
+    function dropOnFolder(event, folder) {
+      event.preventDefault();
+      event.stopPropagation();
+      if (event.dataTransfer.files.length) return uploadFiles(event.dataTransfer.files, folder);
+      const source = event.dataTransfer.getData('text/leafgit-path');
+      if (source && parentOf(source) !== folder) moveEntry(source, joinPath(folder, nameOf(source)));
+    }
+
+    const fileListEl = document.getElementById('fileList');
+    fileListEl.addEventListener('dragover', event => event.preventDefault());
+    fileListEl.addEventListener('drop', event => dropOnFolder(event, ''));
+    fileListEl.addEventListener('click', event => {
+      if (event.target === fileListEl) { selectedFolder = ''; renderTree(); }
+    });
+
+    function showEntryMenu(path, isFolder, x, y) {
+      const menu = document.getElementById('entryMenu');
+      menu.innerHTML = '';
+      const item = (label, action, tone = '') => {
+        const button = document.createElement('button');
+        button.textContent = label;
+        button.dataset.action = label;
+        button.className = `block w-full text-left px-3 py-1.5 hover:bg-slate-700 ${tone}`;
+        button.onclick = event => { event.stopPropagation(); action(button); };
+        menu.appendChild(button);
+      };
+      const close = () => menu.classList.add('hidden');
+      if (isFolder) {
+        item('New file', () => { close(); showNewEntry('file', path); });
+        item('New folder', () => { close(); showNewEntry('folder', path); });
+        item('Upload', () => { close(); pickUpload(path); });
+      } else {
+        item('Download', () => { close(); window.open(`/api/files/download?path=${encodeURIComponent(path)}`, '_blank'); });
+      }
+      item('Rename', () => { close(); showRename(path); });
+      item('Delete', button => {
+        if (button.dataset.armed) { close(); return deleteEntry(path); }
+        button.dataset.armed = '1';
+        button.textContent = 'Click again to delete';
+      }, 'text-rose-400');
+      menu.style.left = `${x}px`;
+      menu.style.top = `${Math.min(y, window.innerHeight - 190)}px`;
+      menu.classList.remove('hidden');
+    }
+    document.addEventListener('click', () => document.getElementById('entryMenu').classList.add('hidden'));
+
+    function showEntryForm(value, placeholder) {
+      const input = document.getElementById('newEntryInput');
+      input.placeholder = placeholder;
+      input.value = value;
+      document.getElementById('newEntryForm').classList.remove('hidden');
+      input.focus();
+    }
+
+    function showNewEntry(kind, folder = selectedFolder) {
+      newEntryKind = kind;
+      renamingPath = null;
+      selectedFolder = folder;
+      const where = folder ? ` in ${folder}/` : '';
+      showEntryForm('', (kind === 'folder' ? 'New folder name' : 'New file name') + where);
+    }
+
+    function showRename(path) {
+      renamingPath = path;
+      showEntryForm(nameOf(path), 'New name');
+    }
+
+    function hideNewEntry() {
+      document.getElementById('newEntryForm').classList.add('hidden');
+    }
+
+    async function fileRequest(url, options) {
+      const res = await fetch(url, options);
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        showToast(typeof data.detail === 'string' ? data.detail : 'File operation failed', true);
+        return null;
+      }
+      return data;
+    }
+
+    const jsonRequest = (method, body) => ({ method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+
+    function revealFolder(folder) {
+      for (let path = folder; path; path = parentOf(path)) openFolders.add(path);
+    }
+
+    async function createEntry(event) {
+      event.preventDefault();
+      const name = document.getElementById('newEntryInput').value.trim();
+      if (!name) return showToast('Enter a name', true);
+      if (renamingPath) {
+        if (await moveEntry(renamingPath, joinPath(parentOf(renamingPath), name))) hideNewEntry();
+        return;
+      }
+      const data = await fileRequest('/api/files', jsonRequest('POST', { path: joinPath(selectedFolder, name), kind: newEntryKind }));
+      if (!data) return;
+      hideNewEntry();
+      showToast(`Created ${data.created}`);
+      revealFolder(data.kind === 'folder' ? data.created : parentOf(data.created));
+      if (data.kind === 'folder') selectedFolder = data.created;
+      await loadFiles();
+      if (data.kind === 'file') await openFile(data.created);
+    }
+
+    async function moveEntry(path, newPath) {
+      const data = await fileRequest('/api/files', jsonRequest('PATCH', { path, new_path: newPath }));
+      if (!data) return false;
+      const moved = current => data.new_path + current.slice(data.path.length);
+      if (currentFile && isInside(currentFile, data.path)) {
+        currentFile = moved(currentFile);
+        document.getElementById('currentFileLabel').textContent = currentFile;
+      }
+      if (isInside(selectedFolder, data.path)) selectedFolder = moved(selectedFolder);
+      for (const folder of [...openFolders].filter(f => isInside(f, data.path))) {
+        openFolders.delete(folder);
+        openFolders.add(moved(folder));
+      }
+      revealFolder(parentOf(data.new_path));
+      showToast(`Moved to ${data.new_path}`);
+      await loadFiles();
+      return true;
+    }
+
+    async function deleteEntry(path) {
+      const data = await fileRequest(`/api/files?path=${encodeURIComponent(path)}`, { method: 'DELETE' });
+      if (!data) return;
+      if (currentFile && isInside(currentFile, data.deleted)) currentFile = null;
+      if (isInside(selectedFolder, data.deleted)) selectedFolder = parentOf(data.deleted);
+      showToast(`Deleted ${data.deleted}`);
+      await loadFiles();
+    }
+
+    let uploadFolder = '';
+
+    function pickUpload(folder = selectedFolder) {
+      uploadFolder = folder;
+      document.getElementById('uploadInput').click();
+    }
+
+    async function uploadFiles(files, folder = uploadFolder) {
+      let count = 0;
+      for (const file of [...files]) {
+        const body = new FormData();
+        body.append('file', file);
+        if (await fileRequest(`/api/files/upload?folder=${encodeURIComponent(folder)}`, { method: 'POST', body })) count++;
+      }
+      document.getElementById('uploadInput').value = '';
+      if (!count) return;
+      revealFolder(folder);
+      showToast(`Uploaded ${count} file(s)`);
+      await loadFiles();
     }
 
     async function openFile(path) {
+      // Loading a binary into the text editor and saving it back would corrupt it.
+      if (BINARY_FILE_RE.test(path)) {
+        window.open(`/api/files/download?path=${encodeURIComponent(path)}`, '_blank');
+        return;
+      }
+      revealFolder(parentOf(path));
       const res = await fetch(`/api/files/content?path=${encodeURIComponent(path)}`);
       if (!res.ok) return;
       const data = await res.json();
@@ -1515,15 +1765,15 @@
         document.getElementById('compileStatusLabel').textContent = `Compiled in ${data.duration_ms}ms`;
         document.getElementById('compileStatusLabel').className = 'text-emerald-400 font-semibold';
         diag.innerHTML = `<div class="text-emerald-400">✓ Compiled successfully with ${data.engine} in ${data.duration_ms}ms (${data.warnings.length} warnings)</div>` +
-          (data.warnings || []).map(w => `<div class="text-amber-300">⚠ line ${w.line || '?'}: ${w.message}</div>`).join('');
+          (data.warnings || []).map(w => `<div class="text-amber-300">⚠ line ${w.line || '?'}: ${escHtml(w.message)}</div>`).join('');
         await refreshPdf();
         showToast('Compiled successfully');
       } else {
         document.getElementById('compileStatusLabel').textContent = 'Compile failed';
         document.getElementById('compileStatusLabel').className = 'text-rose-400 font-semibold';
         diag.innerHTML = (data.errors || [])
-          .map(e => `<div class="text-rose-400">✗ ${e.file || ''}:${e.line || '?'} — ${e.message}</div>`)
-          .join('') || `<pre class="text-rose-300">${data.raw_log_excerpt || 'Error'}</pre>`;
+          .map(e => `<div class="text-rose-400">✗ ${escHtml(e.file)}:${e.line || '?'} — ${escHtml(e.message)}</div>`)
+          .join('') || `<pre class="text-rose-300">${escHtml(data.raw_log_excerpt || 'Error')}</pre>`;
         showToast('Compilation failed — see diagnostics', true);
       }
     }
@@ -1917,7 +2167,8 @@
         return showToast(err.detail || 'Overleaf push failed', true);
       }
       const data = await res.json();
-      showToast(`Pushed ${data.files.length} file(s) to Overleaf`);
+      const kept = (data.kept_remote || []).length;
+      showToast(`Pushed ${data.files.length} file(s) to Overleaf` + (kept ? `; ${kept} file(s) only on Overleaf were left there` : ''));
     }
 
     async function loadGitStatus() {
@@ -2276,14 +2527,13 @@
                 : 'bg-sky-950/70 text-sky-300 border-sky-700/50';
               const isUrl = raw.startsWith('http');
               const icon = raw.endsWith('.pdf') ? '📄' : (isUrl ? '🔗' : '📝');
-              const delKey = encodeURIComponent(s.remote_id || raw);
               return `
                 <div class="flex items-center gap-2 px-2.5 py-2 rounded-xl bg-[#15161b] hover:bg-[#22242c] border border-zinc-800/80 transition group">
                   <input type="checkbox" checked class="accent-sky-500 shrink-0" />
                   <span class="shrink-0">${icon}</span>
                   <span class="truncate text-zinc-200 flex-1 min-w-0" title="${escHtml(raw)}">${escHtml(title)}</span>
                   <span class="text-[9px] px-1.5 py-0.5 rounded border shrink-0 ${originCls}">${origin}</span>
-                  <button type="button" onclick="deleteNotebookLMSource(decodeURIComponent('${delKey}'))" class="text-zinc-500 hover:text-rose-400 text-[11px] shrink-0" title="Remove source">✕</button>
+                  <button type="button" onclick="deleteNotebookLMSource(${jsArg(s.remote_id || raw)})" class="text-zinc-500 hover:text-rose-400 text-[11px] shrink-0" title="Remove source">✕</button>
                 </div>`;
             }).join('')
           : '<div class="text-zinc-500 px-2 py-4 text-center text-[11px]">No sources synced yet.<br/>Click <strong>⇄ 2-Way Sync</strong> or <strong>+ Add source</strong>.</div>';
@@ -2328,7 +2578,7 @@
               <div class="p-3 rounded-xl bg-[#15161b] border border-zinc-800/90 space-y-1.5">
                 <div class="flex items-center justify-between gap-2">
                   <span class="font-semibold text-zinc-100 truncate">${escHtml(n.title)}</span>
-                  <button type="button" onclick="deleteStudioNote('${escHtml(n.id)}')" class="text-zinc-500 hover:text-rose-400 text-[11px]" title="Delete note">✕</button>
+                  <button type="button" onclick="deleteStudioNote(${jsArg(n.id)})" class="text-zinc-500 hover:text-rose-400 text-[11px]" title="Delete note">✕</button>
                 </div>
                 <div class="text-[11px] text-zinc-400 whitespace-pre-wrap line-clamp-4">${escHtml(n.content)}</div>
               </div>`).join('')
@@ -2472,7 +2722,7 @@
       const data = await res.json();
       bibEntriesCache = data.entries || [];
       sel.innerHTML = (data.bib_files || ['refs.bib'])
-        .map(f => `<option value="${f}" ${f === data.bib_file ? 'selected' : ''}>${f}</option>`)
+        .map(f => `<option value="${escHtml(f)}" ${f === data.bib_file ? 'selected' : ''}>${escHtml(f)}</option>`)
         .join('');
       document.getElementById('bibCountBadge').textContent = `${bibEntriesCache.length} entries`;
       renderBibCards();
@@ -2481,6 +2731,9 @@
         selectBibEntry(keep || bibEntriesCache[0]);
       }
     }
+
+    // Links from .bib files and external APIs: escape, and never allow javascript: URLs.
+    const safeUrl = url => /^https?:\/\//i.test(url || '') ? escHtml(url) : '#';
 
     function renderBibCards() {
       const q = (document.getElementById('bibFilterInput').value || '').toLowerCase();
@@ -2495,25 +2748,25 @@
       box.innerHTML = filtered.map(e => {
         const active = selectedBibEntry && selectedBibEntry.cite_key === e.cite_key;
         const cleanTitle = (e.title || e.cite_key).replace(/[{}]/g, '');
-        return `<div data-bib-key="${e.cite_key}" onclick="selectBibByKey('${e.cite_key.replace(/'/g, "\\'")}')" class="p-3 rounded-lg border cursor-pointer transition ${
+        return `<div data-bib-key="${escHtml(e.cite_key)}" onclick="selectBibByKey(${jsArg(e.cite_key)})" class="p-3 rounded-lg border cursor-pointer transition ${
           active
             ? 'bg-slate-800/90 border-emerald-500/70'
             : 'bg-slate-950 border-slate-800 hover:border-slate-700'
         }">
           <div class="flex items-center justify-between gap-2 flex-wrap">
             <div class="flex items-center gap-1.5">
-              <span class="px-1.5 py-0.5 rounded bg-emerald-950 border border-emerald-700/60 text-emerald-300 font-mono text-[11px] font-semibold">\\cite{${e.cite_key}}</span>
-              <span class="px-1.5 py-0.5 rounded bg-slate-800 text-slate-300 text-[10px]">@${e.entry_type}</span>
-              ${e.year ? `<span class="px-1.5 py-0.5 rounded bg-amber-950/70 text-amber-300 text-[10px]">${e.year}</span>` : ''}
+              <span class="px-1.5 py-0.5 rounded bg-emerald-950 border border-emerald-700/60 text-emerald-300 font-mono text-[11px] font-semibold">\\cite{${escHtml(e.cite_key)}}</span>
+              <span class="px-1.5 py-0.5 rounded bg-slate-800 text-slate-300 text-[10px]">@${escHtml(e.entry_type)}</span>
+              ${e.year ? `<span class="px-1.5 py-0.5 rounded bg-amber-950/70 text-amber-300 text-[10px]">${escHtml(e.year)}</span>` : ''}
             </div>
             <div class="flex items-center gap-1.5" onclick="event.stopPropagation()">
-              <button onclick="copyCiteKey('${e.cite_key.replace(/'/g, "\\'")}')" class="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-[11px] text-slate-200">📋 Copy</button>
-              <a href="${e.scholar_url}" target="_blank" rel="noopener" class="px-2 py-0.5 rounded bg-sky-900/60 hover:bg-sky-800 border border-sky-700/50 text-[11px] text-sky-200">🎓 Scholar ↗</a>
-              ${e.url ? `<a href="${e.url}" target="_blank" rel="noopener" class="px-2 py-0.5 rounded bg-indigo-900/60 hover:bg-indigo-800 border border-indigo-700/50 text-[11px] text-indigo-200">🔗 Paper ↗</a>` : ''}
+              <button onclick="copyCiteKey(${jsArg(e.cite_key)})" class="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-[11px] text-slate-200">📋 Copy</button>
+              <a href="${safeUrl(e.scholar_url)}" target="_blank" rel="noopener" class="px-2 py-0.5 rounded bg-sky-900/60 hover:bg-sky-800 border border-sky-700/50 text-[11px] text-sky-200">🎓 Scholar ↗</a>
+              ${e.url ? `<a href="${safeUrl(e.url)}" target="_blank" rel="noopener" class="px-2 py-0.5 rounded bg-indigo-900/60 hover:bg-indigo-800 border border-indigo-700/50 text-[11px] text-indigo-200">🔗 Paper ↗</a>` : ''}
             </div>
           </div>
-          <div class="text-sm font-semibold text-slate-100 mt-1.5">${cleanTitle}</div>
-          <div class="text-xs text-slate-400 mt-0.5">${e.author || 'Unknown author'}${e.venue ? ` • <span class="text-slate-300 italic">${e.venue}</span>` : ''}</div>
+          <div class="text-sm font-semibold text-slate-100 mt-1.5">${escHtml(cleanTitle)}</div>
+          <div class="text-xs text-slate-400 mt-0.5">${escHtml(e.author || 'Unknown author')}${e.venue ? ` • <span class="text-slate-300 italic">${escHtml(e.venue)}</span>` : ''}</div>
         </div>`;
       }).join('');
     }
@@ -2529,14 +2782,14 @@
       document.getElementById('bibDetailTitle').textContent = cleanTitle;
       document.getElementById('bibDetailMeta').textContent = `${entry.author || 'Unknown author'} (${entry.year || 'n.d.'}) • ${entry.venue || entry.entry_type}`;
       const links = [
-        `<a href="${entry.scholar_url}" target="_blank" rel="noopener" class="px-2.5 py-1 rounded bg-sky-800 hover:bg-sky-700 text-xs font-semibold text-white">🎓 Open on Google Scholar ↗</a>`,
-        `<button onclick="copyCiteKey('${entry.cite_key.replace(/'/g, "\\'")}')" class="px-2.5 py-1 rounded bg-slate-800 hover:bg-slate-700 text-xs text-slate-200">📋 Copy \\cite{${entry.cite_key}}</button>`,
+        `<a href="${safeUrl(entry.scholar_url)}" target="_blank" rel="noopener" class="px-2.5 py-1 rounded bg-sky-800 hover:bg-sky-700 text-xs font-semibold text-white">🎓 Open on Google Scholar ↗</a>`,
+        `<button onclick="copyCiteKey(${jsArg(entry.cite_key)})" class="px-2.5 py-1 rounded bg-slate-800 hover:bg-slate-700 text-xs text-slate-200">📋 Copy \\cite{${escHtml(entry.cite_key)}}</button>`,
       ];
       if (entry.url) {
-        links.push(`<a href="${entry.url}" target="_blank" rel="noopener" class="px-2.5 py-1 rounded bg-indigo-800 hover:bg-indigo-700 text-xs font-semibold text-white">🔗 Open Paper Link ↗</a>`);
+        links.push(`<a href="${safeUrl(entry.url)}" target="_blank" rel="noopener" class="px-2.5 py-1 rounded bg-indigo-800 hover:bg-indigo-700 text-xs font-semibold text-white">🔗 Open Paper Link ↗</a>`);
       }
       if (entry.doi) {
-        links.push(`<a href="https://doi.org/${entry.doi}" target="_blank" rel="noopener" class="px-2.5 py-1 rounded bg-slate-800 hover:bg-slate-700 text-xs text-emerald-300">DOI ↗</a>`);
+        links.push(`<a href="https://doi.org/${escHtml(entry.doi)}" target="_blank" rel="noopener" class="px-2.5 py-1 rounded bg-slate-800 hover:bg-slate-700 text-xs text-emerald-300">DOI ↗</a>`);
       }
       document.getElementById('bibDetailLinks').innerHTML = links.join('');
       document.getElementById('bibRawEditor').value = entry.raw_bibtex || '';
@@ -2564,8 +2817,8 @@
       document.getElementById('bibDetailTitle').textContent = data.title || query;
       document.getElementById('bibDetailMeta').textContent = 'Fetched from Google Scholar — click Save / Add Entry to store in .bib';
       document.getElementById('bibDetailLinks').innerHTML =
-        `<a href="${data.scholar_url}" target="_blank" rel="noopener" class="px-2.5 py-1 rounded bg-sky-800 hover:bg-sky-700 text-xs font-semibold text-white">🎓 Open on Google Scholar ↗</a>` +
-        (data.paper_url ? `<a href="${data.paper_url}" target="_blank" rel="noopener" class="px-2.5 py-1 rounded bg-indigo-800 hover:bg-indigo-700 text-xs font-semibold text-white">🔗 Open Paper ↗</a>` : '');
+        `<a href="${safeUrl(data.scholar_url)}" target="_blank" rel="noopener" class="px-2.5 py-1 rounded bg-sky-800 hover:bg-sky-700 text-xs font-semibold text-white">🎓 Open on Google Scholar ↗</a>` +
+        (data.paper_url ? `<a href="${safeUrl(data.paper_url)}" target="_blank" rel="noopener" class="px-2.5 py-1 rounded bg-indigo-800 hover:bg-indigo-700 text-xs font-semibold text-white">🔗 Open Paper ↗</a>` : '');
       document.getElementById('bibRawEditor').value = data.bibtex;
       showToast('Fetched official Google Scholar BibTeX!');
     }
@@ -2650,12 +2903,12 @@
       const d = await res.json();
       box.innerHTML = `
         <div class="flex items-center justify-between text-indigo-300 font-semibold">
-          <span>📖 ${d.title || d.cite_key}</span>
+          <span>📖 ${escHtml(d.title || d.cite_key)}</span>
           <span>Citations: ${d.citation_count || 0} ${d.pdf_cached ? '• PDF Cached ✓' : ''}</span>
         </div>
-        ${d.tldr ? `<div class="text-emerald-300"><strong>TLDR:</strong> ${d.tldr}</div>` : ''}
-        ${d.abstract ? `<div class="text-slate-300"><strong>Abstract:</strong> ${d.abstract}</div>` : '<div class="text-slate-500">No abstract cached yet — click Enrich (Semantic Scholar).</div>'}
-        ${d.pdf_text_excerpt ? `<pre class="text-[10px] text-slate-400 whitespace-pre-wrap mt-1">${d.pdf_text_excerpt.slice(0, 800)}</pre>` : ''}
+        ${d.tldr ? `<div class="text-emerald-300"><strong>TLDR:</strong> ${escHtml(d.tldr)}</div>` : ''}
+        ${d.abstract ? `<div class="text-slate-300"><strong>Abstract:</strong> ${escHtml(d.abstract)}</div>` : '<div class="text-slate-500">No abstract cached yet — click Enrich (Semantic Scholar).</div>'}
+        ${d.pdf_text_excerpt ? `<pre class="text-[10px] text-slate-400 whitespace-pre-wrap mt-1">${escHtml(d.pdf_text_excerpt.slice(0, 800))}</pre>` : ''}
       `;
     }
 
@@ -2730,7 +2983,7 @@
       list.innerHTML = filtered.map(m => {
         const pm = providerMeta(m.provider);
         const sel = m.id === currentId;
-        return `<button type="button" data-model-id="${escHtml(m.id)}" onclick="selectPoolModel('${escHtml(m.id)}')" class="w-full text-left p-2.5 rounded-xl border transition flex items-start gap-2.5 ${
+        return `<button type="button" data-model-id="${escHtml(m.id)}" onclick="selectPoolModel(${jsArg(m.id)})" class="w-full text-left p-2.5 rounded-xl border transition flex items-start gap-2.5 ${
           sel ? 'bg-[#25252d] border-zinc-500' : 'bg-[#131317] hover:bg-[#1e1e25] border-zinc-800/80'
         }">
           <span class="mt-0.5 text-sm ${pm.text}">${pm.icon}</span>
@@ -2768,8 +3021,13 @@
       }
     });
 
+    // For values inside inline handlers: HTML escaping alone is undone before the JS runs.
+    function jsArg(value) {
+      return escHtml(JSON.stringify(String(value || '')));
+    }
+
     function escHtml(str) {
-      return String(str || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+      return String(str || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
     }
 
     function openImageLightbox(url) {
@@ -2782,9 +3040,10 @@
     }
 
     function copyMcpSseUrl(agent) {
-      const url = `${location.origin}/mcp/sse?agent=${agent}`;
+      const transport = agent === 'agy' ? 'http' : 'sse';  // agy has no SSE client
+      const url = `${location.origin}/mcp/${transport}?agent=${agent}`;
       navigator.clipboard?.writeText(url);
-      showToast(`Copied MCP SSE URL: ${url}`);
+      showToast(`Copied MCP URL: ${url}`);
     }
 
     function renderWelcomeCanvas() {
@@ -2942,7 +3201,7 @@
       if (!attachments || !attachments.length) return '';
       return `<div class="flex flex-wrap gap-2 mb-2.5">${attachments.map(a => {
         if (a.is_image && a.url) {
-          return `<img src="${escHtml(a.url)}" alt="${escHtml(a.original_name || a.filename)}" onclick="openImageLightbox('${escHtml(a.url)}')" class="h-24 max-w-[200px] object-cover rounded-xl border border-zinc-700/80 cursor-zoom-in hover:opacity-90 transition" />`;
+          return `<img src="${escHtml(a.url)}" alt="${escHtml(a.original_name || a.filename)}" onclick="openImageLightbox(${jsArg(a.url)})" class="h-24 max-w-[200px] object-cover rounded-xl border border-zinc-700/80 cursor-zoom-in hover:opacity-90 transition" />`;
         }
         return `<a href="${escHtml(a.url || '#')}" target="_blank" rel="noopener" class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-[#18181c] border border-zinc-700/80 text-[11px] text-zinc-200 hover:border-zinc-500">
           <span>📄</span><span class="max-w-[160px] truncate">${escHtml(a.original_name || a.filename)}</span>
@@ -3027,7 +3286,7 @@
         `<button id="btnCopyHandoff" onclick="copySessionHandoff(${s.id})" class="px-2.5 py-1 rounded-xl bg-[#1c1c21] hover:bg-[#27272e] border border-zinc-700/80 text-[11px] text-zinc-300" title="Copy cross-device resume context">📋 Handoff</button>`,
       ];
       if (s.commit_sha) {
-        links.push(`<button onclick="viewCommitDiff('${escHtml(s.commit_sha)}')" class="px-2.5 py-1 rounded-xl bg-[#1c1c21] hover:bg-[#27272e] border border-zinc-700/80 text-[11px] font-mono text-amber-300">Diff ${escHtml(s.commit_sha.slice(0, 7))}</button>`);
+        links.push(`<button onclick="viewCommitDiff(${jsArg(s.commit_sha)})" class="px-2.5 py-1 rounded-xl bg-[#1c1c21] hover:bg-[#27272e] border border-zinc-700/80 text-[11px] font-mono text-amber-300">Diff ${escHtml(s.commit_sha.slice(0, 7))}</button>`);
       }
       if (s.remote_url) {
         const isClaudeWeb = s.remote_url.includes('claude.ai');
@@ -3036,9 +3295,9 @@
         const cls = isClaudeWeb
           ? 'bg-[#2a1f1a] hover:bg-[#382720] border-[#d97757]/50 text-[#f2a68d]'
           : (isCodexWeb ? 'bg-[#122620] hover:bg-[#18352c] border-emerald-500/50 text-emerald-300' : 'bg-[#132430] hover:bg-[#193040] border-sky-500/50 text-sky-300');
-        links.push(`<button id="activeRemoteWebLink" type="button" onclick="openNativeSessionPopup('${escHtml(s.remote_url)}', '${escHtml(s.agent_name)}')" class="px-2.5 py-1 rounded-xl border text-[11px] font-medium transition ${cls}" title="Open ONLY this single session in a side-by-side native popup window">↗ ${label}</button>`);
+        links.push(`<button id="activeRemoteWebLink" type="button" onclick="openNativeSessionPopup(${jsArg(s.remote_url)}, ${jsArg(s.agent_name)})" class="px-2.5 py-1 rounded-xl border text-[11px] font-medium transition ${cls}" title="Open ONLY this single session in a side-by-side native popup window">↗ ${label}</button>`);
       } else {
-        links.push(`<button onclick="openRemoteConnectModal('${escHtml(s.agent_name)}')" class="px-2.5 py-1 rounded-xl bg-[#1c1c21] hover:bg-[#27272e] border border-zinc-700/80 text-[11px] text-zinc-300">🔗 Bind Remote</button>`);
+        links.push(`<button onclick="openRemoteConnectModal(${jsArg(s.agent_name)})" class="px-2.5 py-1 rounded-xl bg-[#1c1c21] hover:bg-[#27272e] border border-zinc-700/80 text-[11px] text-zinc-300">🔗 Bind Remote</button>`);
       }
       document.getElementById('agentDetailLinks').innerHTML = links.join('');
       document.getElementById('agentCommitDiffBox').classList.add('hidden');
@@ -3200,7 +3459,7 @@
           ? escHtml(latest.session_title)
           : (livePty ? `PTY: ${escHtml(livePty.command)}` : 'No active mapped session');
         const actionBtn = remote
-          ? `<button type="button" onclick="openNativeSessionPopup('${escHtml(remote.url)}', '${p}')" class="px-1.5 py-0.5 rounded bg-zinc-800 hover:bg-zinc-700 text-[10px] text-zinc-200 shrink-0">Pop-out ↗</button>`
+          ? `<button type="button" onclick="openNativeSessionPopup(${jsArg(remote.url)}, ${jsArg(p)})" class="px-1.5 py-0.5 rounded bg-zinc-800 hover:bg-zinc-700 text-[10px] text-zinc-200 shrink-0">Pop-out ↗</button>`
           : (latest ? `<button type="button" onclick="selectAgentSession(${latest.id})" class="px-1.5 py-0.5 rounded bg-zinc-800 hover:bg-zinc-700 text-[10px] text-zinc-300 shrink-0">Focus</button>` : '');
         return `
           <div class="p-2.5 rounded-xl bg-[#101014] border border-zinc-800/90 space-y-1">
@@ -3258,7 +3517,7 @@
         const ctxRes = await fetch(`/api/agent/sessions/${selectedAgentSessionId}/context`).catch(() => null);
         const mods = ctxRes && ctxRes.ok ? ((await ctxRes.json()).modified_files || []) : [];
         filesBox.innerHTML = mods.length
-          ? mods.map(f => `<button type="button" onclick="switchTab('ide'); openFile('${escHtml(f)}')" class="w-full text-left px-2 py-1 rounded-lg bg-[#101014] hover:bg-zinc-800 border border-zinc-800/80 text-zinc-300 truncate transition">${escHtml(f)}</button>`).join('')
+          ? mods.map(f => `<button type="button" onclick="switchTab('ide'); openFile(${escHtml(JSON.stringify(f))})" class="w-full text-left px-2 py-1 rounded-lg bg-[#101014] hover:bg-zinc-800 border border-zinc-800/80 text-zinc-300 truncate transition">${escHtml(f)}</button>`).join('')
           : '<div class="text-zinc-600">No files modified via MCP yet.</div>';
       } else if (filesBox) {
         filesBox.innerHTML = '<div class="text-zinc-600">Select a session to inspect touched files.</div>';
@@ -3454,7 +3713,7 @@
           `<span class="font-mono text-zinc-600">Esc to close</span>` +
         `</div>` +
         matches.map(c => `
-          <button type="button" data-slash-cmd="${escHtml(c.cmd)}" onclick="pickSlashCommand('${escHtml(c.cmd)}')" class="w-full text-left px-2.5 py-1.5 rounded-xl hover:bg-zinc-800/90 flex items-center justify-between gap-3 transition">
+          <button type="button" data-slash-cmd="${escHtml(c.cmd)}" onclick="pickSlashCommand(${jsArg(c.cmd)})" class="w-full text-left px-2.5 py-1.5 rounded-xl hover:bg-zinc-800/90 flex items-center justify-between gap-3 transition">
             <span class="font-mono text-xs font-semibold text-amber-300 shrink-0">${escHtml(c.cmd)}</span>
             <span class="text-[11px] text-zinc-400 truncate">${escHtml(c.desc)}</span>
           </button>`).join('');
@@ -3754,11 +4013,11 @@
         document.getElementById('materialsCountBadge').textContent = `${mats.length} files`;
         document.getElementById('materialsList').innerHTML = mats.map(m =>
           `<li class="flex items-center justify-between gap-2 p-2 rounded bg-slate-950 border border-slate-800 hover:border-slate-700">
-            <button onclick="openMaterial('${m.kind}', '${m.name.replace(/'/g, "\\'")}')" class="text-left flex-1 truncate">
+            <button onclick="openMaterial(${jsArg(m.kind)}, ${jsArg(m.name)})" class="text-left flex-1 truncate">
               <span class="px-1.5 py-0.5 rounded bg-slate-800 text-sky-300 text-[10px] mr-1.5">${m.kind}</span>
               <span class="text-slate-100">${m.name}</span>
             </button>
-            <button onclick="deleteMaterial('${m.kind}', '${m.name.replace(/'/g, "\\'")}')" class="text-rose-400 hover:text-rose-300 text-[11px]">✕</button>
+            <button onclick="deleteMaterial(${jsArg(m.kind)}, ${jsArg(m.name)})" class="text-rose-400 hover:text-rose-300 text-[11px]">✕</button>
           </li>`
         ).join('');
       }
@@ -3865,11 +4124,11 @@
         const repoSkills = skills.filter(s => !s.locked && s.source !== 'core');
         document.getElementById('skillsCountBadge').textContent = `${coreSkills.length} core · ${repoSkills.length} repo`;
         document.getElementById('coreSkillsPillList').innerHTML = coreSkills.map(s =>
-          `<button onclick="openSkill('${escHtml(s.name)}', true)" class="px-2 py-1 rounded bg-slate-950 hover:bg-slate-800 border border-zinc-700 text-zinc-300 font-mono">🔒 ${escHtml(s.name)}</button>`
+          `<button onclick="openSkill(${jsArg(s.name)}, true)" class="px-2 py-1 rounded bg-slate-950 hover:bg-slate-800 border border-zinc-700 text-zinc-300 font-mono">🔒 ${escHtml(s.name)}</button>`
         ).join('');
         document.getElementById('skillsPillList').innerHTML = repoSkills.length
           ? repoSkills.map(s =>
-              `<button onclick="openSkill('${escHtml(s.name)}', false)" class="px-2 py-1 rounded bg-slate-950 hover:bg-slate-800 border border-purple-700/70 text-purple-200 font-mono">${escHtml(s.name)}</button>`
+              `<button onclick="openSkill(${jsArg(s.name)}, false)" class="px-2 py-1 rounded bg-slate-950 hover:bg-slate-800 border border-purple-700/70 text-purple-200 font-mono">${escHtml(s.name)}</button>`
             ).join('')
           : '<span class="text-slate-500 text-[11px]">No custom repo skills yet — click + Add Repo Skill or let AI save one.</span>';
         if (!selectedSkillName && skills.length) {
@@ -3881,7 +4140,7 @@
         const rd = await rRes.json();
         const reviews = rd.reviews || [];
         document.getElementById('reviewRoundList').innerHTML = reviews.map(r =>
-          `<button onclick="openReviewMatrix('${escHtml(r.name)}')" class="px-2 py-0.5 rounded bg-slate-950 hover:bg-slate-800 border border-amber-700/60 text-amber-200 font-mono">${escHtml(r.name)}${r.has_matrix ? ' ✓' : ''}</button>`
+          `<button onclick="openReviewMatrix(${jsArg(r.name)})" class="px-2 py-0.5 rounded bg-slate-950 hover:bg-slate-800 border border-amber-700/60 text-amber-200 font-mono">${escHtml(r.name)}${r.has_matrix ? ' ✓' : ''}</button>`
         ).join('') || '<span class="text-slate-500">No reviews imported</span>';
         if (reviews.length) {
           openReviewMatrix(activeReviewFile && reviews.some(r => r.name === activeReviewFile) ? activeReviewFile : reviews[0].name);
@@ -4033,7 +4292,7 @@
           <td class="p-2 font-mono text-sky-300">${escHtml(r.target_location || 'TBD')}</td>
           <td class="p-2 space-y-1">
             <div>${escHtml(r.response_plan || '')}</div>
-            ${cid ? `<button type="button" onclick="autoFixReviewItem('${escHtml(cid)}')" class="px-2 py-0.5 rounded bg-amber-800/80 hover:bg-amber-700 text-[10px] text-amber-100 font-medium">🤖 Auto-Fix</button>` : ''}
+            ${cid ? `<button type="button" onclick="autoFixReviewItem(${jsArg(cid)})" class="px-2 py-0.5 rounded bg-amber-800/80 hover:bg-amber-700 text-[10px] text-amber-100 font-medium">🤖 Auto-Fix</button>` : ''}
           </td>
         </tr>`;
       }).join('') : '<tr><td colspan="4" class="p-3 text-slate-500">Click ⚡ Parse &amp; Triage to extract reviewer items, or call apply_reviewer_revision via MCP.</td></tr>';
@@ -4078,8 +4337,8 @@
             <div class="flex items-center justify-between gap-2">
               <span class="text-[10px] font-semibold text-amber-300">${escHtml(h.op.toUpperCase())} · ${escHtml(range)}</span>
               <div class="flex items-center gap-1.5">
-                <button type="button" onclick="selectLinesInEditor('${escHtml(currentFile)}', ${Math.max(1, h.new_start)}, ${Math.max(1, h.new_end || h.new_start)})" class="px-1.5 py-0.5 rounded bg-zinc-800 hover:bg-zinc-700 text-[10px] text-zinc-300">↗ Jump</button>
-                <button type="button" data-revert-hunk="${escHtml(h.hunk_id)}" onclick="revertSingleDiffHunk('${escHtml(h.hunk_id)}')" class="px-2 py-0.5 rounded bg-rose-950 hover:bg-rose-900 border border-rose-700/70 text-[10px] text-rose-200 font-semibold">↩ Revert</button>
+                <button type="button" onclick="selectLinesInEditor(${escHtml(JSON.stringify(currentFile))}, ${Math.max(1, h.new_start)}, ${Math.max(1, h.new_end || h.new_start)})" class="px-1.5 py-0.5 rounded bg-zinc-800 hover:bg-zinc-700 text-[10px] text-zinc-300">↗ Jump</button>
+                <button type="button" data-revert-hunk="${escHtml(h.hunk_id)}" onclick="revertSingleDiffHunk(${jsArg(h.hunk_id)})" class="px-2 py-0.5 rounded bg-rose-950 hover:bg-rose-900 border border-rose-700/70 text-[10px] text-rose-200 font-semibold">↩ Revert</button>
               </div>
             </div>
             <div class="whitespace-pre-wrap leading-relaxed">${inlineHtml}</div>
@@ -4235,8 +4494,8 @@
         const actions = isYou
           ? ''
           : `<div class="flex items-center gap-1.5 pt-1">
-              <button type="button" onclick="previewWorktreeDiff('${escHtml(wt.branch)}')" class="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 border border-slate-700 text-[11px] text-sky-300">👁 Diff vs Mine</button>
-              <button type="button" onclick="mergeWorktreeBranch('${escHtml(wt.branch)}')" class="px-2 py-0.5 rounded bg-emerald-800 hover:bg-emerald-700 text-[11px] text-white font-medium">🔀 Merge into Mine</button>
+              <button type="button" onclick="previewWorktreeDiff(${jsArg(wt.branch)})" class="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 border border-slate-700 text-[11px] text-sky-300">👁 Diff vs Mine</button>
+              <button type="button" onclick="mergeWorktreeBranch(${jsArg(wt.branch)})" class="px-2 py-0.5 rounded bg-emerald-800 hover:bg-emerald-700 text-[11px] text-white font-medium">🔀 Merge into Mine</button>
             </div>`;
         return `
           <div class="p-3 rounded-lg bg-slate-950 border ${!isYou && f !== 'synced' ? 'border-amber-600/60' : 'border-slate-800'} space-y-1.5">
@@ -4393,9 +4652,9 @@
                 </div>
                 <div class="text-[10px] text-zinc-400 truncate">${escHtml(w.prompt || '')}</div>
                 <div class="flex items-center gap-1 pt-0.5">
-                  <button type="button" onclick="syncOrcaWorker('${escHtml(w.dispatch_id)}')" class="px-1.5 py-0.5 rounded bg-zinc-800 hover:bg-zinc-700 text-[10px] text-sky-300">↻ Sync</button>
-                  ${w.branch ? `<button type="button" onclick="mergeWorktreeBranch('${escHtml(w.branch)}')" class="px-1.5 py-0.5 rounded bg-emerald-900/70 hover:bg-emerald-800 text-[10px] text-emerald-200">🔀 Merge</button>` : ''}
-                  <button type="button" onclick="stopOrcaWorker('${escHtml(w.dispatch_id)}')" class="px-1.5 py-0.5 rounded bg-zinc-800 hover:bg-rose-900/70 text-[10px] text-rose-300">■ Stop</button>
+                  <button type="button" onclick="syncOrcaWorker(${jsArg(w.dispatch_id)})" class="px-1.5 py-0.5 rounded bg-zinc-800 hover:bg-zinc-700 text-[10px] text-sky-300">↻ Sync</button>
+                  ${w.branch ? `<button type="button" onclick="mergeWorktreeBranch(${jsArg(w.branch)})" class="px-1.5 py-0.5 rounded bg-emerald-900/70 hover:bg-emerald-800 text-[10px] text-emerald-200">🔀 Merge</button>` : ''}
+                  <button type="button" onclick="stopOrcaWorker(${jsArg(w.dispatch_id)})" class="px-1.5 py-0.5 rounded bg-zinc-800 hover:bg-rose-900/70 text-[10px] text-rose-300">■ Stop</button>
                 </div>
               </div>`).join('')
           : '<div class="text-[11px] text-zinc-500">No Orca workers dispatched yet.</div>';
@@ -4545,9 +4804,9 @@
         return;
       }
       box.innerHTML = data.matches
-        .map(m => `<button onclick="jumpToMatch('${m.path.replace(/'/g, "\\'")}', ${m.line})" class="w-full text-left px-1.5 py-0.5 rounded hover:bg-slate-800 flex items-center gap-2">
-          <span class="text-emerald-400 shrink-0">${m.path}:${m.line}</span>
-          <span class="text-slate-300 truncate">${m.text.replace(/</g, '&lt;')}</span>
+        .map(m => `<button onclick="jumpToMatch(${escHtml(JSON.stringify(m.path))}, ${m.line})" class="w-full text-left px-1.5 py-0.5 rounded hover:bg-slate-800 flex items-center gap-2">
+          <span class="text-emerald-400 shrink-0">${escHtml(m.path)}:${m.line}</span>
+          <span class="text-slate-300 truncate">${escHtml(m.text)}</span>
         </button>`)
         .join('');
       jumpToMatch(data.matches[0].path, data.matches[0].line);

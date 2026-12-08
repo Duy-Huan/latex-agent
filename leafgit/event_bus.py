@@ -58,17 +58,21 @@ class EventBus:
         self.config_dir.mkdir(parents=True, exist_ok=True)
         self.event_log_path = self.config_dir / "events.jsonl"
         self.lock_path = self.config_dir / "leafgit.lock"
-        self._subscribers: set[asyncio.Queue[SyncEvent]] = set()
+        self._subscribers: dict[asyncio.Queue[SyncEvent], asyncio.AbstractEventLoop | None] = {}
 
     def subscribe(self) -> asyncio.Queue[SyncEvent]:
         """Register an async subscriber queue for WebSocket broadcasts."""
         queue: asyncio.Queue[SyncEvent] = asyncio.Queue()
-        self._subscribers.add(queue)
+        try:
+            loop: asyncio.AbstractEventLoop | None = asyncio.get_running_loop()
+        except RuntimeError:
+            loop = None
+        self._subscribers[queue] = loop
         return queue
 
     def unsubscribe(self, queue: asyncio.Queue[SyncEvent]) -> None:
         """Remove a subscriber queue."""
-        self._subscribers.discard(queue)
+        self._subscribers.pop(queue, None)
 
     def _persist(self, event: SyncEvent) -> None:
         with FileLock(self.lock_path), self.event_log_path.open("a", encoding="utf-8") as fp:
@@ -77,8 +81,16 @@ class EventBus:
     def publish_sync(self, event: SyncEvent) -> None:
         """Persist event and fan out to any active in-process subscribers."""
         self._persist(event)
-        for queue in list(self._subscribers):
-            queue.put_nowait(event)
+        try:
+            running: asyncio.AbstractEventLoop | None = asyncio.get_running_loop()
+        except RuntimeError:
+            running = None
+        for queue, loop in list(self._subscribers.items()):
+            if loop is None or loop is running:
+                queue.put_nowait(event)
+            elif not loop.is_closed():
+                # asyncio.Queue is not thread-safe: wake the consumer on its own loop.
+                loop.call_soon_threadsafe(queue.put_nowait, event)
 
     async def publish(self, event: SyncEvent) -> None:
         """Async wrapper to persist and broadcast a SyncEvent."""
@@ -89,7 +101,7 @@ class EventBus:
         if not self.event_log_path.exists():
             return []
         events: list[SyncEvent] = []
-        for line in self.event_log_path.read_text(encoding="utf-8").splitlines():
+        for line in self.event_log_path.read_text(encoding="utf-8", errors="replace").splitlines():
             if not line.strip():
                 continue
             try:

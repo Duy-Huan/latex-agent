@@ -9,6 +9,8 @@ from typing import Literal
 import yaml
 from pydantic import BaseModel, Field
 
+from leafgit.fsutil import atomic_write_text
+
 LatexEngine = Literal["pdflatex", "xelatex", "lualatex", "latexmk"]
 
 
@@ -73,18 +75,20 @@ class ProjectRegistry:
         """Load registry state from projects.yaml."""
         if not self.registry_file.exists():
             return RegistryData()
-        raw = yaml.safe_load(self.registry_file.read_text(encoding="utf-8"))
-        if not raw:
-            return RegistryData()
-        return RegistryData.model_validate(raw)
+        try:
+            raw = yaml.safe_load(self.registry_file.read_text(encoding="utf-8"))
+            if not raw:
+                return RegistryData()
+            return RegistryData.model_validate(raw)
+        except (yaml.YAMLError, ValueError) as exc:
+            # Never fall back to an empty registry: the next save would erase every project.
+            raise RegistryError(f"Corrupted registry file {self.registry_file}: {exc}") from exc
 
     def save(self) -> None:
         """Persist current registry state to projects.yaml."""
-        self.config_dir.mkdir(parents=True, exist_ok=True)
         payload = self._data.model_dump(mode="json")
-        self.registry_file.write_text(
-            yaml.safe_dump(payload, sort_keys=True, allow_unicode=True),
-            encoding="utf-8",
+        atomic_write_text(
+            self.registry_file, yaml.safe_dump(payload, sort_keys=True, allow_unicode=True)
         )
 
     def add_project(

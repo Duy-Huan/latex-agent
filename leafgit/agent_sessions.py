@@ -2,18 +2,21 @@
 
 from __future__ import annotations
 
+import contextlib
 import contextvars
 import json
 import os
 import socket
 import sqlite3
 import uuid
+from collections.abc import Iterator
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
 from pydantic import BaseModel
 
+from leafgit.fsutil import atomic_write_text
 from leafgit.registry import get_default_config_dir
 
 current_agent_source: contextvars.ContextVar[str] = contextvars.ContextVar(
@@ -49,6 +52,11 @@ class AgentSession(BaseModel):
     open_tasks: list[str] = []
     compaction_count: int = 0
     created_at: str
+
+
+def _filename_part(value: str) -> str:
+    """Reduce an id from a git-synced record to characters that cannot leave the folder."""
+    return "".join(c if c.isalnum() or c in "-_" else "-" for c in value)
 
 
 def _row_to_session(row: sqlite3.Row) -> AgentSession:
@@ -97,11 +105,17 @@ class AgentSessionStore:
         self.db_path = self.config_dir / "agent_sessions.db"
         self._init_db()
 
-    def _connect(self) -> sqlite3.Connection:
+    @contextlib.contextmanager
+    def _connect(self) -> Iterator[sqlite3.Connection]:
+        """Yield a connection that commits or rolls back, and is always closed."""
         conn = sqlite3.connect(self.db_path, timeout=15.0)
-        conn.row_factory = sqlite3.Row
-        conn.execute("PRAGMA journal_mode=WAL")
-        return conn
+        try:
+            conn.row_factory = sqlite3.Row
+            conn.execute("PRAGMA journal_mode=WAL")
+            with conn:
+                yield conn
+        finally:
+            conn.close()
 
     def _init_db(self) -> None:
         with self._connect() as conn:
@@ -310,8 +324,9 @@ class AgentSessionStore:
         ts = str(sess.get("created_at") or "").replace(":", "").replace("-", "")[:15] or "00000000"
         records_dir = repo_path.resolve() / ".paper_materials" / "agent_sessions" / "records"
         records_dir.mkdir(parents=True, exist_ok=True)
-        target = records_dir / f"{ts}_{dev}_{uid[:8]}.json"
-        target.write_text(json.dumps(detail, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+        name = "_".join(_filename_part(p) for p in (ts, dev, uid[:8]))
+        target = records_dir / f"{name}.json"
+        atomic_write_text(target, json.dumps(detail, indent=2, ensure_ascii=False) + "\n")
         return target
 
     def hydrate_from_repo(self, repo_path: Path, project: str) -> dict[str, int]:
@@ -325,7 +340,9 @@ class AgentSessionStore:
         for rec_file in sorted(records_dir.glob("*.json")):
             try:
                 payload = json.loads(rec_file.read_text(encoding="utf-8"))
-            except (json.JSONDecodeError, OSError):
+            except (ValueError, OSError):
+                continue
+            if not isinstance(payload, dict):
                 continue
             sess = payload.get("session")
             if not isinstance(sess, dict):
@@ -756,7 +773,7 @@ def save_active_remote(
         "updated_at": datetime.now(UTC).isoformat(),
     }
     remotes[provider] = entry
-    path.write_text(json.dumps(remotes, indent=2) + "\n", encoding="utf-8")
+    atomic_write_text(path, json.dumps(remotes, indent=2) + "\n")
     return entry
 
 
