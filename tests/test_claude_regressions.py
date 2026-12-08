@@ -1074,3 +1074,22 @@ def test_rollback_keeps_history_and_uncommitted_work(
     git = GitManager(sample_git_repo)
     assert git._run(["show", f"{entry['backup_sha']}:new.tex"]) == "uncommitted"
     assert "worse" in git._run(["log", "--format=%s"])
+
+
+def test_rebuttal_letter_keeps_internal_notes_out_and_typesets_prose(tmp_path: Path) -> None:
+    reviews = tmp_path / ".paper_materials" / "reviews"
+    reviews.mkdir(parents=True)
+    (reviews / "r2.md").write_text(
+        '1. The "no single leaderboard" claim hides a 5% gap in sec_4 for $x_i$.\n'
+        "2. Please run an ablation experiment.\n",
+        encoding="utf-8",
+    )
+    manager = ReviewsManager(tmp_path)
+    manager.parse_review_markdown("r2.md")
+    letter = manager.export_rebuttal_letter(["r2.md"])
+
+    assert letter["markdown"].count("[Response not written yet]") == 2
+    assert "hard-locked" not in letter["markdown"]
+    assert "experimental_logs" not in letter["latex"]
+    assert "``no single leaderboard''" in letter["latex"]
+    assert "5\\% gap in sec\\_4 for $x_i$" in letter["latex"]

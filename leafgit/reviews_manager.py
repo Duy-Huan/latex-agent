@@ -31,6 +31,21 @@ def _escape_latex_meta(value: str) -> str:
     )
 
 
+def _text_to_latex(value: str) -> str:
+    """Typeset prose written in Markdown: escape specials and curl quotes, leaving math alone."""
+    parts = re.split(r"(\$[^$]*\$)", value)
+    for idx in range(0, len(parts), 2):
+        prose = re.sub(r"(?<!\\)([%#&_])", r"\\\1", parts[idx])
+        parts[idx] = re.sub(r'"([^"]*)"', r"``\1''", prose)
+    return "".join(parts)
+
+
+# Notes to the author, generated while triaging: they are not answers to a reviewer.
+_PLAN_EXPERIMENT = "Verify experimental logs in .paper_materials/02_experimental_logs/ first."
+_PLAN_EDIT = "Locate exact LaTeX span and apply hard-locked scoped edit."
+_NO_RESPONSE = "[Response not written yet]"
+
+
 class ReviewsManager:
     """Manages .paper_materials/reviews/ (Stanford / IEEE / Scopus reviews & matrices)."""
 
@@ -233,9 +248,7 @@ class ReviewsManager:
                     "action_type": action_type,
                     "target_location": "TBD",
                     "response_plan": (
-                        "Verify experimental logs in .paper_materials/02_experimental_logs/ first."
-                        if action_type == "experiment_needed"
-                        else "Locate exact LaTeX span and apply hard-locked scoped edit."
+                        _PLAN_EXPERIMENT if action_type == "experiment_needed" else _PLAN_EDIT
                     ),
                     "status": status,
                     "linked_edit_id": "",
@@ -329,7 +342,10 @@ class ReviewsManager:
                 cid = r.get("item_id") or f"C{idx}"
                 comment = r.get("reviewer_comment", "")
                 loc = r.get("target_location", "TBD")
-                resp = r.get("rebuttal_response") or r.get("response_plan", "")
+                plan = r.get("response_plan", "")
+                resp = r.get("rebuttal_response") or (
+                    plan if plan not in ("", _PLAN_EXPERIMENT, _PLAN_EDIT) else _NO_RESPONSE
+                )
                 ev = r.get("experiment_evidence", "")
                 sev = r.get("severity", "Minor")
                 md_sections.append(
@@ -340,8 +356,8 @@ class ReviewsManager:
                 )
                 tex_sections.append(
                     f"\\paragraph{{{_escape_latex_meta(cid)} ({_escape_latex_meta(sev)})}}\n"
-                    f"\\textit{{Reviewer:}} {comment}\\\\\n"
-                    f"\\textbf{{Response ({_escape_latex_meta(loc)}):}} {resp}\n"
+                    f"\\textit{{Reviewer:}} {_text_to_latex(comment)}\\\\\n"
+                    f"\\textbf{{Response ({_escape_latex_meta(loc)}):}} {_text_to_latex(resp)}\n"
                 )
 
         md_text = "\n".join(md_sections).strip() + "\n"
