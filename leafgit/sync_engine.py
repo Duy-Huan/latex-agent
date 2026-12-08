@@ -135,6 +135,8 @@ class SyncEngine:
         # Overleaf's hash of each Git-ignored file the last download also found here.
         self._ignored_on_remote: dict[str, str] = {}
         self._seen: dict[str, bytes] = {}  # Overleaf's files at the last download of a sync
+        self._already_there: set[str] = set()  # unchanged since that download, so not sent
+        self._verified_remote: dict[str, str] = {}  # Overleaf's hashes at the last verification
         self.stale: list[str] = []  # changed there while syncing: not overwritten
         self.deleted_any = False
         self.state_path = self.repo_path / ".leafgit" / "sync_state.json"
@@ -243,7 +245,7 @@ class SyncEngine:
         The CLI can report success for a change the server refused; trusting it would make
         the next merge treat the missing file as deleted on Overleaf.
         """
-        remote = self._remote_hashes(set(hashes))
+        remote = self._verified_remote = self._remote_hashes(set(hashes))
         return [
             rel
             for rel, digest in hashes.items()
@@ -458,10 +460,16 @@ class SyncEngine:
             for rel, there in self._ignored_on_remote.items()
             if rel in curr_hashes and there not in (curr_hashes[rel], prev_hashes.get(rel))
         )
+        # What just came from Overleaf is already there: do not send it back.
+        self._already_there = {
+            rel
+            for rel, data in self._seen.items()
+            if rel in remote and curr_hashes.get(rel) == _file_hash(Path(rel), data)
+        }
         changed = [
             rel
             for rel in _changed_since(prev_hashes, curr_hashes, remote)
-            if rel not in self.changed_on_overleaf
+            if rel not in self.changed_on_overleaf and rel not in self._already_there
         ]
         # An upload replaces a file whatever it holds, so look at Overleaf again first.
         stale = self._moved(
@@ -790,6 +798,9 @@ class SyncEngine:
         self.verified = verified
         for rel in missing:
             del hashes[rel]  # push it again next time
+        # Not sent because Overleaf had it, and now it holds something else: edited meanwhile.
+        moved = {r for r in self._already_there.intersection(missing) if r in self._verified_remote}
+        self.stale = sorted({*self.stale, *moved})
         unsynced = sorted({*unsynced, *missing})
         self._remember_sent(hashes, prev_hashes, set(self._ignored_on_remote))
         self.save_sync_state(hashes)

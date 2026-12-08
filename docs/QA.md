@@ -44,7 +44,7 @@ Cột "Nhánh phải kiểm" gồm cả đường lỗi.
 | P02 | Project | Open Project | zenity, đường dẫn tuyệt đối, hủy chọn, đường dẫn sai | ĐẠT (trừ zenity) | - |
 | A01 | GitHub | `auth status`, `auth github` | Đã đăng nhập, chưa đăng nhập, hủy; ngắt kết nối | - | - |
 | A02 | Overleaf | Firefox, `auth overleaf`, `login` | Cookie đúng, cookie sai (không ghi đè cookie cũ), hết hạn | ĐẠT (cookie sai) | CHỜ |
-| A03 | NotebookLM | Firefox | Đăng nhập, hủy, hết hạn | - | CHỜ |
+| A03 | NotebookLM | Firefox, `auth notebooklm` | Đăng nhập, hủy, hết hạn | - | CHỜ |
 | L01 | Liên kết | `link`, `unlock`, `overleaf list`, `nlm bind/list`, Settings | Khóa; đổi project xóa trạng thái sync; không có terminal thì từ chối; MCP không link được | ĐẠT (nhánh từ chối) | CHỜ |
 | C01 | Biên dịch | CLI, UI, MCP; 4 engine; tiếng Việt; TikZ | Lỗi báo đúng file và dòng, engine sai, thiếu file | ĐẠT | - |
 | R01 | Bố cục | `repo init/check/init-lfs` | paper và thesis, không ghi đè, `--strict`, `--all` | ĐẠT | - |
@@ -71,14 +71,29 @@ Cột "Nhánh phải kiểm" gồm cả đường lỗi.
 
 | Phần | Đã chạy | Ghi chú |
 |---|---|---|
-| Test tự động | 382 test, coverage 100% `leafgit/` | `overleaf`, `notebooklm`, `gh`, `dnf` là giả lập |
+| Test tự động | 388 test, coverage 100% `leafgit/` | `overleaf`, `notebooklm`, `gh`, `dnf` là giả lập |
 | E2E trình duyệt | `tests/e2e_playwright.py` đạt | |
-| CLI | 69/69 lệnh được gọi | Lệnh cần đăng nhập chỉ chạy nhánh lỗi |
+| CLI | 69/69 lệnh được gọi (`auth notebooklm` thêm sau, chỉ có test tự động) | Lệnh cần đăng nhập chỉ chạy nhánh lỗi |
 | MCP | 57/57 tool được gọi | Như trên |
 | Web API | 124/125 route được gọi | Chưa gọi `DELETE /api/auth/github` (tránh đăng xuất `gh` thật) |
 | Luồng bấm trên UI | 18/18 đạt | |
 
 "Được gọi" nghĩa là đã chạy ít nhất một nhánh mà không có traceback hay HTTP 500; không có nghĩa mọi tham số đã được thử.
+
+## 3b. Tài khoản thật (2026-12-08)
+
+Chạy với project Overleaf `test` và repo `leafgit-sync-test`. Chưa tính vào cột "Bản cài" của 1.9.0.
+
+| Ca | Nội dung | Mã chạy | Kết quả |
+|---|---|---|---|
+| A02, A03 | Đăng nhập Overleaf và NotebookLM bằng Firefox | Bản cài 1.8.0 | ĐẠT |
+| L01 | Liên kết và khóa project Overleaf qua Web API | Bản cài 1.8.0 | ĐẠT |
+| Y01 | `pull` khớp từng byte; `sync` đẩy thư mục mới, tiếng Việt, không gửi `others/`; kéo sửa đổi từ Overleaf | Bản cài 1.8.0 | ĐẠT, lộ lỗi Q31 |
+| Y02 | Sửa cùng dòng hai phía: dừng, hai bản còn nguyên; giải quyết theo hướng dẫn rồi sync | Bản cài 1.8.0 | ĐẠT |
+| Y01 | Sửa chỉ trên Overleaf thì không gửi ngược (Q31) | Mã nguồn 1.9.0 | ĐẠT |
+| Y03 | Xóa file ở máy thì xóa trên Overleaf; project trở về giống hệt bản sao lưu | Mã nguồn 1.9.0 | ĐẠT |
+
+Chưa chạy thật: `push --force`, `daemon`, đẩy GitHub trong cùng lần sync, file > 2 MB, ảnh.
 
 ## 4. Lỗi
 
@@ -112,6 +127,7 @@ Mức: A = mất dữ liệu hoặc lỗ hổng, B = tính năng hỏng, C = kh�
 | Q22 | W01 | C | Giao diện sáng không đều | Đã sửa |
 | Q23 | W01 | C | Terminal web xuống dòng sai độ rộng | Đã sửa |
 | Q24 | W01 | C | File `.xdv` hiện trong cây file | Đã sửa |
+| Q31 | Y01 | B | File vừa kéo từ Overleaf bị gửi ngược lại: báo sai số file đã đẩy và ghi thừa lên Overleaf | Đã sửa, đã kiểm thật |
 
 ### 4.2. Còn mở
 

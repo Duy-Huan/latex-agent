@@ -164,7 +164,7 @@ curl -sS http://127.0.0.1:8765 # connection refused
 Open **⚙ Settings → Accounts** in the Web UI:
 
 - **GitHub:** `gh auth login` only (no Personal Access Tokens). It is your own `gh` session, so if `gh` is already signed in there is nothing to do. Otherwise click **Sign in with Firefox** or run `lgit auth github`.
-- **Overleaf & NotebookLM:** **Sign in with Firefox** opens the host's Firefox with LeafGit's own profile (`~/.local/share/leafgit/firefox`) and keeps the session once it works. An Overleaf `overleaf_session2` cookie can also be pasted, or given to `lgit auth overleaf --cookie "..."`.
+- **Overleaf & NotebookLM:** **Sign in with Firefox** opens the host's Firefox with LeafGit's own profile (`~/.local/share/leafgit/firefox`) and keeps the session once it works. From a terminal, `lgit auth overleaf` and `lgit auth notebooklm` open the same window. An Overleaf `overleaf_session2` cookie can also be pasted, or given to `lgit auth overleaf --cookie "..."`.
 
 ---
 

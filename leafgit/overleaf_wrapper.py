@@ -39,7 +39,7 @@ IGNORED_DIRS = {
 # overleaf-cli says "Run: overleaf login", a command LeafGit does not put on PATH.
 OVERLEAF_SIGN_IN = (
     "Overleaf is not signed in, or the session expired. Sign in under Settings > Accounts "
-    "in the Web UI, or run `lgit auth overleaf --cookie ...`."
+    "in the Web UI, or run `lgit auth overleaf`."
 )
 IGNORED_SUFFIXES = {
     ".aux",
