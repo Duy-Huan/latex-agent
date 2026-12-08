@@ -72,6 +72,7 @@ class NotebookLMConfig(BaseModel):
     notebook_title: str = ""
     notebook_url: str = ""
     cli_binary: str = "notebooklm"
+    locked: bool = False  # chosen by the author: change it only after unlocking
     synced_sources: list[dict[str, str]] = Field(default_factory=list)
     updated_at: str = Field(default_factory=lambda: datetime.now(UTC).isoformat())
 
@@ -239,6 +240,7 @@ class NotebookLMBridge:
         cli_path = self._cli_path()
         return {
             "bound": bool(cfg.notebook_id),
+            "locked": bool(cfg.notebook_id) and cfg.locked,
             "notebook_id": cfg.notebook_id,
             "notebook_title": cfg.notebook_title,
             "notebook_url": cfg.notebook_url,
@@ -263,11 +265,35 @@ class NotebookLMBridge:
         if not clean_id or clean_id.startswith("-") or any(ch.isspace() for ch in clean_id):
             raise ValueError("notebook_id cannot be empty or start with '-'.")
         cfg = self._load_config()
+        if clean_id != cfg.notebook_id:
+            if cfg.locked and cfg.notebook_id:
+                raise ValueError(
+                    f"This paper is locked to notebook '{cfg.notebook_title}'. "
+                    "Unlock it first: lgit unlock notebooklm"
+                )
+            # The title and sources recorded so far belong to the other notebook.
+            cfg.notebook_title, cfg.synced_sources = "", []
         cfg.notebook_id = clean_id
         cfg.notebook_title = title.strip() or cfg.notebook_title or f"Notebook {clean_id[:8]}"
         cfg.notebook_url = url.strip() or f"https://notebooklm.google.com/notebook/{clean_id}"
         self._save_config(cfg)
         return self.status()
+
+    def set_lock(self, locked: bool) -> None:
+        cfg = self._load_config()
+        cfg.locked = locked
+        self._save_config(cfg)
+
+    def list_notebooks(self) -> list[dict[str, str]]:
+        """The signed-in account's notebooks."""
+        raw = self._run_cli(["list", "--json"])
+        try:
+            items = json.loads(raw)["notebooks"]
+            return [
+                {"id": str(item["id"]), "title": str(item.get("title") or "")} for item in items
+            ]
+        except (json.JSONDecodeError, KeyError, TypeError) as exc:
+            raise NotebookLMError(f"Unexpected answer from '{self.cli_binary} list'.") from exc
 
     def _parse_remote_sources(self, raw_out: str) -> list[dict[str, str]]:
         """Parse `notebooklm source list --json` output into normalized source dicts."""

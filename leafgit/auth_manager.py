@@ -211,7 +211,7 @@ class AuthManager:
         }
 
     def get_status(self) -> dict[str, Any]:
-        """Return safe masked connection status for both GitHub and Overleaf."""
+        """Return safe masked connection status for GitHub, Overleaf and NotebookLM."""
         raw_ol = self._load().get("overleaf")
         ol_cfg: dict[str, Any] = raw_ol if isinstance(raw_ol, dict) else {}
         token, username = self._stored_token()
@@ -230,4 +230,13 @@ class AuthManager:
                 "cookie_masked": ol_cfg.get("cookie_masked"),
                 "source": "cookie" if ol_cfg.get("connected") else "none",
             },
+            "notebooklm": self._notebooklm_status(),
         }
+
+    def _notebooklm_status(self) -> dict[str, Any]:
+        """Signed in when notebooklm-py has a stored session (it may have expired)."""
+        home = Path(os.environ.get("NOTEBOOKLM_HOME") or self.home_dir / ".notebooklm")
+        stored = (home / "storage_state.json").is_file() or any(
+            home.glob("profiles/*/storage_state.json")
+        )
+        return {"connected": stored, "source": "cookie" if stored else "none"}

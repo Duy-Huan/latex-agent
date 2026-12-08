@@ -199,6 +199,26 @@ sudo ln -s /run/host/usr/bin/lgit /usr/local/bin/lgit
 | `lgit project remove <tên>` | Gỡ dự án khỏi registry của LeafGit (không xóa file trên ổ cứng). |
 | `lgit status` | Xem dự án đang mở, trạng thái Git working tree và sức khỏe phiên Overleaf. |
 
+#### Chọn và khóa project Overleaf / notebook NotebookLM
+
+Đăng nhập xong, bạn tự chọn project và notebook **đã có sẵn** cho từng bài. LeafGit không bao giờ tạo mới, và chỉ nhận ID có trong tài khoản của bạn.
+
+| Lệnh | Việc làm |
+|---|---|
+| `lgit overleaf list [--json]` | Liệt kê project Overleaf, kèm bài nào đang dùng |
+| `lgit nlm list [--json]` | Liệt kê notebook NotebookLM, kèm bài nào đang dùng |
+| `lgit link overleaf [ID] [-p <tên>]` | Chọn từ danh sách (hoặc đưa ID), liên kết và **khóa** |
+| `lgit link notebooklm [ID] [-p <tên>]` | Như trên, cho notebook |
+| `lgit unlock overleaf\|notebooklm [-p <tên>]` | Mở khóa (phải gõ lại tên bài) để đổi sang cái khác |
+| `lgit ps` | Xem mỗi bài đang gắn với project/notebook nào, đã khóa chưa |
+
+Trên Web UI: mở **Accounts**, mục **Links of the active paper**, chọn rồi bấm **Link & lock**.
+
+- `link` và `unlock` cần terminal thật, nên shell không tương tác của agent không chạy được. Agent cũng không còn tool MCP `notebooklm_bind`.
+- Khóa là rào chắn chống làm nhầm, **không** phải phân quyền: một tiến trình có quyền ghi file của bạn vẫn sửa được cấu hình. LeafGit cũng không chặn được agent tạo project bằng công cụ khác nằm ngoài nó.
+- Liên kết notebook lưu trong repo (`.paper_materials/notebooklm_config.json`) nên theo Git sang máy khác. Liên kết Overleaf lưu theo từng máy.
+- Đổi sang project Overleaf khác thì lịch sử đồng bộ cũ bị bỏ: lần `sync` đầu sẽ báo xung đột ở file hai bên khác nhau.
+
 ### 3.2. Biên dịch, Đồng bộ 3-Way Git <-> Overleaf & Giám sát
 
 | Lệnh CLI | Chức năng & Tùy chọn |

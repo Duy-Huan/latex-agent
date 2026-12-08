@@ -33,6 +33,8 @@ lgit register --name <project> --overleaf-id <OVERLEAF_ID>
 
 Note that `lgit register` **restarts the LeafGit container** to apply the updated mount drop-in (waiting for any running sync to finish). If a repository is missing the standard folders/files, call `init_repo_layout(project=..., title=..., kind="paper")` (or `kind="thesis"`) — it only adds what is missing and never moves, renames, or overwrites existing files.
 
+**The author owns the links — never create or choose one:** which Overleaf project and which NotebookLM notebook a paper uses is the author's decision. **Never create** an Overleaf project or a notebook (not through LeafGit, `overleaf`, `notebooklm` or any other tool), and never link, unlock or relink one. `lgit ps --json` shows what each paper is linked to (`overleaf_name`, `notebook_title`, `*_locked`). If a link is missing or looks wrong, stop and ask the author to run `lgit link overleaf|notebooklm -p <name>` or to use the Accounts dialog.
+
 ## 2. Where Every File Goes
 
 Follow the standard repository layout (details in `docs/PROJECT_LAYOUT.md`):

@@ -175,6 +175,8 @@ def write_latex_file(rel_path: str, content: str, project: str | None = None) ->
         raise ValueError(f"Path '{rel_path}' points to a directory, not a file.")
     if target.name.lower() in LATEXMK_RC_NAMES:
         raise ValueError("latexmkrc files cannot be written: latexmk executes them.")
+    if target.name.lower() == "notebooklm_config.json":
+        raise ValueError("The NotebookLM link is the author's choice: it cannot be written here.")
     atomic_write_text(target, content)
     EventBus().publish_sync(
         SyncEvent(
@@ -1003,21 +1005,6 @@ def notebooklm_status(project: str | None = None) -> dict[str, Any]:
 
 
 @mcp.tool()
-def notebooklm_bind(
-    notebook_id: str,
-    title: str = "",
-    url: str = "",
-    project: str | None = None,
-) -> dict[str, Any]:
-    """Bind this paper repository 1-to-1 to a Google NotebookLM notebook ID."""
-    from leafgit.notebooklm_bridge import NotebookLMBridge
-
-    proj = _resolve_project(project)
-    res = NotebookLMBridge(proj.path).bind_notebook(notebook_id=notebook_id, title=title, url=url)
-    return {"project": proj.name, **res}
-
-
-@mcp.tool()
 def notebooklm_sync_sources(
     sources: list[str] | None = None,
     sync_bib_urls: bool = True,
@@ -1203,7 +1190,6 @@ MCP_TOOL_FUNCTIONS: dict[str, Any] = {
     "orca_send_followup": orca_send_followup,
     "orca_sync_and_merge": orca_sync_and_merge,
     "notebooklm_status": notebooklm_status,
-    "notebooklm_bind": notebooklm_bind,
     "notebooklm_sync_sources": notebooklm_sync_sources,
     "notebooklm_delete_source": notebooklm_delete_source,
     "notebooklm_query": notebooklm_query,

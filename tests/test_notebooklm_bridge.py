@@ -15,7 +15,7 @@ from typer.testing import CliRunner
 from leafgit.cli import app as cli_app
 from leafgit.mcp_server import (
     MCP_TOOL_FUNCTIONS,
-    notebooklm_bind,
+    _resolve_project,
     notebooklm_delete_source,
     notebooklm_query,
     notebooklm_research_prompt,
@@ -177,7 +177,7 @@ def test_notebooklm_mcp_web_and_cli(tmp_path: Path, monkeypatch: Any) -> None:
     monkeypatch.setattr(subprocess, "run", lambda *a, **k: _OkProc())
 
     # MCP tools
-    assert notebooklm_bind("nb-mcp-1", title="MCP NB")["bound"] is True
+    NotebookLMBridge(Path(_resolve_project(None).path)).bind_notebook("nb-mcp-1", title="MCP NB")
     assert notebooklm_status()["notebook_id"] == "nb-mcp-1"
     assert len(notebooklm_sync_sources()["added"]) >= 2
     assert notebooklm_query("Summarize P1")["answer"] == "Grounded answer from NotebookLM."
@@ -211,7 +211,8 @@ def test_notebooklm_mcp_web_and_cli(tmp_path: Path, monkeypatch: Any) -> None:
     assert client2.post("/api/notebooklm/sync-sources", json={}).status_code == 400
 
     # CLI lgit nlm status / bind / sync / ask
-    assert runner.invoke(cli_app, ["nlm", "bind", "nb-cli-1", "--title", "CLI NB"]).exit_code == 0
+    assert runner.invoke(cli_app, ["nlm", "bind", "nb-cli-1"]).exit_code == 1  # no terminal
+    NotebookLMBridge(repo2).bind_notebook("nb-cli-1", title="CLI NB")
     assert runner.invoke(cli_app, ["nlm", "status"]).exit_code == 0
     assert runner.invoke(cli_app, ["nlm", "sync"]).exit_code == 0
     ask_res = runner.invoke(cli_app, ["nlm", "ask", "Key contribution?"])

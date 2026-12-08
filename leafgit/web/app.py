@@ -8,7 +8,7 @@ import ipaddress
 import os
 import re
 import shutil
-from collections.abc import AsyncIterator, Mapping
+from collections.abc import AsyncIterator, Callable, Mapping
 from pathlib import Path
 from typing import Any, Literal
 from urllib.parse import urlsplit
@@ -201,6 +201,10 @@ LoginProvider = Literal["github", "overleaf", "notebooklm"]
 
 class BrowserLoginRequest(BaseModel):
     provider: LoginProvider
+
+
+class LinkRequest(BaseModel):
+    remote_id: str
 
 
 class OpenProjectRequest(BaseModel):
@@ -1998,6 +2002,43 @@ def create_app(config_dir: Path | None = None, auth_token: str | None = None) ->
         from leafgit.auth_manager import AuthManager
 
         return AuthManager(config_dir=config_dir).verify_connections()
+
+    def _links(service: str, change: Callable[[ProjectRegistry, str], object]) -> dict[str, Any]:
+        """Apply `change` to the active project's link, then report it with the choices."""
+        from leafgit.links import LinkError, choices, current
+        from leafgit.notebooklm_bridge import NotebookLMError
+
+        proj = _active_project()
+        reg = _registry()
+        client = OverleafClient()
+        try:
+            change(reg, proj.name)
+            found = choices(reg, service, client)
+        except LinkError as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
+        except (OverleafError, NotebookLMError) as exc:
+            raise HTTPException(status_code=502, detail=str(exc)) from exc
+        return {
+            "project": proj.name,
+            "current": current(reg.get_project(proj.name))[service],
+            "choices": found,
+        }
+
+    @fastapi_app.get("/api/links/{service}")
+    def links_api(service: Literal["overleaf", "notebooklm"]) -> dict[str, Any]:
+        return _links(service, lambda _reg, _name: None)
+
+    @fastapi_app.post("/api/links/{service}")
+    def link_api(service: Literal["overleaf", "notebooklm"], req: LinkRequest) -> dict[str, Any]:
+        from leafgit.links import link
+
+        return _links(service, lambda reg, name: link(reg, name, service, req.remote_id))
+
+    @fastapi_app.delete("/api/links/{service}/lock")
+    def unlock_api(service: Literal["overleaf", "notebooklm"]) -> dict[str, Any]:
+        from leafgit.links import unlock
+
+        return _links(service, lambda reg, name: unlock(reg, name, service))
 
     @fastapi_app.get("/api/notebooklm/status")
     def notebooklm_status_api() -> dict[str, Any]:
