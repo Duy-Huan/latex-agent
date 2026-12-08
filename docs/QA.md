@@ -44,7 +44,7 @@ Cột "Nhánh phải kiểm" gồm cả đường lỗi.
 | P02 | Project | Open Project | zenity, đường dẫn tuyệt đối, hủy chọn, đường dẫn sai | ĐẠT (trừ zenity) | - |
 | A01 | GitHub | `auth status`, `auth github` | Đã đăng nhập, chưa đăng nhập, hủy; ngắt kết nối | - | - |
 | A02 | Overleaf | Firefox, `auth overleaf`, `login` | Cookie đúng, cookie sai (không ghi đè cookie cũ), hết hạn | ĐẠT (cookie sai) | CHỜ |
-| A03 | NotebookLM | Firefox | Đăng nhập, hủy, hết hạn | - | CHỜ |
+| A03 | NotebookLM | Firefox, `auth notebooklm` | Đăng nhập, hủy, hết hạn | - | CHỜ |
 | L01 | Liên kết | `link`, `unlock`, `overleaf list`, `nlm bind/list`, Settings | Khóa; đổi project xóa trạng thái sync; không có terminal thì từ chối; MCP không link được | ĐẠT (nhánh từ chối) | CHỜ |
 | C01 | Biên dịch | CLI, UI, MCP; 4 engine; tiếng Việt; TikZ | Lỗi báo đúng file và dòng, engine sai, thiếu file | ĐẠT | - |
 | R01 | Bố cục | `repo init/check/init-lfs` | paper và thesis, không ghi đè, `--strict`, `--all` | ĐẠT | - |
@@ -71,9 +71,9 @@ Cột "Nhánh phải kiểm" gồm cả đường lỗi.
 
 | Phần | Đã chạy | Ghi chú |
 |---|---|---|
-| Test tự động | 382 test, coverage 100% `leafgit/` | `overleaf`, `notebooklm`, `gh`, `dnf` là giả lập |
+| Test tự động | 386 test, coverage 100% `leafgit/` | `overleaf`, `notebooklm`, `gh`, `dnf` là giả lập |
 | E2E trình duyệt | `tests/e2e_playwright.py` đạt | |
-| CLI | 69/69 lệnh được gọi | Lệnh cần đăng nhập chỉ chạy nhánh lỗi |
+| CLI | 69/69 lệnh được gọi (`auth notebooklm` thêm sau, chỉ có test tự động) | Lệnh cần đăng nhập chỉ chạy nhánh lỗi |
 | MCP | 57/57 tool được gọi | Như trên |
 | Web API | 124/125 route được gọi | Chưa gọi `DELETE /api/auth/github` (tránh đăng xuất `gh` thật) |
 | Luồng bấm trên UI | 18/18 đạt | |

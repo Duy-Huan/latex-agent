@@ -535,16 +535,41 @@ def auth_github_cmd(
     console.print(f"[green]Signed in to GitHub as {user}.[/green]")
 
 
+def _browser_sign_in(provider: str, label: str) -> None:
+    """Open Firefox and wait until the user has signed in there."""
+    from leafgit.desktop import Desktop
+
+    desktop = Desktop()
+    console.print(f"Opening Firefox: sign in to {label} in that window.")
+    desktop.browser_login(provider)
+    result = desktop.status(f"login-{provider}")
+    if result["state"] != "success":
+        console.print(f"Error: {result['message']}", markup=False, soft_wrap=True)
+        raise typer.Exit(1)
+    console.print(f"[green]Signed in to {label}.[/green]")
+
+
 @auth_app.command("overleaf")
 def auth_overleaf_cmd(
-    cookie: str = typer.Option(..., "--cookie", "-c", help="Overleaf session cookie string."),
+    cookie: str | None = typer.Option(
+        None, "--cookie", "-c", help="Paste a session cookie instead of opening Firefox."
+    ),
 ) -> None:
-    """Save Overleaf session cookie for 2-way auto-sync."""
+    """Sign in to Overleaf (in Firefox, or with a pasted session cookie)."""
     from leafgit.auth_manager import AuthManager
 
+    if cookie is None:
+        _browser_sign_in("overleaf", "Overleaf")
+        return
     with _cli_errors(ValueError, OverleafError):
         res = AuthManager().save_overleaf_auth(cookie=cookie)
     console.print(f"[green]Overleaf cookie saved[/green] ({res['cookie_masked']})")
+
+
+@auth_app.command("notebooklm")
+def auth_notebooklm_cmd() -> None:
+    """Sign in to NotebookLM in Firefox."""
+    _browser_sign_in("notebooklm", "NotebookLM")
 
 
 @review_app.command("import")
