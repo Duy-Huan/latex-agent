@@ -25,7 +25,7 @@ pip install -e ".[dev]"          # add ".[e2e]" for Playwright, ".[notebooklm]" 
 
 ruff check .
 ruff format --check .
-mypy leafgit packaging/leafgit_host.py
+mypy leafgit packaging/*.py
 pytest                           # fails below 100% coverage across leafgit/ and packaging/
 
 pytest tests/test_sync_engine.py --no-cov
@@ -42,14 +42,15 @@ lgit mcp                             # MCP over stdio
 podman build -t localhost/leafgit:latest -f Containerfile .
 podman-compose up -d
 
-# Build noarch RPM locally with nfpm (reads LEAFGIT_VERSION)
+# Build noarch RPM locally with nfpm (reads LEAFGIT_VERSION). The Quadlet is pinned first:
+# sed "s|leafgit:latest$|leafgit:<version>|" packaging/leafgit.container > build/leafgit.container
 LEAFGIT_VERSION=$(python3 -c 'import tomllib; print(tomllib.load(open("pyproject.toml","rb"))["project"]["version"])') \
   nfpm package --config nfpm.yaml --packager rpm --target dist
 ```
 
 Use `--no-cov` when running a subset, otherwise the coverage gate in `addopts` (`--cov=leafgit --cov=packaging --cov-fail-under=100`) fails the run.
 
-CI (Python 3.12, minimum 3.11) runs lint, `mypy leafgit packaging/leafgit_host.py`, pytest, E2E, and builds/verifies the noarch RPM with `nfpm` (`nfpm.yaml`). A push to `main` (when `v<version>` does not exist yet) builds and pushes `ghcr.io/duy-huan/leafgit:<version>` and `:latest`, then tags and creates the GitHub Release attaching the `.noarch.rpm`. The version is repeated in `pyproject.toml`, `leafgit/__init__.py` and the `FastAPI(...)` call in `leafgit/web/app.py`.
+CI (Python 3.12, minimum 3.11) runs lint, `mypy leafgit packaging/*.py`, shellcheck and the global skills check, pytest, E2E, and builds/verifies the noarch RPM with `nfpm` (`nfpm.yaml`). A push to `main` (when `v<version>` does not exist yet) builds and pushes `ghcr.io/duy-huan/leafgit:<version>` and `:latest`, then tags and creates the GitHub Release attaching the `.noarch.rpm`. The version is repeated in `pyproject.toml`, `leafgit/__init__.py` and the `FastAPI(...)` call in `leafgit/web/app.py`.
 
 ## Architecture
 
@@ -72,6 +73,7 @@ Which Overleaf project and NotebookLM notebook a paper uses is picked by the aut
   - Inside a Toolbx (`/run/.toolboxenv`), it re-execs itself on the host via `flatpak-spawn --host`.
   - Manages the container (`up`, `down`, `status`, `logs`, `update`, `mcp-config`), registers/unregisters repos by writing `~/.config/containers/systemd/leafgit.container.d/mounts.conf` and restarting `leafgit.service` (holding `sync-*.lock`), and forwards other `lgit` commands into the container.
   - **Security boundary — never trust `~/.config/leafgit`:** because the container has write access to `~/.config/leafgit`, **nothing read from `~/.config/leafgit` is trusted by the host**. The mount list is therefore kept outside it (`~/.local/share/leafgit/mounts.json`), and a path named by a bridge request needs a `zenity` confirmation on the host (`confirm_mount`). Paths are re-validated on every run (`allowed`, `labelled`, `git_folder`, symlink/type checks in `shared_dir`, `O_NOFOLLOW` in `read_json`, atomic temp-file `os.replace` in `write_file`). Bridge requests may only invoke fixed internal commands (`_login`, `_open`) via `systemd-run`.
+- **Updates** (`leafgit_host.py` + `packaging/leafgit_update_root.py`, tested in `tests/test_update_root.py`): RPM installs only. A user timer only checks; installing needs a click, then `pkexec` of the root helper, then `_update-finish` run by the new wrapper. **The root helper must never take input from its caller** (arguments, paths, environment): it fetches the latest release of the fixed repository itself and installs only a newer `leafgit` noarch package with a matching digest. Bridge `update` requests carry nothing but their kind.
 - **Host bridge (`leafgit/host_bridge.py`, tested in `tests/test_host_bridge.py`)**: container-side file-based IPC under `<config>/bridge/` (`ready`, `requests/*.json`, `status/*.json`) watched by `leafgit-bridge.path`.
   - GitHub sign-in uses **`gh auth login` device flow only** (`lgit auth github [--logout]` or Accounts button; `AuthManager.adopt_gh_login()` runs `gh auth setup-git` and fills missing Git identity; no PAT input in CLI or Web UI).
   - Overleaf and NotebookLM sign-in launch host Firefox with a dedicated profile (`~/.local/share/leafgit/firefox`), extract matching cookies from `cookies.sqlite`, and pipe them via stdin to `lgit auth import-browser <provider>`, which validates in a temporary directory before replacing stored credentials.

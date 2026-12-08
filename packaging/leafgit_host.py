@@ -1,7 +1,8 @@
 #!/usr/bin/python3
 """LeafGit on the host: installed as /usr/bin/leafgit, with lgit as a second name.
 
-leafgit up|down|status|logs [-f]|update|mcp-config    manage the container
+leafgit up|down|status|logs [-f]|mcp-config           manage the container
+leafgit update                                        install the newest release
 lgit register [PATH] [--name N] [--overleaf-id ID]    let the container see a Git repo
 lgit unregister [PATH]                                take that back
 lgit ps [--json]                                      registered projects and their state
@@ -29,7 +30,7 @@ import tempfile
 import time
 import urllib.error
 import urllib.request
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any, NoReturn
 
@@ -45,7 +46,12 @@ TOOLBOX_MARKER = Path("/run/.toolboxenv")
 SELINUX = Path("/sys/fs/selinux/enforce")
 ROOTS = [HOME, Path("/mnt")]
 INSTALLED = "/usr/bin/leafgit"
-IMAGE = "ghcr.io/duy-huan/leafgit:latest"
+IMAGE = "ghcr.io/duy-huan/leafgit"  # tagged with the version of the installed RPM
+RELEASE_API = "https://api.github.com/repos/Duy-Huan/leafgit/releases/latest"
+DOWNLOADS = "https://github.com/Duy-Huan/leafgit/releases/download"
+UPDATE_HELPER = "/usr/libexec/leafgit/leafgit-update-root"
+SKILLS_INSTALLER = Path("/usr/share/leafgit/global-skills/install-global-skills.sh")
+UPDATE_TIMER = "leafgit-update-check.timer"
 WEB_URL = "http://127.0.0.1:8080"
 MCP_URL = "http://127.0.0.1:8090/mcp"
 READY_TIMEOUT = 180.0
@@ -327,6 +333,7 @@ def up() -> None:
     start()
     systemctl("enable", "leafgit-bridge.service")
     systemctl("enable", "--now", "leafgit-bridge.path")
+    systemctl("enable", "--now", UPDATE_TIMER)
     print(f"Web UI: {WEB_URL}\nMCP:    {MCP_URL}")
 
 
@@ -334,6 +341,7 @@ def down() -> None:
     with only_one():
         systemctl("disable", "--now", "leafgit-bridge.path", check=False)
         systemctl("disable", "leafgit-bridge.service", check=False)
+        systemctl("disable", "--now", UPDATE_TIMER, check=False)
         with no_sync():
             systemctl("stop", "leafgit.service")
         for path in (DROPIN, BRIDGE / "ready"):
@@ -352,16 +360,6 @@ def status() -> None:
     print("Projects:")
     for path in registered() or ["(none; run `lgit register` in a repo)"]:
         print(f"  {path}")
-
-
-def update() -> None:
-    print("Downloading the latest image...", flush=True)
-    if subprocess.run(["podman", "pull", IMAGE], check=False).returncode != 0:
-        raise HostError("Could not download the image.")
-    with only_one(), no_sync():
-        systemctl("restart", "leafgit.service")
-        wait_ready()
-    print("LeafGit is up to date.")
 
 
 def mcp_config() -> None:
@@ -434,6 +432,108 @@ def unregister(path: Path) -> Path:
     return target
 
 
+# --- updates -----------------------------------------------------------------------------
+
+
+def installed_version() -> str:
+    """Version of the installed RPM; empty when LeafGit was not installed from one."""
+    proc = run("rpm", "-q", "--qf", "%{VERSION}", "leafgit", check=False)
+    return proc.stdout.strip() if proc.returncode == 0 else ""
+
+
+def version_tuple(text: str) -> tuple[int, ...]:
+    if not re.fullmatch(r"\d{1,5}\.\d{1,5}\.\d{1,5}", text):
+        raise HostError(f"Unexpected version: {text!r}")
+    return tuple(map(int, text.split(".")))
+
+
+def latest_release() -> tuple[str, str]:
+    """Version of the newest release and the page describing it."""
+    with urllib.request.urlopen(RELEASE_API, timeout=20) as response:
+        data = json.loads(response.read(1_000_000))
+    if not isinstance(data, dict):
+        raise HostError("GitHub gave an unexpected answer.")
+    version = str(data.get("tag_name", "")).removeprefix("v")
+    version_tuple(version)
+    return version, str(data.get("html_url", ""))
+
+
+def update_check() -> bool:
+    """Record for the Web UI whether a newer release exists."""
+    current = installed_version()
+    info: dict[str, Any] = {"current": current, "latest": "", "notes": "", "available": False}
+    try:
+        info["latest"], info["notes"] = latest_release()
+        if current:
+            info["available"] = version_tuple(info["latest"]) > version_tuple(current)
+    except (HostError, OSError, ValueError) as exc:
+        set_status("version", "error", f"Could not ask GitHub: {exc}", **info)
+        return False
+    set_status("version", "success", "", **info)
+    return bool(info["available"])
+
+
+def install_update() -> None:
+    current = installed_version()
+    if not current:
+        raise HostError("LeafGit was not installed from its RPM, so it cannot update itself.")
+    latest, _ = latest_release()
+    if version_tuple(latest) <= version_tuple(current):
+        set_status("update", "success", f"{current} is already the newest version.")
+        return
+    # First the large download, while the running version keeps working.
+    set_status("update", "waiting", f"Downloading LeafGit {latest} (a few GB the first time)...")
+    say(f"Downloading the image of {latest}...")
+    run("podman", "pull", f"{IMAGE}:{latest}")
+    set_status("update", "waiting", "Enter your password in the window on the host.")
+    proc = run("pkexec", UPDATE_HELPER, check=False)
+    if proc.returncode in (126, 127):
+        raise HostError("Not authorized, so nothing was installed.")
+    if proc.returncode != 0:
+        raise HostError(proc.stderr.strip() or "The installation failed.")
+    set_status("update", "waiting", "Restarting LeafGit...")
+    # A new process, so that the new version of this program finishes the job.
+    finish = run(INSTALLED, "_update-finish", current, check=False)
+    if finish.returncode != 0:
+        raise HostError(finish.stderr.strip() or "LeafGit did not restart.")
+
+
+def update() -> None:
+    """Install the newest release, telling the Web UI how it goes."""
+    try:
+        install_update()
+    except (HostError, OSError, ValueError) as exc:
+        set_status("update", "error", str(exc))
+        raise HostError(str(exc)) from exc
+    say("LeafGit is up to date.")
+
+
+def update_finish(previous: str) -> None:
+    """Switch the running container to the version that has just been installed."""
+    version = installed_version()
+    try:
+        with only_one():
+            write_mounts()
+            systemctl("daemon-reload")
+            with no_sync():
+                systemctl("restart", "leafgit.service")
+            wait_ready()
+            write_file(shared_dir(BRIDGE) / "ready", "")
+    except HostError as exc:
+        old = f"{DOWNLOADS}/v{previous}/leafgit-{previous}-1.noarch.rpm"
+        back = f"sudo dnf downgrade {old} && leafgit up"
+        message = f"{version} is installed but did not start ({exc}) To go back: {back}"
+        raise HostError(message) from exc
+    note = ""
+    systemctl("enable", "--now", UPDATE_TIMER, check=False)
+    # Refresh the paper skills only for someone who had installed them.
+    wanted = (HOME / ".agents/global-skills").is_dir() and SKILLS_INSTALLER.is_file()
+    if wanted and run(str(SKILLS_INSTALLER), check=False).returncode != 0:
+        note = " Some paper skills were not linked; run the installer to see why."
+    update_check()
+    set_status("update", "success", f"Updated to {version}.{note}", version=version)
+
+
 # --- requests from the container ---------------------------------------------------------
 
 
@@ -455,7 +555,12 @@ def bridge() -> None:
         if not isinstance(data, dict):
             continue
         key, args = "", []
-        if data.get("kind") == "login" and data.get("provider") in LOGIN_URLS:
+        # Nothing but the kind is read: the container cannot choose what gets installed.
+        if data.get("kind") == "update-check":
+            update_check()
+        elif data.get("kind") == "update":
+            key, args = "update", ["_update"]
+        elif data.get("kind") == "login" and data.get("provider") in LOGIN_URLS:
             key, args = f"login-{data['provider']}", ["_login", data["provider"]]
         elif data.get("kind") == "open":
             fields = [str(data.get(k) or "") for k in ("path", "name", "overleaf_id")]
@@ -622,13 +727,15 @@ def project_args(command: str, args: list[str]) -> argparse.Namespace:
 
 def dispatch(prog: str, args: list[str], cwd: Path) -> None:
     command, rest = (args[0], args[1:]) if args else ("", [])
-    lifecycle = {
+    lifecycle: dict[str, Callable[[], object]] = {
         "up": up,
         "down": down,
         "status": status,
         "update": update,
         "mcp-config": mcp_config,
         "_bridge": bridge,
+        "_update": update,
+        "_update-check": update_check,
     }
     if command == "register":
         opts = project_args(command, rest)
@@ -648,6 +755,9 @@ def dispatch(prog: str, args: list[str], cwd: Path) -> None:
         os.execvp("podman", ["podman", "logs", *rest, "leafgit"])
     elif command == "_login" and len(rest) == 1 and rest[0] in LOGIN_URLS:
         login(rest[0])
+    elif command == "_update-finish" and len(rest) == 1:
+        version_tuple(rest[0])
+        update_finish(rest[0])
     elif command == "_open" and len(rest) == 3:
         open_project(*rest)
     elif command in ("", "-h", "--help", "help"):

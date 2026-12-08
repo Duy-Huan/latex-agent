@@ -835,7 +835,7 @@ def test_up_and_down_lifecycle(env: FakeHostEnv, capsys: pytest.CaptureFixture[s
     assert host.registered() == [str(repo)]
 
 
-def test_status_update_and_mcp_config(env: FakeHostEnv, capsys: pytest.CaptureFixture[str]) -> None:
+def test_status_and_mcp_config(env: FakeHostEnv, capsys: pytest.CaptureFixture[str]) -> None:
     # status() when inactive and no projects.
     env.stub_command(
         ["systemctl", "--user", "is-active", "leafgit.service"], returncode=3, stdout=""
@@ -862,19 +862,6 @@ def test_status_update_and_mcp_config(env: FakeHostEnv, capsys: pytest.CaptureFi
     assert f"{host.WEB_URL} (ok)" in out
     assert f"{host.MCP_URL} (ok)" in out
     assert str(repo) in out
-
-    # update() failure when podman pull fails.
-    env.stub_command(["podman", "pull", host.IMAGE], returncode=1)
-    with pytest.raises(host.HostError, match="Could not download the image"):
-        host.update()
-
-    # update() success restarts container and waits ready.
-    env.allow_container_lifecycle(is_running=True)
-    env.stub_command(["podman", "pull", host.IMAGE], returncode=0)
-    host.update()
-    out = capsys.readouterr().out
-    assert "LeafGit is up to date." in out
-    assert ["systemctl", "--user", "restart", "leafgit.service"] in [c for c, _ in env.run_calls]
 
     # mcp_config() outputs Claude Code and Antigravity snippets.
     host.mcp_config()
@@ -1709,3 +1696,162 @@ def test_folder_that_changes_while_the_user_decides_is_refused(env: FakeHostEnv)
     with pytest.raises(host.HostError, match="changed"):
         host.register(repo, "", "", expected=env.home / "other")
     assert host.registered() == []
+
+
+# ---------------------------------------------------------------------------
+# Updates
+# ---------------------------------------------------------------------------
+
+_RPM_Q = ["rpm", "-q", "--qf", "%{VERSION}", "leafgit"]
+
+
+class _Release(FakeResponse):
+    def __init__(self, body: Any) -> None:
+        self.body = body
+
+    def read(self, _limit: int = -1) -> bytes:
+        return json.dumps(self.body).encode()
+
+
+def _release(env: FakeHostEnv, tag: str = "v1.7.1", installed: str = "1.7.0") -> None:
+    env.allow_container_lifecycle(is_running=True)
+    body = {"tag_name": tag, "html_url": "https://github.com/Duy-Huan/leafgit/releases/x"}
+    env.urlopen_handler = lambda url, timeout: (
+        _Release(body) if url == host.RELEASE_API else FakeResponse()
+    )
+    env.stub_command(_RPM_Q, returncode=0 if installed else 1, stdout=installed)
+
+
+def _status(env: FakeHostEnv, key: str) -> dict[str, Any]:
+    data: dict[str, Any] = json.loads((env.bridge / "status" / f"{key}.json").read_text())
+    return data
+
+
+@pytest.mark.parametrize(
+    ("tag", "installed", "available"),
+    [
+        ("v1.7.1", "1.7.0", True),
+        ("v1.7.0", "1.7.0", False),
+        ("v1.6.9", "1.7.0", False),
+        ("v1.7.1", "", False),
+    ],
+)
+def test_update_check_records_what_exists(
+    env: FakeHostEnv, tag: str, installed: str, available: bool
+) -> None:
+    _release(env, tag, installed)
+    assert host.update_check() is available
+    data = _status(env, "version")
+    assert (data["available"], data["latest"], data["current"]) == (available, tag[1:], installed)
+
+
+@pytest.mark.parametrize("body", [["nonsense"], {"tag_name": "nightly"}])
+def test_update_check_reports_a_bad_answer(env: FakeHostEnv, body: Any) -> None:
+    env.stub_command(_RPM_Q, stdout="1.7.0")
+    env.urlopen_handler = lambda url, timeout: _Release(body)
+    assert host.update_check() is False
+    assert _status(env, "version")["state"] == "error"
+
+
+def test_update_installs_in_order_and_finishes_with_the_new_program(env: FakeHostEnv) -> None:
+    _release(env)
+    env.stub_command(["podman", "pull", f"{host.IMAGE}:1.7.1"])
+    env.stub_command(["pkexec", host.UPDATE_HELPER])
+    env.stub_command([host.INSTALLED, "_update-finish", "1.7.0"])
+    host.update()
+    done = [c[0] for c, _ in env.run_calls if c[0] in ("podman", "pkexec", host.INSTALLED)]
+    assert done == ["podman", "pkexec", host.INSTALLED]
+
+
+@pytest.mark.parametrize(
+    ("step", "code", "message"),
+    [
+        ("pull", 1, "podman pull"),
+        ("pkexec", 126, "Not authorized"),
+        ("pkexec", 1, "bad checksum"),
+        ("finish", 1, "did not restart"),
+    ],
+)
+def test_update_failures_are_reported(env: FakeHostEnv, step: str, code: int, message: str) -> None:
+    _release(env)
+    codes = {"pull": 0, "pkexec": 0, "finish": 0, step: code}
+    env.stub_command(["podman", "pull", f"{host.IMAGE}:1.7.1"], returncode=codes["pull"])
+    env.stub_command(
+        ["pkexec", host.UPDATE_HELPER],
+        returncode=codes["pkexec"],
+        stderr="bad checksum" if code == 1 else "",
+    )
+    env.stub_command([host.INSTALLED, "_update-finish", "1.7.0"], returncode=codes["finish"])
+    with pytest.raises(host.HostError, match=message):
+        host.update()
+    assert _status(env, "update")["state"] == "error"
+    if step == "pull":  # nothing is installed without the image
+        assert not any(c[0] == "pkexec" for c, _ in env.run_calls)
+
+
+def test_update_with_nothing_newer_or_without_the_rpm(env: FakeHostEnv) -> None:
+    _release(env, "v1.7.0")
+    host.update()
+    assert "already the newest" in _status(env, "update")["message"]
+    env.stub_command(_RPM_Q, returncode=1)
+    with pytest.raises(host.HostError, match="not installed from its RPM"):
+        host.update()
+
+
+def test_update_finish_restarts_and_refreshes_installed_skills(
+    env: FakeHostEnv, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _release(env, "v1.7.1", "1.7.1")
+    installer = env.tmp_path / "install-global-skills.sh"
+    installer.write_text("")
+    monkeypatch.setattr(host, "SKILLS_INSTALLER", installer)
+    env.stub_command([str(installer)], returncode=1)
+
+    host.update_finish("1.7.0")  # skills were never installed: left alone
+    assert _status(env, "update")["message"] == "Updated to 1.7.1."
+    assert not any(c == [str(installer)] for c, _ in env.run_calls)
+
+    (env.home / ".agents/global-skills").mkdir(parents=True)
+    host.update_finish("1.7.0")
+    assert "not linked" in _status(env, "update")["message"]
+    assert ["systemctl", "--user", "restart", "leafgit.service"] in [c for c, _ in env.run_calls]
+
+
+def test_update_finish_says_how_to_go_back(
+    env: FakeHostEnv, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _release(env, "v1.7.1", "1.7.1")
+
+    def broken() -> None:
+        raise host.HostError("LeafGit did not become ready.")
+
+    monkeypatch.setattr(host, "wait_ready", broken)
+    with pytest.raises(host.HostError, match="dnf downgrade .*v1.7.0/leafgit-1.7.0-1.noarch.rpm"):
+        host.update_finish("1.7.0")
+
+
+def test_update_requests_carry_nothing_from_the_container(env: FakeHostEnv) -> None:
+    _release(env)
+    requests = host.shared_dir(env.bridge / "requests")
+    (requests / "1.json").write_text(json.dumps({"kind": "update-check", "version": "9.9.9"}))
+    (requests / "2.json").write_text(json.dumps({"kind": "update", "url": "http://evil"}))
+    started: list[tuple[str, ...]] = []
+    env.add_run_handler(
+        lambda cmd, kw: (
+            started.append(tuple(cmd)) or subprocess.CompletedProcess(cmd, 0, "", "")
+            if cmd[0] == "systemd-run"
+            else None
+        )
+    )
+    host.bridge()
+    assert _status(env, "version")["latest"] == "1.7.1"
+    assert [cmd[-2:] for cmd in started] == [(host.INSTALLED, "_update")]
+
+
+def test_dispatch_update_commands(env: FakeHostEnv, monkeypatch: pytest.MonkeyPatch) -> None:
+    seen: list[str] = []
+    monkeypatch.setattr(host, "update_finish", seen.append)
+    host.dispatch("leafgit", ["_update-finish", "1.7.0"], env.home)
+    assert seen == ["1.7.0"]
+    with pytest.raises(host.HostError, match="Unexpected version"):
+        host.dispatch("leafgit", ["_update-finish", "x; rm"], env.home)

@@ -40,7 +40,11 @@ jobs:
       - name: Ruff format check
         run: ruff format --check .
       - name: Mypy type check
-        run: mypy leafgit packaging/leafgit_host.py
+        run: mypy leafgit packaging/leafgit_host.py packaging/leafgit_update_root.py
+      - name: Shellcheck
+        run: shellcheck global-skills/install-global-skills.sh
+      - name: Global skills frontmatter
+        run: python global-skills/verify_global_skills.py --source-only
 
   test:
     name: Pytest (100% Coverage Gate)
@@ -119,7 +123,10 @@ jobs:
         env:
           LEAFGIT_VERSION: ${{ steps.version.outputs.version }}
         run: |
-          mkdir -p dist
+          mkdir -p dist build
+          sed "s|^Image=ghcr.io/duy-huan/leafgit:latest$|Image=ghcr.io/duy-huan/leafgit:${LEAFGIT_VERSION}|" \
+            packaging/leafgit.container > build/leafgit.container
+          grep -Fxq "Image=ghcr.io/duy-huan/leafgit:${LEAFGIT_VERSION}" build/leafgit.container
           nfpm package --config nfpm.yaml --packager rpm --target dist
           ls -la dist
       - name: Verify RPM arch and contents
@@ -146,7 +153,13 @@ jobs:
             /usr/bin/lgit \
             /usr/share/containers/systemd/users/leafgit.container \
             /usr/lib/systemd/user/leafgit-bridge.path \
-            /usr/lib/systemd/user/leafgit-bridge.service; do
+            /usr/lib/systemd/user/leafgit-bridge.service \
+            /usr/lib/systemd/user/leafgit-update-check.service \
+            /usr/lib/systemd/user/leafgit-update-check.timer \
+            /usr/libexec/leafgit/leafgit-update-root \
+            /usr/share/polkit-1/actions/io.github.duyhuan.leafgit.policy \
+            /usr/share/leafgit/global-skills/install-global-skills.sh \
+            /usr/share/leafgit/global-skills/paper-workflow-orchestrator/SKILL.md; do
             if ! grep -Fxq "$expected" <<< "$FILES"; then
               echo "Missing expected path in RPM: ${expected}" >&2
               exit 1

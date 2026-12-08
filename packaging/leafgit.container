@@ -7,8 +7,8 @@ Description=LeafGit rootless container
 
 [Container]
 ContainerName=leafgit
+# The RPM build replaces the tag with its own version.
 Image=ghcr.io/duy-huan/leafgit:latest
-AutoUpdate=registry
 UserNS=keep-id:uid=1000,gid=1000
 PublishPort=127.0.0.1:8080:8765
 PublishPort=127.0.0.1:8090:8765

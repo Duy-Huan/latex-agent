@@ -213,6 +213,11 @@ class OpenProjectRequest(BaseModel):
     overleaf_id: str | None = None
 
 
+class NodeConfigRequest(BaseModel):
+    device_name: str | None = None
+    node_role: Literal["primary", "secondary"] | None = None
+
+
 class ReviewAutoFixRequest(BaseModel):
     item_id: str | None = None
     provider: str = "claude"
@@ -396,7 +401,7 @@ def create_app(config_dir: Path | None = None, auth_token: str | None = None) ->
             yield
 
     fastapi_app = FastAPI(
-        title="LeafGit Web IDE & Sync Dashboard", version="1.5.0", lifespan=lifespan
+        title="LeafGit Web IDE & Sync Dashboard", version="1.7.0", lifespan=lifespan
     )
     bus = EventBus(config_dir=config_dir)
     session_store = AgentSessionStore(config_dir=config_dir)
@@ -1996,6 +2001,41 @@ def create_app(config_dir: Path | None = None, auth_token: str | None = None) ->
         from leafgit.host_bridge import HostBridge
 
         return HostBridge(config_dir).status("open-project")
+
+    @fastapi_app.get("/api/system/update")
+    def update_status_api() -> dict[str, Any]:
+        from leafgit import __version__
+        from leafgit.host_bridge import HostBridge
+
+        host = HostBridge(config_dir)
+        return {
+            "version": __version__,
+            "managed": host.available,  # false: not the RPM install, updated by hand
+            "release": host.status("version"),
+            "update": host.status("update"),
+        }
+
+    @fastapi_app.post("/api/system/update/{action}", status_code=202)
+    def update_action_api(action: Literal["check", "apply"]) -> dict[str, str]:
+        from leafgit.host_bridge import HostBridge, HostBridgeError
+
+        host = HostBridge(config_dir)
+        try:
+            if action == "check":
+                host.request_update_check()
+            else:
+                host.request_update()
+        except HostBridgeError as exc:
+            raise HTTPException(status_code=503, detail=str(exc)) from exc
+        return {"state": "pending"}
+
+    @fastapi_app.get("/api/system/node")
+    def node_config_api() -> dict[str, str | None]:
+        return _registry().get_node_config()
+
+    @fastapi_app.post("/api/system/node")
+    def set_node_config_api(req: NodeConfigRequest) -> dict[str, str | None]:
+        return _registry().set_node_config(req.device_name, req.node_role)
 
     @fastapi_app.post("/api/auth/test")
     def auth_test_api() -> dict[str, Any]:

@@ -56,7 +56,7 @@ Container chỉ mở cổng trên `127.0.0.1`: `8080` (Web UI) và `8090` (MCP),
 | Quadlet | `packaging/leafgit.container` | Định nghĩa container. Không mount `$HOME` hay `/mnt`. |
 | Drop-in mount | `~/.config/containers/systemd/leafgit.container.d/mounts.conf` | Sinh tự động, mỗi repo một dòng `Volume=<đường dẫn>:<đường dẫn>:z`. |
 | Bridge | `packaging/leafgit-bridge.path`, `.service` | Theo dõi yêu cầu do container ghi ra và gọi wrapper. |
-| RPM `noarch` | `nfpm.yaml` | `/usr/bin/leafgit`, symlink `/usr/bin/lgit`, Quadlet và 2 unit systemd. Phụ thuộc `podman`, `python3`. |
+| RPM `noarch` | `nfpm.yaml` | `/usr/bin/leafgit`, symlink `/usr/bin/lgit`, Quadlet (ghim image đúng version của gói), unit systemd (bridge, kiểm tra cập nhật), helper cập nhật + polkit, skill toàn cục. Phụ thuộc `podman`, `python3`, `polkit`. |
 
 Trong Toolbx (có `/run/.toolboxenv`), wrapper tự chạy lại chính nó trên host bằng `flatpak-spawn --host`.
 
@@ -198,6 +198,17 @@ Danh sách lấy từ chính tài khoản đang đăng nhập. `link` chỉ nh�
 
 Không tool nào tạo, liên kết hay mở khóa project Overleaf và notebook.
 
+### Skill toàn cục (`global-skills/`)
+
+Ngoài skill theo từng repo (`skills/`), mã nguồn có 6 skill chung cho agent viết bài. Chúng không chạy trong container: `install-global-skills.sh` cài vào máy chạy agent (`~/.agents/global-skills/`, symlink tới thư mục skill của Claude Code, agy, Orca, Hermes). `critical-peer-reviewer` dựa vào cảnh báo của `compile_project`, gồm cả `Overfull \hbox`.
+
+### Cập nhật (chỉ bản cài RPM)
+
+1. `leafgit-update-check.timer` hỏi `releases/latest` mỗi ngày và ghi kết quả cho Web UI. Không tự cài.
+2. **Settings → Updates → Update** (hoặc `leafgit update`): tải image `:<version mới>` trong khi bản cũ vẫn chạy.
+3. `pkexec /usr/libexec/leafgit/leafgit-update-root`: host hỏi mật khẩu; helper tự tải RPM và chạy `dnf install`.
+4. Wrapper bản mới chờ khóa sync, khởi động lại container, cập nhật skill nếu bạn đã cài. Không lên được thì báo lệnh `dnf downgrade`.
+
 ## 6. Quy tắc an toàn
 
 ### 6.1. Dữ liệu bài viết
@@ -217,6 +228,8 @@ Container ghi được `~/.config/leafgit`, nên host **không tin** bất cứ 
 - Danh sách repo được mount nằm ở `~/.local/share/leafgit/mounts.json`, ngoài tầm ghi của container. Đường dẫn đã đăng ký mà nay trỏ sang nơi khác (bị thay bằng symlink) thì bị bỏ qua.
 - File `.git` của worktree chỉ được chấp nhận khi repo gốc cũng trỏ ngược về đúng worktree đó.
 - Đường dẫn do container (hoặc Web UI) đưa ra chỉ được mount sau khi bạn đồng ý trong hộp thoại `zenity` trên host. Không hiện được hộp thoại thì từ chối.
+- Cập nhật: container chỉ gửi được "kiểm tra" hoặc "cập nhật", không chọn được version, địa chỉ hay file.
+- Helper chạy bằng root không nhận tham số, chỉ lấy release mới nhất của `Duy-Huan/leafgit`, tải vào thư mục của root, kiểm sha256, tên gói, kiến trúc và chỉ cài bản **mới hơn**. Giới hạn: checksum và file cùng đến từ GitHub, nên ai tạo được release thì code của họ chạy bằng root sau khi bạn gõ mật khẩu (RPM chưa ký GPG).
 - Đọc file yêu cầu với `O_NOFOLLOW`, ghi bằng file tạm rồi `os.replace`.
 - Yêu cầu từ container chỉ gọi được hai việc cố định (đăng nhập, mở project) qua `systemd-run`.
 
@@ -241,7 +254,7 @@ Container ghi được `~/.config/leafgit`, nên host **không tin** bất cứ 
 
 ## 8. Kiểm thử và phát hành
 
-- `ruff check .`, `ruff format --check .`, `mypy leafgit packaging/leafgit_host.py`, `pytest` (bắt buộc coverage 100% cho `leafgit/` và `packaging/`).
+- `ruff check .`, `ruff format --check .`, `mypy leafgit packaging/*.py`, `pytest` (bắt buộc coverage 100% cho `leafgit/` và `packaging/`).
 - `tests/e2e_playwright.py` chạy Web IDE thật với `pdflatex`.
 - Dịch vụ ngoài (`overleaf`, `notebooklm`, `gh`, `podman`, `systemctl`, Firefox) được giả lập trong test.
 - Nhánh: làm việc ở worktree (không push) → `dev` → PR vào `main`.
@@ -249,9 +262,8 @@ Container ghi được `~/.config/leafgit`, nên host **không tin** bất cứ 
 
 ## 9. Giới hạn đã biết
 
-- Cài đặt bằng RPM, chạy qua Quadlet và đăng nhập bằng Firefox mới được kiểm bằng test giả lập, **chưa thử trên máy thật**.
+- Cài đặt bằng RPM, chạy qua Quadlet, đăng nhập bằng Firefox và **cập nhật tự động** mới được kiểm bằng test giả lập, **chưa thử đầu-cuối trên máy thật**.
 - `lgit unregister` bỏ mount nhưng project vẫn còn trong danh sách (`lgit ps` hiện `missing`); xóa hẳn bằng `lgit project remove <tên>`.
-- Sau `leafgit down` hãy dùng `leafgit up` để bật lại: `leafgit update` khởi động lại container nhưng không sinh lại danh sách mount.
 - `lgit remote init-hooks` mặc định trỏ cổng 8765; với bản RPM truyền `--url http://127.0.0.1:8080`.
 - Sự kiện thời gian thực chỉ phát trong cùng tiến trình: thao tác từ CLI hay MCP stdio được ghi vào `events.jsonl` nhưng không đẩy lên Web UI đang mở.
-- Package GHCR cần được đặt **public** một lần để `leafgit up` tải được image mà không đăng nhập.
+- Bản RPM trước 1.7.0 không tự cập nhật được; cài 1.7.0 bằng tay một lần.

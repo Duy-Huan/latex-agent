@@ -18,6 +18,9 @@ _BANG_ERR_RE = re.compile(r"^!\s*(.+)$")
 _LINE_NUM_RE = re.compile(r"^l\.(\d+)\b")
 _WARNING_RE = re.compile(r"^(?:LaTeX|Package\s+\S+)\s+Warning:\s*(.+)$")
 _INPUT_LINE_RE = re.compile(r"on input line (\d+)")
+# Text past the margin is not a "Warning:" line, yet reviewers see it.
+_OVERFULL_RE = re.compile(r"^Overfull \\[hv]box .*")
+_BOX_LINE_RE = re.compile(r"at lines? (\d+)")
 
 
 LATEXMK_RC_NAMES = {".latexmkrc", "latexmkrc"}  # latexmk executes these as Perl
@@ -95,6 +98,17 @@ def parse_latex_log(log_text: str) -> tuple[list[CompileErrorItem], list[Compile
             )
             idx += 1
             continue
+
+        if _OVERFULL_RE.match(line):
+            at = _BOX_LINE_RE.search(line)
+            warnings.append(
+                CompileErrorItem(
+                    file=None,
+                    line=int(at.group(1)) if at else None,
+                    message=line,
+                    severity="warning",
+                )
+            )
 
         warn_match = _WARNING_RE.match(line)
         if warn_match:
@@ -192,10 +206,9 @@ class LatexCompiler:
             log_path.read_text(encoding="utf-8", errors="replace") if log_path.exists() else ""
         )
         combined = f"{proc.stdout}\n{proc.stderr}\n{log_content}".strip()
-        # latexmk's stdout holds every pass, including "undefined reference" warnings that a
-        # later pass resolves; its .log describes the final pass only.
-        final_log = log_content if use_latexmk else ""
-        errors, warnings = parse_latex_log(final_log or combined)
+        # The .log describes the final pass only. stdout repeats it, and latexmk's also holds
+        # "undefined reference" warnings that a later pass resolves.
+        errors, warnings = parse_latex_log(log_content or combined)
         if proc.returncode != 0 and not errors:
             errors, _ = parse_latex_log(combined)
 
