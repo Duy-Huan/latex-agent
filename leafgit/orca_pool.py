@@ -121,9 +121,14 @@ def run_orca(args: list[str], cwd: str | None = None, timeout: int = 90) -> dict
     if proc.returncode != 0:
         return {"ok": False, "error": (proc.stderr or out or "orca command failed").strip()}
     try:
-        return {"ok": True, "data": json.loads(out) if out else {}}
+        data = json.loads(out) if out else {}
     except json.JSONDecodeError:
         return {"ok": True, "data": {"raw": out}}
+    if isinstance(data, dict) and "ok" in data:  # --json wraps answers: {"ok", "result"}
+        if not data["ok"]:
+            return {"ok": False, "error": json.dumps(data.get("error") or data)}
+        data = data.get("result", {})
+    return {"ok": True, "data": data}
 
 
 def push_to_leafgit(leafgit_url: str, payload: dict[str, Any], token: str = "") -> None:
@@ -194,14 +199,16 @@ def make_handler(leafgit_url: str, auth_token: str) -> type[BaseHTTPRequestHandl
                 return
             if self.path == "/health":
                 st = run_orca(["status", "--json"])
-                wt = run_orca(["worktree", "list", "--json"])
+                wt = run_orca(["worktree", "list", "--json"]).get("data", [])
+                if isinstance(wt, dict):
+                    wt = wt.get("worktrees", [])
                 self._send(
                     200,
                     {
                         "online": st["ok"],
                         "binary": resolve_orca_binary(),
                         "status": st.get("data", {}),
-                        "worktrees": wt.get("data", []),
+                        "worktrees": wt,
                         "agents": ["claude", "antigravity", "codex"],
                         "error": st.get("error", ""),
                     },
@@ -216,7 +223,15 @@ def make_handler(leafgit_url: str, auth_token: str) -> type[BaseHTTPRequestHandl
                 if not dispatch_id:
                     return
                 res = run_orca(
-                    ["orchestration", "worker-read", "--dispatch", dispatch_id, "--limit", "50"]
+                    [
+                        "orchestration",
+                        "worker-read",
+                        "--dispatch",
+                        dispatch_id,
+                        "--limit",
+                        "50",
+                        "--json",
+                    ]
                 )
                 self._send(200 if res["ok"] else 502, res)
                 return
@@ -251,6 +266,9 @@ def make_handler(leafgit_url: str, auth_token: str) -> type[BaseHTTPRequestHandl
                         "--json",
                     ]
                 )
+                if not task_res["ok"]:
+                    self._send(502, task_res)
+                    return
                 task_id = str((task_res.get("data") or {}).get("taskId") or "task_local")
                 cmd = [
                     "orchestration",
@@ -369,6 +387,19 @@ def route_agent(prompt: str, preferred: str = "auto") -> tuple[str, str]:
 
 
 _DISPATCH_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$")
+
+
+def _worker_text(data: dict[str, Any]) -> str:
+    """The worker's latest answer from `worker-read --json`, not the whole transcript."""
+    transcript = data.get("transcript")
+    messages = transcript.get("messages", []) if isinstance(transcript, dict) else []
+    for message in reversed(messages):
+        if message.get("role") != "assistant":
+            continue
+        parts = [b.get("text", "") for b in message.get("blocks", []) if b.get("type") == "text"]
+        if text := "\n".join(p for p in parts if p).strip():
+            return text
+    return str(data.get("output") or data.get("raw") or json.dumps(data))
 
 
 def _validate_dispatch_id(dispatch_id: str) -> str:
@@ -656,11 +687,7 @@ class OrcaPoolClient:
         payload_data = self._sidecar_request("GET", f"/workers/{clean_id}/read", cfg, "read")
         raw_data = payload_data.get("data", {}) if isinstance(payload_data, dict) else {}
 
-        text_out = (
-            str(raw_data.get("output") or raw_data.get("raw") or json.dumps(raw_data))
-            if isinstance(raw_data, dict)
-            else str(raw_data)
-        ).strip()
+        text_out = (_worker_text(raw_data) if isinstance(raw_data, dict) else str(raw_data)).strip()
         worker = next((w for w in cfg.workers if w.get("dispatch_id") == clean_id), None)
         provider = str(worker.get("provider", "claude")) if worker else "claude"
 
