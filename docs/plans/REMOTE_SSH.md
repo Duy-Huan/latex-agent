@@ -1,112 +1,139 @@
-# Plan: dùng LeafGit trên laptop, chạy trên PC ở nhà (SSH qua Tailscale hoặc ZeroTier)
+# Plan (bản 2): làm việc trên laptop, chạy trên PC ở nhà
 
 Trạng thái: **chờ duyệt**, chưa viết code.
 
 ## 1. Mục tiêu
 
-- PC ở nhà (server) và laptop (client) đều cài LeafGit.
-- Trên laptop chọn làm việc với project **của laptop** hoặc **của PC**.
-- Chọn project của PC thì mã nguồn, TeX Live, Git, Overleaf, NotebookLM và agent (claude, agy, codex) đều chạy trên PC. Laptop chỉ hiển thị giao diện.
-- Tắt laptop, mất mạng: job trên PC vẫn chạy; mở lại thì thấy tiếp.
-- Mạng chọn trong Settings: Tailscale hoặc ZeroTier.
+- PC nhà và laptop **cài LeafGit giống hệt nhau**, trong toolbox `ai-agents`. PC chỉ bật thêm chế độ server.
+- Quét Tailscale và ZeroTier trên máy để **chọn server**, không phải gõ địa chỉ.
+- Khi chọn project, giao diện ghi rõ project nào ở **máy này**, project nào ở **server** (như Orca).
+- Project của server: mã nguồn, TeX Live, Git, plugin và agent (claude, agy, codex) đều chạy trên PC. Laptop chỉ gánh giao diện.
+- Tắt laptop hoặc mất mạng: job trên PC vẫn chạy.
 
-## 2. Kiến trúc đề xuất
+## 2. Hai máy nối với nhau thế nào
 
 ```
-Laptop                                        PC ở nhà
-trình duyệt ──> 127.0.0.1:8800 ══ SSH -L ══> 127.0.0.1:8765  LeafGit server (trong toolbox)
-lgit connect          (qua Tailscale / ZeroTier)             ├─ project, TeX Live, Git, plugin
-                                                             └─ tmux: claude / agy / codex / shell
+LAPTOP (toolbox ai-agents)                    PC NHÀ (toolbox ai-agents)
+trình duyệt                                   sshd chạy trên host
+ ├─ 127.0.0.1:8765  project ở laptop          LeafGit server 127.0.0.1:8765
+ └─ 127.0.0.1:8801  project ở PC ──┐           ├─ project, TeX Live, Git, plugin
+        cổng trung chuyển          └─ SSH -L ─>└─ tmux: claude / agy / codex / shell
+                                  (Tailscale hoặc ZeroTier)
 ```
 
-Laptop chỉ mở một đường hầm SSH rồi hiển thị **chính giao diện của PC**. Mọi việc vì thế tự động chạy trên PC, không phải viết lại API nào, và LeafGit vẫn chỉ nghe `127.0.0.1` ở cả hai máy (không mở cổng ra mạng).
+- SSH vào **host** của PC; lệnh LeafGit trên PC được gọi bằng `toolbox run -c ai-agents lgit …` (tên toolbox cấu hình được). Toolbox dùng chung mạng với host nên đường hầm tới thẳng server.
+- Không máy nào mở cổng ra mạng: LeafGit vẫn chỉ nghe `127.0.0.1`.
+- **Mỗi server một cổng trung chuyển** trên laptop (8801, 8802…). Cổng này:
+  - tự trả lời đúng một nhóm API là danh sách máy và project (`/api/hosts/…`),
+  - **chuyển nguyên vẹn mọi thứ còn lại** sang PC, gồm trang web, API, WebSocket, terminal.
+- Mất đường hầm thì cổng này **báo lỗi, không bao giờ làm thay trên laptop**. Nhờ vậy không có chuyện chạy nhầm máy.
+- Giao diện đang chạy là của PC nên luôn khớp phiên bản API của PC. Hai máy lệch phiên bản thì cảnh báo và gợi ý `lgit update`.
 
-Phương án đã cân nhắc và không chọn: giao diện laptop gọi API từng phần sang PC (kiểu proxy). Phải sửa hơn 120 route và terminal, dễ lọt việc chạy nhầm trên laptop.
+## 3. Quét và chọn server
 
-### Trên giao diện
+`lgit connect scan` (và nút **Quét** trong Settings → Remote):
 
-- Thanh tiêu đề có bộ chọn **máy**: `Laptop này` · `PC nhà` (kiểu Orca). Chọn máy xong thì danh sách project là của máy đó.
-- Đang ở PC thì header đổi màu và ghi tên máy, tránh sửa nhầm.
-- **Settings → Remote**:
-  - Máy này làm server (bật/tắt), kèm bảng kiểm các điều kiện ở mục 4.
-  - Danh sách server đã lưu: tên, mạng, địa chỉ, user SSH, trạng thái online.
-  - Mạng: **Tailscale** (tự liệt kê máy trong tailnet để chọn) hoặc **ZeroTier** (nhập IP ZeroTier; đọc danh sách cần quyền root nên không tự quét).
+| Mạng | Cách quét | Kết quả |
+|---|---|---|
+| Tailscale | `tailscale status --json` trên host, không cần root | Tên máy, hệ điều hành, địa chỉ, online/offline |
+| ZeroTier | `zerotier-cli` đòi root nên không dùng. Lấy dải địa chỉ của card `zt*` rồi thử cổng 22 từng địa chỉ | Các địa chỉ có SSH; tên máy lấy được sau khi đăng nhập |
 
-### Lệnh
+- Với mỗi máy có SSH, thử `lgit --version` bằng khóa SSH (không hỏi mật khẩu):
+
+```
+#  MẠNG       MÁY        ĐỊA CHỈ        SSH        LEAFGIT
+1  tailscale  home-pc    100.x.y.z      sẵn sàng   1.11.0 (server đang chạy)
+2  zerotier   (chưa rõ)  10.147.x.y     cần khóa   ?
+```
+
+- Quét ZeroTier chỉ chạy khi bạn bấm, chỉ trong mạng ZeroTier của bạn, và chỉ với dải từ /22 trở xuống (dải lớn hơn thì nhập địa chỉ tay). Mạng dùng chung với người khác thì nên cân nhắc.
+- Chọn máy xong, LeafGit lưu tên, địa chỉ, user SSH, tên toolbox. Không lưu mật khẩu. Chưa có khóa thì in lệnh `ssh-copy-id`.
 
 ```bash
-lgit serve on|off|status           # trên PC
-lgit connect add nha --tailscale home-pc     # hoặc: --zerotier 10.147.x.y
-lgit connect nha                   # mở đường hầm và trình duyệt
-lgit connect --list / --stop
+lgit connect scan                # quét cả hai mạng
+lgit connect add nha             # chọn từ danh sách vừa quét
+lgit connect nha                 # bật server trên PC nếu chưa chạy, mở đường hầm, mở trình duyệt
+lgit connect list | stop nha | remove nha
+lgit serve on|off|status         # trên PC
 ```
 
-(`lgit remote` đã dùng cho phiên /remote-control nên không dùng lại.)
+## 4. Giao diện chọn project
 
-## 3. Job không chết khi tắt laptop
+Nút tên project trên header mở bảng chọn, có ở cả hai cổng:
 
-| Tình huống | Hiện nay | Sau khi làm |
-|---|---|---|
-| Tắt laptop, job in ít | Chạy tiếp | Chạy tiếp |
-| Tắt laptop, job in nhiều | **Đứng** (bộ đệm terminal đầy, đã tái hiện) | Chạy tiếp |
-| Kết nối lại | Mất phần đã in | Thấy lại lịch sử |
-| `lgit update` / khởi động lại server | Mất job | Job còn |
+```
+┌ Mở project ───────────────────────────── [Tìm…] ┐
+│ MÁY NÀY  (laptop)                               │
+│   ● paper-icml        main     sạch             │
+│     thesis            draft    3 thay đổi       │
+│ SERVER  home-pc · tailscale · ● online   [Ngắt] │
+│     journal-q1        main     sạch             │
+│     survey-hsi        main     agent đang chạy  │
+│ SERVER  lab-box · zerotier · ○ offline  [Nối]   │
+│     (danh sách lần trước, mờ)                   │
+│ [+ Thêm server…]  [Quét mạng]                   │
+└─────────────────────────────────────────────────┘
+```
 
-Cách làm: mỗi terminal/agent chạy trong một phiên **tmux** riêng trên PC (thêm `tmux` vào phụ thuộc RPM). Web terminal chỉ gắn vào phiên đó; SSH thẳng vào PC cũng gắn được. Phần "đứng" sẽ được sửa ngay ở bản đang làm, không chờ plan này.
+- Chọn project của server thì trình duyệt chuyển sang cổng của server đó; chọn project máy này thì về 8765.
+- Đang ở server: header **đổi màu** và ghi `SERVER: home-pc`.
+- Thêm project mới trên server bằng duyệt thư mục trong giao diện (hộp thoại zenity sẽ hiện trên màn hình PC nên không dùng).
 
-PC khởi động lại thì mọi job đều mất; đó là giới hạn.
+## 5. Job không chết khi tắt laptop
 
-## 4. Điều kiện trên PC (server)
+- Mỗi terminal/agent chạy trong một phiên **tmux** trên PC (thêm `tmux` vào phụ thuộc RPM). Web terminal chỉ gắn vào phiên đó.
+- Được: đóng laptop, đứt mạng, `lgit update`, khởi động lại server thì job vẫn chạy; gắn lại thấy lịch sử; SSH thẳng vào PC cũng gắn được.
+- Không được: PC khởi động lại hoặc ngủ.
+- Lỗi terminal bị đứng khi không ai kết nối đã được sửa riêng ở bản 1.10.0, không chờ plan này.
 
-| Điều kiện | PC hiện tại | Xử lý |
-|---|---|---|
-| `sshd` trên host | đang chạy | kiểm tra và hướng dẫn |
-| Tailscale / ZeroTier | cả hai đang chạy | kiểm tra |
-| `loginctl enable-linger` (đăng xuất không giết job) | đã bật | kiểm tra, in lệnh nếu thiếu |
-| PC không tự ngủ | chưa kiểm | cảnh báo, hướng dẫn tắt suspend |
-| Server tự bật sau khi reboot | không có | tùy chọn: user unit trên host chạy `toolbox run -c ai-agents lgit up` |
-| Đăng nhập SSH bằng khóa | chưa kiểm | hướng dẫn `ssh-copy-id`; LeafGit không lưu mật khẩu |
+## 6. Điều kiện trên PC
 
-LeafGit chỉ **kiểm tra và in lệnh**, không tự sửa cấu hình SSH, tường lửa hay quyền root.
+| Điều kiện | PC hiện tại |
+|---|---|
+| `sshd` trên host | đang chạy |
+| Tailscale, ZeroTier | đang chạy |
+| `loginctl enable-linger` | đã bật |
+| Không tự ngủ | chưa kiểm |
+| Đăng nhập SSH bằng khóa | chưa kiểm |
+| Tự bật server sau reboot | chưa có (tùy chọn: user unit trên host) |
 
-## 5. Những chỗ cần xử lý khi ở xa
+`lgit serve status` kiểm tra và in lệnh cần chạy; LeafGit không tự sửa SSH, tường lửa hay quyền root.
 
-| Việc | Vấn đề | Cách xử lý |
-|---|---|---|
-| Đăng nhập Overleaf, NotebookLM | "Sign in with Firefox" sẽ mở trên màn hình PC | Đăng nhập bằng Firefox **trên laptop**, chuyển cookie qua đường hầm SSH sang PC, kiểm tra rồi lưu trên PC; không giữ lại trên laptop |
-| GitHub | Luồng mã thiết bị | Dùng được sẵn |
-| Đăng nhập claude / agy / codex | Làm trong terminal trên PC | Dùng được; công cụ cần callback `localhost` thì forward thêm cổng tạm |
-| Open Project (zenity) | Hộp thoại hiện trên PC | Thay bằng duyệt thư mục trên giao diện |
-| Tải PDF, zip, upload | Qua trình duyệt | Dùng được sẵn |
-| Đứt mạng | Đường hầm chết | Tự nối lại (`ServerAliveInterval`), giao diện báo trạng thái |
-| Cổng trên laptop | Laptop đang chạy LeafGit ở 8765 | Đường hầm dùng cổng khác |
-| Hai nơi cùng mở giao diện PC | "Project đang chọn" dùng chung | Giai đoạn 1: cảnh báo. Giai đoạn sau: chọn project theo từng tab |
-| Cùng một bài ở cả hai máy | Dễ xung đột Overleaf | Khuyến nghị: bài đã làm trên PC thì laptop không bật auto-sync |
+## 7. Đăng nhập khi ở xa
 
-## 6. An toàn
+| Dịch vụ | Cách làm |
+|---|---|
+| Overleaf, NotebookLM | Firefox mở **trên laptop**, cookie chuyển qua SSH sang PC, kiểm tra rồi lưu trên PC, không giữ lại ở laptop |
+| GitHub | Mã thiết bị, dùng được sẵn |
+| claude, agy, codex | Đăng nhập trong terminal trên PC; công cụ cần callback `localhost` thì forward thêm cổng tạm |
 
-- Không mở cổng nào mới: chỉ SSH. Ai SSH được vào PC mới vào được LeafGit.
-- Giao diện LeafGit có terminal, nên quyền vào đường hầm tương đương quyền shell trên PC.
-- Trên laptop, chương trình khác cùng user có thể gọi cổng đường hầm. Đề xuất: server sinh token mỗi lần `connect`, lấy qua SSH, bắt buộc cho mọi yêu cầu.
-- Bật lại kiểm tra Host/Origin hiện có, không nới.
+## 8. An toàn
 
-## 7. Giai đoạn và nghiệm thu
+- Ai SSH được vào PC mới dùng được; giao diện có terminal nên quyền đó tương đương shell.
+- Server sinh token cho mỗi lần `connect`, lấy qua SSH, cổng trung chuyển tự gắn vào yêu cầu. Chương trình khác trên PC không có token thì không gọi được.
+- Cổng trung chuyển giữ kiểm tra Host/Origin như hiện nay, để trang web lạ không gọi được.
+
+## 9. Giới hạn
+
+- "Project đang chọn" trên server dùng chung: PC và laptop cùng mở giao diện thì đổi project ảnh hưởng nhau. Bản đầu chỉ cảnh báo.
+- Cùng một bài ở cả hai máy: chỉ nên bật auto-sync Overleaf trên một máy.
+
+## 10. Giai đoạn và nghiệm thu
 
 | GĐ | Nội dung | Đạt khi |
 |---|---|---|
-| 1 | tmux cho terminal và agent | Tắt trình duyệt, restart server: job vẫn chạy, gắn lại thấy lịch sử |
-| 2 | `lgit serve`, `lgit connect`, token, bảng kiểm | Từ laptop mở giao diện PC, biên dịch và chạy `claude` trên PC |
-| 3 | Settings → Remote, bộ chọn máy, Tailscale/ZeroTier | Chuyển qua lại giữa project laptop và PC |
-| 4 | Đăng nhập từ laptop, duyệt thư mục, tự nối lại | Làm trọn một bài từ laptop mà không cần chạm PC |
+| 1 | tmux cho terminal và agent | Restart server, job vẫn chạy, gắn lại thấy lịch sử |
+| 2 | `lgit serve`, `lgit connect` (quét, thêm, nối), token | Từ laptop biên dịch và chạy `claude` trên PC |
+| 3 | Cổng trung chuyển, bảng chọn project, Settings → Remote | Thấy và chuyển qua lại project laptop / PC |
+| 4 | Đăng nhập từ laptop, duyệt thư mục, tự nối lại | Làm trọn một bài từ laptop, không chạm PC |
 
-Nghiệm thu thật: laptop ở mạng khác, giao một job dài cho agent, gập máy, mở lại sau và thấy job đã chạy xong.
+Nghiệm thu thật: laptop ở mạng khác, giao job dài cho agent, gập máy, mở lại thấy job đã xong. Cần một laptop đã cài LeafGit, cùng tailnet hoặc mạng ZeroTier.
 
-Cần bạn hỗ trợ khi test: một laptop đã cài LeafGit và cùng tailnet / mạng ZeroTier.
+## 11. Cần bạn duyệt
 
-## 8. Cần bạn duyệt
-
-1. **Kiến trúc đường hầm SSH + giao diện của PC** (mục 2). Đề xuất: đồng ý.
-2. **tmux** làm nền cho job (mục 3). Đề xuất: đồng ý.
-3. **Đăng nhập Overleaf/NotebookLM từ laptop bằng chuyển cookie** (mục 5), hay chỉ cho đăng nhập khi ngồi tại PC? Đề xuất: chuyển cookie, làm ở giai đoạn 4.
-4. **Tự bật server sau reboot** (user unit trên host). Đề xuất: tùy chọn, mặc định tắt.
-5. **Phiên bản**: remote ra riêng ở 1.11.0, sau bản plugin 1.10.0. Đề xuất: đồng ý.
+1. Cổng trung chuyển để có một bảng chọn chung (mục 2 và 4). Đề xuất: đồng ý.
+2. Quét ZeroTier bằng cách thử cổng 22 trong dải của bạn (mục 3), hay chỉ nhập địa chỉ tay? Đề xuất: quét.
+3. tmux (mục 5). Đề xuất: đồng ý.
+4. Chuyển cookie từ Firefox laptop sang PC (mục 7). Đề xuất: đồng ý, giai đoạn 4.
+5. Tự bật server sau reboot. Đề xuất: tùy chọn, mặc định tắt.
+6. Phát hành ở 1.11.0, sau 1.10.0 (plugin). Đề xuất: đồng ý.
