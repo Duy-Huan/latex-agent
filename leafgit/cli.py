@@ -20,6 +20,7 @@ from rich.table import Table
 from rich.text import Text
 from typer.core import TyperGroup
 
+from leafgit.cli_new import new_cmd
 from leafgit.compiler import LatexCompiler
 from leafgit.event_bus import EventBus, SyncEvent
 from leafgit.fsutil import atomic_write_text
@@ -67,6 +68,7 @@ def _root_options(
     pass
 
 
+app.command("new")(new_cmd)
 plugin_app = typer.Typer(help="The overleaf and notebooklm tools: versions and updates.")
 app.add_typer(plugin_app, name="plugin")
 project_app = typer.Typer(help="Manage registered local LaTeX paper repositories.")

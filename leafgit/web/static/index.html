@@ -263,6 +263,9 @@
             <input id="projectPickerSearch" type="text" placeholder="Search projects…" oninput="renderProjectPicker()" class="w-full bg-slate-950 border border-slate-700 rounded px-2.5 py-1 text-xs" />
           </div>
           <div id="projectPickerList" class="max-h-[60vh] overflow-y-auto p-1.5 space-y-2"></div>
+          <div class="p-1.5 border-t border-zinc-800">
+            <button id="btnNewProject" type="button" onclick="openNewProject()" class="w-full text-left px-2 py-1 rounded-lg hover:bg-zinc-800 text-emerald-400 font-semibold">+ New Project</button>
+          </div>
           <div class="flex gap-2 p-2 border-t border-zinc-800">
             <button type="button" onclick="openRemoteSettings()" class="px-2.5 py-1 rounded-lg bg-zinc-800 hover:bg-zinc-700 border border-zinc-700">+ Add server…</button>
             <button type="button" onclick="openRemoteSettings(); scanHosts()" class="px-2.5 py-1 rounded-lg bg-zinc-800 hover:bg-zinc-700 border border-zinc-700">Scan network</button>
@@ -341,6 +344,27 @@
       </button>
     </div>
   </header>
+
+  <!-- + New Project: the folder is created by the computer these pages come from -->
+  <div id="newProjectModal" onclick="if(event.target===this) closeNewProject()" onkeydown="if(event.key==='Escape') closeNewProject()" class="hidden fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4">
+    <form onsubmit="createNewProject(event)" class="w-full max-w-md space-y-2.5 p-5 bg-[#16161b] border border-zinc-700 rounded-2xl shadow-2xl text-xs text-zinc-100">
+      <div class="flex items-center justify-between">
+        <h3 class="text-sm font-semibold">+ New Project</h3>
+        <button type="button" onclick="closeNewProject()" class="px-2 py-1 rounded hover:bg-zinc-800 text-zinc-400">✕</button>
+      </div>
+      <label class="block space-y-1"><span>Name</span>
+        <input id="npName" required maxlength="64" pattern="[A-Za-z0-9_][A-Za-z0-9._\-]*" title="Letters, digits, '.', '_' and '-'" placeholder="neurips2027" class="w-full bg-slate-950 border border-slate-700 rounded px-2.5 py-1" /></label>
+      <label class="block space-y-1"><span>Create it in</span>
+        <input id="npParent" required class="w-full bg-slate-950 border border-slate-700 rounded px-2.5 py-1 font-mono" /></label>
+      <label class="block space-y-1"><span>Template</span>
+        <select id="npTemplate" class="w-full bg-slate-950 border border-slate-700 rounded px-2.5 py-1"></select></label>
+      <label class="block space-y-1"><span>Or copy an Overleaf project you already have (its ID)</span>
+        <input id="npOverleaf" placeholder="Empty: use the template" oninput="document.getElementById('npTemplate').disabled = Boolean(this.value.trim())" class="w-full bg-slate-950 border border-slate-700 rounded px-2.5 py-1 font-mono" /></label>
+      <label class="flex items-center gap-2"><input id="npMemory" type="checkbox" checked /> Agent memory files (AGENTS.md, .agents/)</label>
+      <div id="npError" class="hidden text-rose-300 break-words"></div>
+      <button id="npCreate" type="submit" class="w-full px-3 py-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-600 disabled:opacity-50 font-semibold text-white">Create</button>
+    </form>
+  </div>
 
   <!-- Settings (accounts, paper links, projects, sync, agents, appearance, updates) -->
   <div id="authModal" onclick="if(event.target===this) closeAuthModal()" class="hidden fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4">
@@ -430,7 +454,10 @@
           <section id="settings-projects" class="space-y-4 hidden">
       <!-- Register New Local Paper Repo -->
       <div class="bg-slate-900 border border-slate-800 rounded-xl p-4 space-y-2.5">
-        <h2 class="text-sm font-semibold text-indigo-400">Register Paper Repo</h2>
+        <div class="flex items-center justify-between">
+          <h2 class="text-sm font-semibold text-indigo-400">Register Paper Repo</h2>
+          <button type="button" onclick="closeAuthModal(); openNewProject()" class="px-3 py-1.5 rounded bg-emerald-700 hover:bg-emerald-600 text-xs font-semibold text-white">+ New Project</button>
+        </div>
         <input id="newProjName" type="text" placeholder="Alias (e.g. neurips2026)" class="w-full bg-slate-950 border border-slate-700 rounded px-2.5 py-1 text-xs" />
         <input id="newProjPath" type="text" placeholder="/workspace/papers/neurips2026" class="w-full bg-slate-950 border border-slate-700 rounded px-2.5 py-1 text-xs" />
         <input id="newProjOlId" type="text" placeholder="Overleaf Project ID" class="w-full bg-slate-950 border border-slate-700 rounded px-2.5 py-1 text-xs" />
@@ -1685,6 +1712,7 @@
       { label: 'Sync Repo Sessions (Multi-Device Hydrate)', group: 'AI', run: () => { switchTab('agents'); hydrateRepoSessions(); } },
       { label: 'Toggle Dark / Light Mode', group: 'Theme', run: () => toggleThemeMode() },
       { label: 'Open Settings', group: 'Nav', run: () => openSettings() },
+      { label: 'New Project', group: 'Nav', run: () => openNewProject() },
       { label: 'Open Project (this machine or a server)', group: 'Nav', run: () => toggleProjectPicker(true) },
       { label: 'Check for LeafGit Updates', group: 'Nav', run: () => openSettings('updates') },
     ];
@@ -1784,6 +1812,67 @@
       await loadGitStatus();
       await refreshPdf();
       showToast(`Switched to ${name}`);
+    }
+
+    async function openNewProject() {
+      toggleProjectPicker(false);
+      const data = await hostRequest('/api/templates');
+      if (!data) return;
+      document.getElementById('npTemplate').innerHTML = data.templates.map(t =>
+        `<option value="${escHtml(t.name)}">${escHtml(t.name)} (${escHtml(t.source)})</option>`).join('');
+      const parent = document.getElementById('npParent');
+      if (!parent.value) parent.value = data.parent;
+      document.getElementById('npError').classList.add('hidden');
+      document.getElementById('newProjectModal').classList.remove('hidden');
+      document.getElementById('npName').focus();
+    }
+
+    function closeNewProject() {
+      document.getElementById('newProjectModal').classList.add('hidden');
+    }
+
+    async function createNewProject(event) {
+      event.preventDefault();
+      const value = id => document.getElementById(id).value.trim();
+      const overleaf = value('npOverleaf');
+      const button = document.getElementById('npCreate');
+      const error = document.getElementById('npError');
+      button.disabled = true;
+      error.classList.add('hidden');
+      let message = 'Could not reach LeafGit.';
+      try {
+        const res = await fetch('/api/projects/new', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            name: value('npName'),
+            parent: value('npParent'),
+            template: overleaf ? null : value('npTemplate'),
+            overleaf_id: overleaf || null,
+            memory: document.getElementById('npMemory').checked,
+          }),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (res.ok) {
+          closeNewProject();
+          event.target.reset();
+          document.getElementById('npTemplate').disabled = false;
+          await switchProject(data.name);
+          loadHosts();
+          if (overleaf) {  // the author links it; creating never does
+            openSettings('paper');
+            showToast(`Created. Link it to Overleaf project ${overleaf} to sync.`);
+          }
+          return;
+        }
+        message = typeof data.detail === 'string' ? data.detail : `HTTP ${res.status}`;
+      } catch (_) {
+        // the message above
+      } finally {
+        button.disabled = false;
+      }
+      error.textContent = message;
+      error.classList.remove('hidden');
     }
 
     // ── Servers: this machine's projects and those reached over SSH ─────────
