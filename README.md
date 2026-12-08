@@ -3,10 +3,11 @@
 **Local-first LaTeX authoring, GitHub version control, and Overleaf Free sync platform** — packaged as a Fedora RPM wrapping a rootless **Podman Quadlet** container with:
 
 1. **CLI (`leafgit` / `lgit`)**: Manage the container (`leafgit`), register local Git paper repos (`lgit register`), compile locally with TeX Live, lint/initialize repo layouts (`lgit repo init` / `check`), and run safe 3-way Git <-> Overleaf Free sync (powered by [`dylantmoore/overleaf-cli`](https://github.com/dylantmoore/overleaf-cli)).
-2. **MCP Server (`FastMCP`, 56 tools)**: Serves Streamable HTTP (`/mcp`, `/mcp/http`), SSE (`/mcp/sse`), and `stdio` so AI agents (Claude Code, Antigravity, Codex) can read/write `.tex`/`.bib`, compile locally, check repo layout, commit/push to GitHub, and sync with Overleaf.
+2. **MCP Server (`FastMCP`, 55 tools)**: Serves Streamable HTTP (`/mcp`, `/mcp/http`), SSE (`/mcp/sse`), and `stdio` so AI agents (Claude Code, Antigravity, Codex) can read/write `.tex`/`.bib`, compile locally, check repo layout, commit/push to GitHub, and sync with Overleaf.
 3. **Web IDE & Sync Dashboard (`FastAPI` + `WebSocket`, 7 Tabs)**: LaTeX IDE + live PDF preview, 3-Way Git & Overleaf Sync Monitor, MCP Playground, Visual Reference Manager (Google/Semantic Scholar), AI Sessions & Live Model Pool, PaperOrchestra / Skills / Reviewer Revision Matrix, and NotebookLM 3-Pane Studio.
 
 > **Documentation:**
+> - System architecture (Vietnamese): [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md)
 > - Full User Guide (Vietnamese, with screenshots & CLI reference): [`docs/USER_GUIDE.md`](docs/USER_GUIDE.md)
 > - Standard Paper & Thesis Repository Layout (Vietnamese): [`docs/PROJECT_LAYOUT.md`](docs/PROJECT_LAYOUT.md)
 > - Instructions for AI agents writing papers: [`AGENT.md`](AGENT.md)
@@ -56,6 +57,9 @@ cd ~/papers/my-paper
 lgit register --name my-paper --overleaf-id <OVERLEAF_PROJECT_ID>
 lgit ps               # List registered projects (state, branch, changes, Overleaf link, path; * = active)
 lgit ps --json        # Machine-readable project list for scripts and AI agents
+# Pick the paper's existing Overleaf project / NotebookLM notebook; the choice is locked
+lgit link overleaf -p my-paper
+lgit link notebooklm -p my-paper
 # Later, to stop mounting a repo (files on disk are untouched):
 lgit unregister
 ```

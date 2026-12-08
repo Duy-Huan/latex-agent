@@ -1,6 +1,59 @@
 # LeafGit v1.4.2 — Tài Liệu Hướng Dẫn Sử Dụng Toàn Tập (Web UI & CLI)
 
-Tài liệu này hướng dẫn chi tiết cách sử dụng **LeafGit v1.4.2** — nền tảng viết & phản biện bài báo khoa học LaTeX local-first tích hợp trọn bộ: **gói cài Fedora RPM + Podman Quadlet** (`leafgit` / `lgit`), **Google NotebookLM (`notebooklm-py`) Grounded Research Bridge** (gắn 1-1 mỗi paper với 1 NotebookLM riêng, đồng bộ tự động URL arXiv/DOI từ `refs.bib` & `.paper_materials/`, truy cứu kiến thức có trích dẫn + Local Q&A Cache), **Real-Time Minor-Segment Git Diff & Per-Hunk Revert**, **Unified Auth Manager (`🔐 Accounts`)**, **Overleaf AI-Mode (Pinpoint Selection Edit + PDF.js TextLayer + Reverse SyncTeX + Hard Scope Lock)**, **Two-Tier Skills (`🔒 Core MCP Skills` + `🧩 Repo Custom Skills`)**, **Deep `/leafgit-revise` Multi-Reviewer Revision & Experiment-Gap Engine**, **Dual-Mode MCP Server (56 công cụ)** qua Streamable HTTP / SSE / `stdio`, giao diện **Thin CLI Chatbot Shell** + bảng **⚡ Live Agent Processes**, kiểm tra cấu trúc chuẩn (`lgit repo init` / `lgit repo check`), và quy trình chuẩn **Google Research PaperOrchestra**.
+Tài liệu này hướng dẫn chi tiết cách sử dụng **LeafGit** — nền tảng viết & phản biện bài báo khoa học LaTeX local-first tích hợp trọn bộ: **gói cài Fedora RPM + Podman Quadlet** (`leafgit` / `lgit`), **Google NotebookLM (`notebooklm-py`) Grounded Research Bridge** (gắn 1-1 mỗi paper với 1 NotebookLM riêng, đồng bộ tự động URL arXiv/DOI từ `refs.bib` & `.paper_materials/`, truy cứu kiến thức có trích dẫn + Local Q&A Cache), **Real-Time Minor-Segment Git Diff & Per-Hunk Revert**, **Unified Auth Manager (`🔐 Accounts`)**, **Overleaf AI-Mode (Pinpoint Selection Edit + PDF.js TextLayer + Reverse SyncTeX + Hard Scope Lock)**, **Two-Tier Skills (`🔒 Core MCP Skills` + `🧩 Repo Custom Skills`)**, **Deep `/leafgit-revise` Multi-Reviewer Revision & Experiment-Gap Engine**, **Dual-Mode MCP Server (55 công cụ)** qua Streamable HTTP / SSE / `stdio`, giao diện **Thin CLI Chatbot Shell** + bảng **⚡ Live Agent Processes**, kiểm tra cấu trúc chuẩn (`lgit repo init` / `lgit repo check`), và quy trình chuẩn **Google Research PaperOrchestra**.
+
+---
+
+## Bắt đầu nhanh
+
+> Kiến trúc hệ thống đầy đủ: [`ARCHITECTURE.md`](ARCHITECTURE.md). Cây thư mục chuẩn: [`PROJECT_LAYOUT.md`](PROJECT_LAYOUT.md). Cài đặt chi tiết: [mục 3](#cài-đặt-bằng-rpm-fedora).
+
+### Một lần trên mỗi máy
+
+```bash
+sudo dnf install ./leafgit-*.noarch.rpm
+leafgit up                    # Web UI: http://127.0.0.1:8080
+```
+
+Mở Web UI → **Accounts** → **Sign in with Firefox** cho GitHub, Overleaf và NotebookLM. Kết nối agent bằng cấu hình mà `leafgit mcp-config` in ra.
+
+### Một lần cho mỗi bài
+
+Tạo sẵn project Overleaf (và notebook nếu dùng) bằng tay, rồi:
+
+```bash
+cd ~/papers/ten-bai
+lgit repo init --title "Tên bài"     # luận văn: thêm --type thesis
+lgit register --name ten-bai         # khởi động lại container
+lgit link overleaf -p ten-bai        # chọn từ danh sách, tự khóa
+lgit link notebooklm -p ten-bai      # tùy chọn
+lgit ps                              # kiểm tra: ok, đúng tên project, (locked)
+```
+
+### Hằng ngày
+
+```bash
+lgit ps                          # đang có những bài nào, bài nào đổi gì
+lgit sync -p ten-bai             # trước khi viết: lấy thay đổi từ Overleaf
+#   ... viết bằng Web UI, editor của bạn, hoặc nhờ agent ...
+lgit repo check -p ten-bai       # soát cấu trúc
+lgit compile -p ten-bai
+lgit sync -p ten-bai             # sau khi viết: đưa lên GitHub và Overleaf
+```
+
+Khi giao việc cho `claude` / `agy`, hãy nói rõ tên project (`-p ten-bai`) và yêu cầu đọc `AGENT.md`.
+
+### Đọc kết quả đồng bộ
+
+| Thông báo | Ý nghĩa | Việc cần làm |
+|---|---|---|
+| `3-way synced: ...` | Xong | Không |
+| `Merge conflict in: <file>` | Hai bên sửa cùng chỗ; file của bạn còn nguyên | `git merge --allow-unrelated-histories leafgit/overleaf-remote`, sửa, commit, `sync` lại |
+| `edited on Overleaf during the sync ...` | Có người đang gõ liên tục | Chờ rồi `sync` lại |
+| `CONFLICT, changed on Overleaf and not overwritten` | Hình bị Git bỏ qua đã đổi trên Overleaf | Lấy bản của họ: xóa file ở máy rồi `sync`. Giữ bản của bạn: `lgit push --force` |
+| `git-ignored here but on Overleaf` | File bí mật hoặc nháp đã lỡ lên Overleaf | Xóa tay trên Overleaf |
+| `not synced (do it on Overleaf)` | LeafGit không gửi được file đó | Thao tác tay rồi `sync` lại |
+| `too large for Overleaf (2 MB)` | Tài liệu quá lớn | Tách file |
 
 ---
 
@@ -82,7 +135,7 @@ Hiển thị **Git Diff** trực quan, cây lịch sử commit (**GitTree**), tr
 
 ### Tab 3: Kiểm thử MCP Server (`3. MCP`)
 
-Liệt kê toàn bộ **56 công cụ MCP chính thức** mà LeafGit cung cấp cho AI Agent (`list_projects`, `check_repo_layout`, `init_repo_layout`, `git_status_and_diff`, `write_latex_file`, `compile_project`, `create_and_compile_tikz_figure`, `apply_reviewer_revision`, `orchestra_get_stage_prompt`, `read_cited_paper`, `notebooklm_query`, ...). Bạn có thể chọn bất kỳ tool nào, truyền tham số JSON và chạy thử trực tiếp ngay trên trình duyệt, đồng thời sao chép cấu hình kết nối cho `claude`, `agy` và `codex`.
+Liệt kê toàn bộ **55 công cụ MCP chính thức** mà LeafGit cung cấp cho AI Agent (`list_projects`, `check_repo_layout`, `init_repo_layout`, `git_status_and_diff`, `write_latex_file`, `compile_project`, `create_and_compile_tikz_figure`, `apply_reviewer_revision`, `orchestra_get_stage_prompt`, `read_cited_paper`, `notebooklm_query`, ...). Bạn có thể chọn bất kỳ tool nào, truyền tham số JSON và chạy thử trực tiếp ngay trên trình duyệt, đồng thời sao chép cấu hình kết nối cho `claude`, `agy` và `codex`.
 
 ![Tab 3: MCP Server Inspector và Playground](screenshots/leafgit_mcp_server.png)
 
@@ -147,7 +200,7 @@ Bảng điều phối toàn bộ vòng đời viết báo chuẩn học thuật:
 ### Tab 7: Google NotebookLM 3-Pane Studio (`NotebookLM`)
 
 Giao diện mô phỏng trực tiếp **Google NotebookLM Web UI (3 cột Sources | Chat | Studio)** gắn 1-1 với từng repo bài báo và đồng bộ thời gian thực qua WebSocket (`/ws/events`) khi Claude / Agy / Codex gọi MCP tool `notebooklm_query`:
-- **Cột trái (`Sources`):** gắn kết 1-1 NotebookLM theo ID (`notebooklm_config.json`), bấm **`+ Add source`** (URL arXiv/DOI/PDF hoặc `.paper_materials/`), **`↻ Sync refs.bib`** tự trích xuất link từ `*.bib` và chống trùng lặp, tick chọn nguồn đồng bộ.
+- **Cột trái (`Sources`):** gắn kết 1-1 NotebookLM theo ID có sẵn trong tài khoản, gắn xong tự khóa (`notebooklm_config.json`), bấm **`+ Add source`** (URL arXiv/DOI/PDF hoặc `.paper_materials/`), **`↻ Sync refs.bib`** tự trích xuất link từ `*.bib` và chống trùng lặp, tick chọn nguồn đồng bộ.
 - **Cột giữa (`Chat`):** thẻ tổng quan Notebook kèm 3 nút gợi ý câu hỏi nghiên cứu nhanh (`Compare baselines & metrics`, `Identify research gaps`, `Extract equations & notation`), luồng hỏi-đáp có trích dẫn nguồn, nhãn `cached` / `live`, nút **`📌 Save to Studio Note`** / **`📋 Copy`**, và thanh nhập nổi dạng pill (`Start typing...` + bộ đếm nguồn + nút gửi tròn `↑`).
 - **Cột phải (`Studio`):** 4 ô tác vụ tổng hợp (`Briefing Doc`, `Baseline Matrix`, `Reviewer FAQ`, `Study Outline`) + khu **Studio Notes** lưu bền vững tại `.paper_materials/notebooklm_studio_notes.json` (tạo mới `+ Add note`, lưu từ câu trả lời Chat, xóa nhanh).
 
@@ -297,7 +350,7 @@ Trên Web UI: mở **Accounts**, mục **Links of the active paper**, chọn r�
 
 ## 4. Hai phương thức (2 Options) sử dụng AI Agent với LeafGit
 
-LeafGit hỗ trợ song song **2 cách làm việc** tùy theo thói quen của bạn — cả hai đều dùng chung bộ **56 công cụ MCP chính thức**, MCP Prompt `/leafgit-remote`, chung kho `.paper_materials/` và đồng bộ lịch sử phiên thời gian thực qua WebSocket:
+LeafGit hỗ trợ song song **2 cách làm việc** tùy theo thói quen của bạn — cả hai đều dùng chung bộ **55 công cụ MCP chính thức**, MCP Prompt `/leafgit-remote`, chung kho `.paper_materials/` và đồng bộ lịch sử phiên thời gian thực qua WebSocket:
 
 | Tiêu chí | Option 1: Kết nối MCP trực tiếp qua AI CLI (`ai-agents` / host) | Option 2: Dùng Chatbox MCP ngay trên Web UI (Tab 5) |
 |---|---|---|
