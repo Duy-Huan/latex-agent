@@ -226,6 +226,26 @@ class SyncEngine:
         self._publish("sync_conflict", report.message, {"conflicts": conflicts})
         return report
 
+    def _merge_github(self, branch: str) -> SyncReport | None:
+        """Bring in commits pushed from other machines; return a report on conflict."""
+        if self.git.run_raw(["fetch", "origin", branch]).returncode != 0:
+            return None  # nothing to fetch yet; a real remote problem surfaces on push
+        if self.git.run_raw(["merge", "--no-edit", "FETCH_HEAD"]).returncode == 0:
+            return None
+        conflicts = self.git._run(["diff", "--name-only", "--diff-filter=U"]).split()
+        self.git.run_raw(["merge", "--abort"])
+        report = SyncReport(
+            status="conflict",
+            project=self.project_name,
+            conflicts=conflicts,
+            message=(
+                f"Conflict with GitHub in: {', '.join(conflicts)}. Local changes preserved. "
+                f"Resolve with `git pull origin {branch}`, commit, then sync again."
+            ),
+        )
+        self._publish("sync_conflict", report.message, {"conflicts": conflicts})
+        return report
+
     def _push_to_overleaf(self) -> tuple[list[str], list[str], dict[str, str], list[str]]:
         """Push changes and mirror deletions; return (pushed, deleted, hashes, unsynced)."""
         prev_hashes = self.load_sync_state().file_hashes
@@ -273,6 +293,8 @@ class SyncEngine:
         if user_branch in ("HEAD", OVERLEAF_BRANCH):
             raise GitError(f"Check out your working branch before syncing (now on {user_branch}).")
         self.git.auto_backup("pre-3way-sync")
+        if push_github and (conflict := self._merge_github(user_branch)):
+            return conflict
 
         pulled = self._pull_snapshot(user_branch)
         merge = ["merge", "--no-edit", "--allow-unrelated-histories", OVERLEAF_BRANCH]

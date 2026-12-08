@@ -700,3 +700,37 @@ def test_daemon_command_keeps_running_after_a_failed_cycle(
     result = CliRunner().invoke(cli.app, ["daemon", "--interval", "1", "--no-github"])
     assert "offline" in result.output
     assert run_once.call_count == 2
+
+
+@pytest.mark.parametrize("conflicting", [False, True])
+def test_sync_brings_in_commits_pushed_from_another_machine(
+    sample_git_repo: Path, config_dir: Path, tmp_path: Path, conflicting: bool
+) -> None:
+    origin, laptop = tmp_path / "origin.git", tmp_path / "laptop"
+    _git(sample_git_repo, "clone", "--bare", str(sample_git_repo), str(origin))
+    _git(sample_git_repo, "remote", "add", "origin", str(origin))
+    _git(sample_git_repo, "clone", str(origin), str(laptop))
+    _git(laptop, "config", "user.email", "l@example.com")
+    _git(laptop, "config", "user.name", "laptop")
+    name = "main.tex" if conflicting else "laptop.tex"
+    (laptop / name).write_text("from laptop\n", encoding="utf-8")
+    _git(laptop, "add", "-A")
+    _git(laptop, "commit", "-m", "laptop")
+    _git(laptop, "push", "origin", "main")
+    main = sample_git_repo / "main.tex"
+    if conflicting:
+        main.write_text("from home\n", encoding="utf-8")
+    remote = {"main.tex": main.read_bytes()}
+    engine = _engine(
+        sample_git_repo, config_dir, _stateful_overleaf(sample_git_repo, remote, set())
+    )
+    report = engine.sync_bidirectional(push_github=True)
+    if conflicting:
+        assert report.status == "conflict"
+        assert report.conflicts == ["main.tex"]
+        assert main.read_text(encoding="utf-8") == "from home\n"
+    else:
+        assert report.status == "synced", report.message
+        assert (sample_git_repo / "laptop.tex").is_file()
+        assert remote["laptop.tex"] == b"from laptop\n"
+        _git(laptop, "pull", "origin", "main")
