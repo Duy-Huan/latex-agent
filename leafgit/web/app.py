@@ -384,7 +384,7 @@ def create_app(config_dir: Path | None = None, auth_token: str | None = None) ->
             yield
 
     fastapi_app = FastAPI(
-        title="LeafGit Web IDE & Sync Dashboard", version="1.4.1", lifespan=lifespan
+        title="LeafGit Web IDE & Sync Dashboard", version="1.4.2", lifespan=lifespan
     )
     bus = EventBus(config_dir=config_dir)
     session_store = AgentSessionStore(config_dir=config_dir)
@@ -783,10 +783,10 @@ def create_app(config_dir: Path | None = None, auth_token: str | None = None) ->
         return {"backup_commit": backup_sha, "files": files}
 
     @fastapi_app.post("/api/overleaf/push")
-    def overleaf_push() -> dict[str, Any]:
+    def overleaf_push(force: bool = False) -> dict[str, Any]:
         proj = _active_project()
         engine = SyncEngine(proj.path, proj.overleaf_id, proj.name, OverleafClient(), bus)
-        files = engine.mirror_push()
+        files = engine.mirror_push(force=force)
         bus.publish_sync(
             SyncEvent(
                 event_type="overleaf_push",
@@ -795,7 +795,7 @@ def create_app(config_dir: Path | None = None, auth_token: str | None = None) ->
                 payload={"files": files},
             )
         )
-        return {"files": files, "kept_remote": engine.kept_remote}
+        return {"files": files, **engine.push_report()}
 
     @fastapi_app.post("/api/overleaf/login")
     def overleaf_login(req: OverleafLoginRequest) -> dict[str, Any]:

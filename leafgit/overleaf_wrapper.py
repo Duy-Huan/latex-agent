@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 import stat
 import subprocess
 import tempfile
@@ -71,6 +72,13 @@ _CONNECT_ATTEMPTS = 3
 # A dropped request may have reached the server, so only reads are repeated for it.
 _READ_ONLY = {"projects", "files", "tree", "read", "zip"}
 
+# Overleaf refuses longer documents, leaving an empty one behind.
+MAX_DOC_CHARS = 2 * 1024 * 1024
+
+_GRAPHICS_RE = re.compile(r"\\includegraphics\*?\s*(?:\[[^\]]*\])?\s*\{([^}]+)\}")
+_GRAPHICSPATH_RE = re.compile(r"\\graphicspath\s*\{((?:\s*\{[^}]*\})+)\s*\}")
+_COMMENT_RE = re.compile(r"(?<!\\)%.*")
+
 _REDACTED_FLAGS = {"--cookie", "--content"}
 
 
@@ -82,6 +90,34 @@ def is_ignored_path(rel_posix: str) -> bool:
         or rel.name.endswith(".synctex.gz")
         or rel.suffix.lower() in IGNORED_SUFFIXES
     )
+
+
+def referenced_pdfs(root: Path) -> set[str]:
+    """PDF figures the LaTeX sources include: unlike build outputs, Overleaf needs them."""
+    root = root.resolve()
+    sources = [
+        (path, _COMMENT_RE.sub("", path.read_text(encoding="utf-8", errors="replace")))
+        for path in root.rglob("*.tex")
+        if path.is_file() and not any(p in IGNORED_DIRS for p in path.relative_to(root).parts)
+    ]
+    prefixes = [""]
+    for _, text in sources:
+        for group in _GRAPHICSPATH_RE.findall(text):
+            prefixes += re.findall(r"\{([^}]*)\}", group)
+    found: set[str] = set()
+    for source, text in sources:
+        for name in _GRAPHICS_RE.findall(text):
+            wanted = name.strip() if Path(name.strip()).suffix else f"{name.strip()}.pdf"
+            if not wanted.lower().endswith(".pdf"):
+                continue
+            for base in (root, source.parent):
+                for prefix in prefixes:
+                    target = (base / prefix / wanted).resolve()
+                    if target.is_relative_to(root) and target.is_file():
+                        rel = target.relative_to(root)
+                        if not any(part in IGNORED_DIRS for part in rel.parts):
+                            found.add(rel.as_posix())
+    return found
 
 
 def _redact_cmd(cmd: list[str]) -> list[str]:
@@ -143,6 +179,7 @@ class OverleafClient:
         self.timeout = timeout
         self.skipped: list[str] = []  # files the last push could not place
         self.folders: dict[str, str] = {}  # folder path -> id, from the last list_files()
+        self.too_large: list[str] = []  # documents the last push left out for their size
 
     def _run(self, args: list[str], stdin: str | None = None) -> str:
         for _ in range(_CONNECT_ATTEMPTS - 1):
@@ -373,6 +410,36 @@ class OverleafClient:
             only_remote=only_remote,
         )
 
+    def _send(self, project_id: str, local_file: Path, rel_posix: str, exists: bool) -> bool:
+        """Create or replace one remote file; False if Overleaf cannot take it."""
+        is_text = local_file.suffix.lower() in TEXT_SUFFIXES
+        content = ""
+        if is_text:
+            try:
+                content = local_file.read_text(encoding="utf-8")
+            except UnicodeDecodeError as exc:
+                raise OverleafCommandError(
+                    f"Text file '{rel_posix}' is not valid UTF-8: {exc}"
+                ) from exc
+            if len(content) > MAX_DOC_CHARS:
+                self.too_large.append(rel_posix)
+                return False
+        folder, _, name = rel_posix.rpartition("/")
+        parent: list[str] = []
+        # An existing document is edited by path; anything else needs its folder's id.
+        if folder and not (is_text and exists):
+            folder_id = self._ensure_folder(project_id, folder)
+            if folder_id is None:
+                return False
+            parent = ["--parent", folder_id]
+        if not is_text:
+            return self._upload(project_id, local_file, parent)
+        if not exists:
+            self._run(["create-doc", project_id, name, *parent])
+        # stdin, because argv rejects arguments larger than 128 KiB
+        self._run(["edit", project_id, rel_posix], stdin=content)
+        return True
+
     def push(
         self,
         project_id: str,
@@ -389,35 +456,20 @@ class OverleafClient:
         }
 
         self.skipped = []
+        self.too_large = []
         local_files = self._collect_local_files(src_root, files)
+        if files is None:
+            local_files += [src_root / rel for rel in sorted(referenced_pdfs(src_root))]
         local_rel_set: set[str] = set()
         pushed: list[str] = []
         for local_file in local_files:
             rel_posix = local_file.relative_to(src_root).as_posix()
             local_rel_set.add(rel_posix)
-            is_text = local_file.suffix.lower() in TEXT_SUFFIXES
-            exists = rel_posix in remote_by_path
-            folder, _, name = rel_posix.rpartition("/")
-            parent: list[str] = []
-            # An existing document is edited by path; anything else needs its folder's id.
-            if folder and not (is_text and exists):
-                folder_id = self._ensure_folder(clean_id, folder)
-                if folder_id is None:
-                    self.skipped.append(rel_posix)
-                    continue
-                parent = ["--parent", folder_id]
-            if is_text:
-                try:
-                    content = local_file.read_text(encoding="utf-8")
-                except UnicodeDecodeError as exc:
-                    raise OverleafCommandError(
-                        f"Text file '{rel_posix}' is not valid UTF-8: {exc}"
-                    ) from exc
-                if not exists:
-                    self._run(["create-doc", clean_id, name, *parent])
-                # stdin, because argv rejects arguments larger than 128 KiB
-                self._run(["edit", clean_id, rel_posix], stdin=content)
-            elif not self._upload(clean_id, local_file, parent):
+            try:
+                sent = self._send(clean_id, local_file, rel_posix, rel_posix in remote_by_path)
+            except OverleafCommandError as exc:
+                raise OverleafCommandError(f"{rel_posix}: {exc}") from exc
+            if not sent:
                 self.skipped.append(rel_posix)
                 continue
             pushed.append(rel_posix)
