@@ -1284,9 +1284,12 @@ def test_unverifiable_one_way_push_keeps_the_old_base(
 ) -> None:
     client = _remote_server({}, set())
     run = client._run
+    sent: list[str] = []
 
     def offline_zip(args: list[str], stdin: str | None = None) -> str:
-        if args[0] == "zip":
+        if args[0] == "edit":
+            sent.append(args[2])
+        if args[0] == "zip" and sent:  # Overleaf goes away after the files were sent
             raise OverleafCommandError("offline")
         return run(args, stdin)
 
@@ -1321,3 +1324,201 @@ def test_cli_push_names_the_files_it_left_on_overleaf(
     result = CliRunner().invoke(cli.app, ["push", "--no-github", "-p", "p"])
     assert result.exit_code == 0, result.output
     assert "Left on Overleaf" in result.output and "coauthor.tex" in result.output
+
+
+def test_one_way_push_reports_what_did_not_arrive(sample_git_repo: Path, config_dir: Path) -> None:
+    engine = _engine(sample_git_repo, config_dir, _remote_server({}, {"main.tex"}))
+    engine.mirror_push()
+    assert engine.not_synced == ["main.tex"]
+    assert engine.verified is True
+
+
+def test_documents_over_the_overleaf_limit_are_named_and_the_rest_synced(
+    sample_git_repo: Path, config_dir: Path
+) -> None:
+    (sample_git_repo / "huge.tex").write_text("x" * (2 * 1024 * 1024 + 1), encoding="utf-8")
+    remote = {"main.tex": (sample_git_repo / "main.tex").read_bytes()}
+    engine = _engine(sample_git_repo, config_dir, _remote_server(remote, set()))
+    report = engine.sync_bidirectional(push_github=False)
+    assert report.status == "synced"
+    assert "too large for Overleaf" in report.message and "huge.tex" in report.message
+    assert "huge.tex" not in remote and "main.tex" in remote  # no empty document left
+    engine.mirror_push()
+    assert engine.too_large == ["huge.tex"] and (sample_git_repo / "huge.tex").is_file()
+
+
+def test_failing_file_is_named_in_the_error(tmp_path: Path) -> None:
+    (tmp_path / "main.tex").write_text("x", encoding="utf-8")
+    client = _remote_server({}, set())
+    run = client._run
+
+    def failing(args: list[str], stdin: str | None = None) -> str:
+        if args[0] == "edit":
+            raise OverleafCommandError("Timeout waiting for ack")
+        return run(args, stdin)
+
+    client._run = failing  # type: ignore[method-assign]
+    with pytest.raises(OverleafCommandError, match="main.tex: Timeout"):
+        client.push("ol", tmp_path)
+
+
+def test_pdf_figures_in_use_are_synced_but_build_outputs_are_not(
+    sample_git_repo: Path, config_dir: Path
+) -> None:
+    for rel in ("images/arch.pdf", "plots/p.pdf", "images/unused.pdf", "main.pdf"):
+        (sample_git_repo / rel).parent.mkdir(exist_ok=True)
+        (sample_git_repo / rel).write_bytes(b"%PDF " + rel.encode())
+    (sample_git_repo / "figs.tex").write_text(
+        "\\graphicspath{{plots/}}\n"
+        "\\includegraphics[width=1cm]{images/arch.pdf}\n"
+        "\\includegraphics{p}\n"
+        "% \\includegraphics{images/unused.pdf}\n"
+        "\\includegraphics{../outside.pdf}\\includegraphics{missing}\n",
+        encoding="utf-8",
+    )
+    (sample_git_repo / ".gitignore").write_text("*.pdf\n.leafgit/\n", encoding="utf-8")
+    remote = {"main.tex": (sample_git_repo / "main.tex").read_bytes()}
+    client = _remote_server(remote, set())
+    run = client._run
+
+    def upload(args: list[str], stdin: str | None = None) -> str:
+        if args[0] == "create-folder":
+            return json.dumps({"_id": args[2]})
+        if args[0] == "upload":
+            local = Path(args[2])
+            remote[local.relative_to(sample_git_repo).as_posix()] = local.read_bytes()
+            return json.dumps({"success": True})
+        return run(args, stdin)
+
+    client._run = upload  # type: ignore[method-assign]
+    engine = _engine(sample_git_repo, config_dir, client)
+    assert engine.sync_bidirectional(push_github=False).status == "synced"
+    assert sorted(p for p in remote if p.endswith(".pdf")) == ["images/arch.pdf", "plots/p.pdf"]
+
+    # a regenerated, git-ignored figure is not replaced by the older copy on Overleaf
+    (sample_git_repo / "images/arch.pdf").write_bytes(b"%PDF regenerated")
+    engine.mirror_push()
+    assert remote["images/arch.pdf"] == b"%PDF regenerated"
+    (sample_git_repo / "images/arch.pdf").write_bytes(b"%PDF again")
+    assert engine.sync_bidirectional(push_github=False).status == "synced"
+    assert (sample_git_repo / "images/arch.pdf").read_bytes() == b"%PDF again"
+    assert remote["images/arch.pdf"] == b"%PDF again"
+    engine.mirror_pull()
+    assert (sample_git_repo / "images/unused.pdf").is_file()
+
+
+def test_a_figure_overleaf_already_holds_is_not_reported_as_changed(
+    sample_git_repo: Path, config_dir: Path
+) -> None:
+    (sample_git_repo / "fig.pdf").write_bytes(b"%PDF same")
+    (sample_git_repo / "figs.tex").write_text(
+        "\\includegraphics{fig}\\includegraphics{photo.png}\n", encoding="utf-8"
+    )
+    # the .tex on Overleaf does not include the figure it holds yet
+    remote = {"fig.pdf": b"%PDF same"}
+    engine = _engine(sample_git_repo, config_dir, _remote_server(remote, set()))
+    assert "fig.pdf" not in engine.mirror_push()
+    assert engine.changed_on_overleaf == [] and "fig.pdf" not in engine.not_synced
+
+
+def test_one_way_push_does_not_overwrite_changes_made_on_overleaf(
+    sample_git_repo: Path, config_dir: Path
+) -> None:
+    for name in ("edited.tex", "removed.tex", "dropped.tex"):
+        (sample_git_repo / name).write_text("v1\n", encoding="utf-8")
+    remote = {"main.tex": (sample_git_repo / "main.tex").read_bytes()}
+    engine = _engine(sample_git_repo, config_dir, _remote_server(remote, set()))
+    assert engine.sync_bidirectional(push_github=False).status == "synced"
+
+    remote["edited.tex"] = b"coauthor\n"  # edited on Overleaf
+    del remote["removed.tex"]  # deleted on Overleaf
+    remote["dropped.tex"] = b"coauthor\n"  # edited there, deleted here
+    (sample_git_repo / "dropped.tex").unlink()
+    (sample_git_repo / "main.tex").write_text("mine\n", encoding="utf-8")
+
+    assert engine.mirror_push() == ["main.tex"]
+    assert engine.changed_on_overleaf == ["dropped.tex", "edited.tex", "removed.tex"]
+    assert remote["edited.tex"] == b"coauthor\n" and remote["dropped.tex"] == b"coauthor\n"
+    assert "removed.tex" not in remote
+    # pushing my own file again is not mistaken for someone else's change
+    (sample_git_repo / "main.tex").write_text("mine again\n", encoding="utf-8")
+    assert engine.mirror_push() == ["main.tex"]
+    assert "main.tex" not in engine.changed_on_overleaf
+
+    assert engine.mirror_push(force=True) == ["edited.tex", "removed.tex"]
+    assert engine.changed_on_overleaf == []
+    assert remote["edited.tex"] == b"v1\n" and "dropped.tex" not in remote
+
+
+def test_pull_without_backup_keeps_untracked_files(sample_git_repo: Path, config_dir: Path) -> None:
+    (sample_git_repo / "draft.tex").write_text("never committed", encoding="utf-8")
+    engine = _engine(sample_git_repo, config_dir, _remote_server({"main.tex": b"web\n"}, set()))
+    engine.mirror_pull(backup=False)
+    assert (sample_git_repo / "draft.tex").read_text(encoding="utf-8") == "never committed"
+    assert (sample_git_repo / "main.tex").read_text(encoding="utf-8") == "web\n"
+
+
+def test_push_front_ends_report_and_accept_force(
+    sample_git_repo: Path, config_dir: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ProjectRegistry(config_dir=config_dir).add_project("p", sample_git_repo, "ol")
+    (sample_git_repo / "huge.tex").write_text("x" * (2 * 1024 * 1024 + 1), encoding="utf-8")
+    remote = {"main.tex": b"coauthor\n"}
+    client = _remote_server(remote, {"refs.bib"})
+    monkeypatch.setattr(cli, "OverleafClient", lambda: client)
+    run = CliRunner().invoke
+    out = run(cli.app, ["push", "--no-github", "-p", "p"]).output
+    assert "Changed on Overleaf, not overwritten" in out and "main.tex" in out
+    assert "Did not arrive: huge.tex, refs.bib" in out
+    assert "Too large for Overleaf" in out
+    assert run(cli.app, ["push", "--no-github", "--force", "-p", "p"]).exit_code == 0
+    assert remote["main.tex"] != b"coauthor\n"
+
+    run_ = client._run
+
+    def offline(args: list[str], stdin: str | None = None) -> str:
+        if args[0] == "edit":
+            offline.sent = True  # type: ignore[attr-defined]
+        if args[0] == "zip" and getattr(offline, "sent", False):
+            raise OverleafCommandError("offline")
+        return run_(args, stdin)
+
+    client._run = offline  # type: ignore[method-assign]
+    (sample_git_repo / "main.tex").write_text("newer\n", encoding="utf-8")
+    out = run(cli.app, ["push", "--no-github", "-p", "p"]).output
+    assert "Could not verify" in out
+
+
+@pytest.mark.parametrize("direction", ["push", "both"])
+def test_sync_direction_push_never_forces(
+    sample_git_repo: Path, config_dir: Path, monkeypatch: pytest.MonkeyPatch, direction: str
+) -> None:
+    ProjectRegistry(config_dir=config_dir).add_project("p", sample_git_repo, "ol")
+    calls: list[object] = []
+
+    def fake_push(self: SyncEngine, force: bool = False) -> list[str]:
+        calls.append(force)
+        return []
+
+    monkeypatch.setattr(SyncEngine, "mirror_push", fake_push)
+    monkeypatch.setattr(SyncEngine, "mirror_pull", lambda self, backup=True: (None, []))
+    args = ["sync", "-d", direction, "--no-github", "-p", "p"]
+    result = CliRunner().invoke(cli.app, args)
+    assert result.exit_code == 0, result.output
+    assert calls == [False] and calls[0] is False
+
+
+@pytest.mark.parametrize("backup", [True, False])
+def test_pull_keeps_documents_too_large_for_overleaf(
+    sample_git_repo: Path, config_dir: Path, backup: bool
+) -> None:
+    huge = sample_git_repo / "huge.tex"
+    huge.write_text("x" * (2 * 1024 * 1024 + 1), encoding="utf-8")
+    remote = {"main.tex": (sample_git_repo / "main.tex").read_bytes()}
+    engine = _engine(sample_git_repo, config_dir, _remote_server(remote, set()))
+    engine.mirror_push()  # commits huge.tex; it can never reach Overleaf
+    engine.mirror_pull(backup=backup)
+    assert huge.is_file()
+    assert "huge.tex" in engine.git._run(["ls-files"])
+    assert engine.sync_bidirectional(push_github=False).status == "synced"
+    assert huge.is_file()

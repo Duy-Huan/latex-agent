@@ -629,6 +629,9 @@ def push(
         "chore(leafgit): sync paper", "--message", "-m", help="Commit msg."
     ),
     no_github: bool = typer.Option(False, "--no-github", help="Skip git push to GitHub."),
+    force: bool = typer.Option(
+        False, "--force", help="Overwrite changes made on Overleaf since the last sync."
+    ),
 ) -> None:
     """Commit local changes, optionally push to GitHub, and push files to Overleaf."""
     proj = _get_project(project)
@@ -640,7 +643,7 @@ def push(
 
     engine = SyncEngine(proj.path, proj.overleaf_id, proj.name, OverleafClient(), EventBus())
     with _cli_errors(OverleafError):
-        files = engine.mirror_push()
+        files = engine.mirror_push(force=force)
     EventBus().publish_sync(
         SyncEvent(
             event_type="overleaf_push",
@@ -650,8 +653,16 @@ def push(
         )
     )
     console.print(f"[green]Pushed {len(files)} file(s) to Overleaf for '{proj.name}'.[/green]")
-    if engine.kept_remote:
-        console.print(f"Left on Overleaf (not synced here yet): {', '.join(engine.kept_remote)}")
+    for label, paths in (
+        ("Left on Overleaf (not synced here yet)", engine.kept_remote),
+        ("Changed on Overleaf, not overwritten (run sync, or --force)", engine.changed_on_overleaf),
+        ("Did not arrive", engine.not_synced),
+        ("Too large for Overleaf (2 MB)", engine.too_large),
+    ):
+        if paths:
+            console.print(f"{label}: {', '.join(paths)}", soft_wrap=True, markup=False)
+    if not engine.verified:
+        console.print("Could not verify what arrived on Overleaf; run sync later.")
 
 
 @app.command("compile")
@@ -718,7 +729,7 @@ def sync(
     if direction in {"pull", "both"}:
         pull(project=project, no_backup=False)
     if direction in {"push", "both"}:
-        push(project=project, message=message, no_github=no_github)
+        push(project=project, message=message, no_github=no_github, force=False)
 
 
 @app.command("daemon")
