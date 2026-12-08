@@ -27,6 +27,21 @@ USER_AGENTS = (
     "Mozilla/5.0 (X11; Fedora; Linux x86_64; rv:131.0) Gecko/20100101 Firefox/131.0",
 )
 
+_SCHOLAR_FIELD_ORDER = (
+    "title",
+    "author",
+    "journal",
+    "booktitle",
+    "volume",
+    "number",
+    "pages",
+    "year",
+    "organization",
+    "publisher",
+)
+# Field names are parsed case-insensitively; these are conventionally written in camel case.
+_FIELD_CASE = {"archiveprefix": "archivePrefix", "primaryclass": "primaryClass"}
+
 _ENTRY_START_RE = re.compile(r"@([a-zA-Z]+)\s*\{\s*([^,\s]+)\s*,")
 _CID_RE = re.compile(r'data-cid="([^"]+)"')
 _PAPER_LINK_RE = re.compile(r'<h3[^>]*class="gs_rt"[^>]*>.*?<a[^>]*href="([^"]+)"', re.DOTALL)
@@ -133,21 +148,11 @@ def _parse_fields(body: str) -> dict[str, str]:
 
 
 def format_bibtex_entry(entry: BibEntry) -> str:
-    """Format a BibEntry into clean, normalized BibTeX with 2-space indentation."""
-    ordered_keys = ["title", "author", "journal", "booktitle", "year", "volume", "number", "pages"]
-    seen: set[str] = set()
-    lines = [f"@{entry.entry_type}{{{entry.cite_key},"]
-    for key in ordered_keys:
-        if key in entry.fields and entry.fields[key]:
-            lines.append(f"  {key} = {{{entry.fields[key]}}},")
-            seen.add(key)
-    for key in sorted(entry.fields.keys()):
-        if key not in seen and entry.fields[key]:
-            lines.append(f"  {key} = {{{entry.fields[key]}}},")
-    if len(lines) > 1 and lines[-1].endswith(","):
-        lines[-1] = lines[-1][:-1]
-    lines.append("}")
-    return "\n".join(lines)
+    """Format a BibEntry the way Google Scholar's Cite -> BibTeX writes it."""
+    present = [k for k in _SCHOLAR_FIELD_ORDER if entry.fields.get(k)]
+    present += sorted(k for k, v in entry.fields.items() if v and k not in _SCHOLAR_FIELD_ORDER)
+    body = ",\n".join(f"  {_FIELD_CASE.get(k, k)}={{{entry.fields[k]}}}" for k in present)
+    return "\n".join(part for part in (f"@{entry.entry_type}{{{entry.cite_key},", body, "}") if part)
 
 
 def parse_bibtex(text: str) -> list[BibEntry]:

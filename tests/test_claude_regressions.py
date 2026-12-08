@@ -877,3 +877,27 @@ def test_overleaf_merge_failure_without_conflicts_raises_git_error(
     )
     with pytest.raises(GitError, match="untracked"):
         engine._abort_conflicted_merge(["main.tex"], "untracked working tree files")
+
+
+def test_bibtex_is_written_in_google_scholar_format() -> None:
+    from leafgit.bib_manager import parse_bibtex, serialize_bibtex
+
+    scholar = (
+        "@article{hong2022spectralformer,\n"
+        "  title={{SpectralFormer}: Rethinking},\n"
+        "  author={Lef{\\`e}vre, S{\\'e}bastien},\n"
+        "  journal={IEEE Transactions on Geoscience and Remote Sensing},\n"
+        "  volume={60},\n"
+        "  number={8},\n"
+        "  pages={1--15},\n"
+        "  year={2022},\n"
+        "  publisher={IEEE},\n"
+        "  archivePrefix={arXiv},\n"
+        "  doi={10.1109/TGRS.2021.3130716}\n"
+        "}\n"
+    )
+    out = serialize_bibtex(parse_bibtex(scholar))
+    assert out.splitlines()[1:9] == scholar.splitlines()[1:9]
+    assert "  archivePrefix={arXiv}" in out
+    assert serialize_bibtex(parse_bibtex(out)) == out
+    assert serialize_bibtex(parse_bibtex("@misc{empty,\n}\n")).startswith("@misc{empty,\n}")
