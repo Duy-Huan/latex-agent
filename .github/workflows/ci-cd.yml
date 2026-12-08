@@ -181,7 +181,8 @@ jobs:
           dnf install -y --setopt=install_weak_deps=False ./dist/*.rpm
           lgit --help
           lgit mcp-config
-          overleaf --help >/dev/null 2>&1 || /usr/lib/leafgit/bin/overleaf --help
+          # Without a sign-in it exits 1; saying so proves it and its modules load.
+          { /usr/lib/leafgit/bin/overleaf projects 2>&1 || true; } | grep -q 'Not authenticated'
           /usr/lib/leafgit/bin/notebooklm --version
           lgit up
           curl -fsS http://127.0.0.1:8765/ >/dev/null
