@@ -441,7 +441,7 @@ Nếu trước đây bạn chạy LeafGit bằng `podman-compose` hoặc các na
 - **Nút "Sign in with Firefox" bị khóa hoặc báo lỗi:**
   Đảm bảo đã chạy `leafgit up` trên máy host (để bật `leafgit-bridge.path` và tạo tệp `bridge/ready`), máy host đã cài `firefox` và đang ở trong phiên đồ họa (`WAYLAND_DISPLAY` hoặc `DISPLAY`). Với GitHub, bạn luôn có thể dùng `lgit auth github` và nhập mã thiết bị trên bất kỳ trình duyệt nào; với Overleaf, bạn vẫn có thể dán cookie `overleaf_session2` thủ công.
 - **Bấm "Open Project…" báo thiếu `zenity`:**
-  Cài `zenity` trên Fedora (`sudo dnf install zenity`), hoặc nhập trực tiếp đường dẫn tuyệt đối của thư mục trên host, hoặc chạy `lgit register` trong terminal.
+  Cài `zenity` trên Fedora (`sudo dnf install zenity`), hoặc chạy `lgit register` trong terminal. Nhập đường dẫn trên Web UI cũng cần `zenity`: host hỏi bạn xác nhận trước khi mount, nếu không trả lời được thì không mở gì cả.
 - **Trong Toolbx (`ai-agents`) báo không tìm thấy `leafgit` / `lgit`:**
   Tạo lại 2 symlink trỏ sang host bên trong Toolbx: `sudo ln -s /run/host/usr/bin/leafgit /usr/local/bin/leafgit` và `sudo ln -s /run/host/usr/bin/lgit /usr/local/bin/lgit`.
 - **Tệp không lên Overleaf hoặc bị cảnh báo khi `lgit push` / `lgit sync`:**
