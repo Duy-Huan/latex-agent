@@ -64,6 +64,7 @@ Cột "Nhánh phải kiểm" gồm cả đường lỗi.
 | W02 | Bảo vệ web | Origin lạ, Host lạ, token, đường dẫn thoát repo, `.git/` | Bị từ chối | ĐẠT | - |
 | M01 | Agent (stdio) | `lgit mcp`, `mcp-config` | Phiên Claude CLI thật | ĐẠT (gọi trực tiếp) | - |
 | M02 | Agent (HTTP) | `/mcp?agent=` | Kết nối, audit log | - | - |
+| G02 | Plugin | `plugin list/update/reset`, `update` | Không có bản mới; từ chối; sai sha256; bản mới không chạy, cần thư viện khác, không vá được; không có terminal; gỡ gói xóa cả bản cập nhật | ĐẠT (test; tải và chạy thử bản thật của hai dự án) | - |
 | U01 | Cập nhật | `update`, `--check`, `--no-tex` | sha256 sai, không có bản mới, gói TeX Live đang chờ hoặc không kiểm được | ĐẠT (giả lập) | - |
 | X01 | Gỡ cài | `dnf remove` | Gỡ sạch gói; repo và đăng nhập `gh` còn | - | CHỜ |
 
@@ -71,7 +72,7 @@ Cột "Nhánh phải kiểm" gồm cả đường lỗi.
 
 | Phần | Đã chạy | Ghi chú |
 |---|---|---|
-| Test tự động | 398 test, coverage 100% `leafgit/` | `overleaf`, `notebooklm`, `gh`, `dnf` là giả lập |
+| Test tự động | 421 test, coverage 100% `leafgit/` | `overleaf`, `notebooklm`, `gh`, `dnf` là giả lập |
 | E2E trình duyệt | `tests/e2e_playwright.py` đạt | |
 | CLI | 69/69 lệnh được gọi (`auth notebooklm` thêm sau, chỉ có test tự động) | Lệnh cần đăng nhập chỉ chạy nhánh lỗi |
 | MCP | 57/57 tool được gọi | Như trên |
@@ -96,6 +97,38 @@ Chạy với project Overleaf `test`, repo `leafgit-sync-test` và notebook `lea
 | N01 | Mất danh sách nguồn ở máy rồi `nlm sync`: không tải trùng (Q32) | Mã nguồn 1.9.0 | ĐẠT |
 
 Chưa chạy thật: `push --force`, `daemon`, đẩy GitHub trong cùng lần sync, file > 2 MB, ảnh.
+
+## 3c. Bản cài 1.9.0 (2026-12-08)
+
+Chỉ chạy phần 1.9.0 thay đổi; cột "Bản cài" đầy đủ để dành cho 1.10.0.
+
+| Kiểm | Kết quả |
+|---|---|
+| `lgit --version`, `info`, `down`, `up`, phiên bản server | Đạt |
+| GitHub, Overleaf còn đăng nhập sau update | Đạt |
+| Sync không đẩy ngược (thêm và xóa document trên project `test`), Overleaf giống hệt ban đầu sau khi thử | Đạt |
+| `lgit nlm sync --materials` không tải trùng | Đạt |
+| `export-zip`; hỏi NotebookLM khi chưa liên kết trả trích đoạn cục bộ | Đạt |
+| Thêm project không có Overleaf ID; tên project và BibTeX chứa HTML không chạy; terminal web | Đạt |
+| Settings → Updates có dòng TeX Live | Đạt; xem Q36 |
+| Nâng gói TeX Live thật (cần sudo) | Chưa chạy: đang 0 gói chờ |
+
+## 3d. 1.10.0 trước release: hai container podman (2026-12-09)
+
+RPM do CI build (`dev` fa782c5), cài vào hai container `fedora-toolbox:45`: "PC" chạy `sshd`, "laptop" nối bằng SSH thật. `toolbox run` được giả bằng một script vì container chính là toolbox.
+
+| Kiểm | Kết quả |
+|---|---|
+| Từ chối khi chưa `serve on`; `connect` lấy đúng project của PC | Đạt |
+| `connect` tự bật server trên PC, server sống sau khi phiên SSH đóng | Đạt |
+| Giết phiên SSH, đóng băng PC hơn 60 s: tự nối lại; ngắt chủ động thì không tự nối | Đạt |
+| Terminal chạy trên PC, gắn lại thấy output sinh ra lúc đóng trang; token không có trong terminal | Đạt |
+| Duyệt thư mục và biên dịch trên PC | Đạt |
+| Cookie giả đi qua SSH stdin bị từ chối, không lưu | Đạt |
+| `lgit plugin update` (cả hai, bằng sudo), trả lời "no", `reset` | Đạt |
+| `dnf remove` khi có plugin đã cập nhật: không còn `/usr/lib/leafgit`, `/var/lib/leafgit`; cấu hình còn | Đạt; cổng trung chuyển đang chạy không bị tắt (đã ghi ở Uninstall) |
+
+Chưa kiểm: hai máy thật, Tailscale/ZeroTier thật, đăng nhập bằng Firefox thật cho server, ngủ máy thật.
 
 ## 4. Lỗi
 
@@ -131,6 +164,15 @@ Mức: A = mất dữ liệu hoặc lỗ hổng, B = tính năng hỏng, C = kh�
 | Q24 | W01 | C | File `.xdv` hiện trong cây file | Đã sửa |
 | Q31 | Y01 | B | File vừa kéo từ Overleaf bị gửi ngược lại: báo sai số file đã đẩy và ghi thừa lên Overleaf | Đã sửa, đã kiểm thật |
 | Q32 | N01 | B | Tài liệu đã có trong notebook bị tải lên lần nữa thành bản trùng (liên kết lại, máy thứ hai) | Đã sửa, đã kiểm thật |
+| Q33 | W01 | B | Job trong terminal web bị đứng khi không trình duyệt nào kết nối và job in nhiều | Sửa trong 1.10.0 (**1.9.0 chưa có**) |
+| Q34 | N01 | B | Nhận nguồn có sẵn chỉ theo tên file nên có thể âm thầm bỏ qua file khác nội dung (agent nhánh main tìm ra) | Sửa trong 1.10.0 (**1.9.0 chưa có**) |
+| Q35 | Y04 | C | Overleaf hỏng mà đẩy GitHub cũng lỗi thì chỉ thấy lỗi GitHub (agent nhánh main tìm ra) | Sửa trong 1.10.0 (**1.9.0 chưa có**) |
+| Q36 | W01 | C | Sau `lgit update`, Settings → Updates còn hiện bản mới nhất cũ tới 24 giờ | Sửa trong 1.10.0, tìm thấy trên bản cài 1.9.0 |
+| Q37 | G02 | C | `dnf remove` để lại bytecode trong `/usr/lib/leafgit` khi LeafGit từng chạy bằng root | Sửa trong 1.10.0, CI kiểm |
+| Q38 | W01 | C | Lệnh gọi sang host hỏng khi đứng ở thư mục chỉ toolbox có | Sửa trong 1.10.0 |
+| Q39 | Y01 | B | Thư mục `.agents/` của repo bị đồng bộ lên Overleaf, đồng tác giả đọc được ghi chú của agent | Sửa trong 1.10.0 |
+| Q40 | W01 | B | Cookie Overleaf đi qua tham số dòng lệnh khi đăng nhập, user khác trên máy đọc được | Sửa trong 1.10.0 |
+| Q41 | G02 | A | Cập nhật plugin chạy mã vừa tải trước khi hỏi, kể cả khi trả lời "no", ngay sau sudo (agent nhánh main tìm ra) | Sửa trong 1.10.0 |
 
 ### 4.2. Còn mở
 

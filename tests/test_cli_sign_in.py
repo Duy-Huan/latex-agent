@@ -16,7 +16,7 @@ def test_browser_sign_in(
 ) -> None:
     opened: list[str] = []
 
-    def fake(self: Desktop, name: str) -> None:
+    def fake(self: Desktop, name: str, server: str = "") -> None:
         opened.append(name)
         self.set_status(f"login-{name}", state, "Firefox was closed.")
 

@@ -207,7 +207,7 @@ def test_firefox_command(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(desktop_module.shutil, "which", found.get)
     assert desktop_module.firefox_command() == ["/usr/bin/firefox"]
     del found["firefox"]
-    assert desktop_module.firefox_command()[:2] == ["flatpak-spawn", "--host"]
+    assert desktop_module.firefox_command()[:3] == ["flatpak-spawn", "--host", "--directory=/"]
     found.clear()
     with pytest.raises(DesktopError, match="not found"):
         desktop_module.firefox_command()
@@ -301,7 +301,7 @@ def test_browser_sign_in(
         self.set_status(f"login-{provider}", "success", "Signed in.")
 
     cookies = iter([[{"name": "overleaf_session2", "value": v}] for v in "aab"])
-    monkeypatch.setattr(desktop_module, "read_cookies", lambda provider: next(cookies))
+    monkeypatch.setattr(desktop_module, "read_cookies", lambda provider, profile: next(cookies))
     monkeypatch.setattr(Desktop, "import_cookies", import_cookies)
     fake_firefox[0] = _Firefox(9, stubborn=True)
     desktop.start_login("overleaf")
@@ -314,7 +314,7 @@ def test_browser_sign_in_given_up(
     config_dir: Path, fake_firefox: list[_Firefox], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     desktop = Desktop(config_dir)
-    monkeypatch.setattr(desktop_module, "read_cookies", lambda provider: [])
+    monkeypatch.setattr(desktop_module, "read_cookies", lambda provider, profile: [])
     desktop.browser_login("overleaf")
     assert "closed, or time ran out" in desktop.status("login-overleaf")["message"]
     monkeypatch.delenv("DISPLAY")
@@ -625,13 +625,14 @@ from pathlib import Path
 log_path = Path({str(log_path)!r})
 mode = Path({str(mode_file)!r}).read_text(encoding="utf-8").strip()
 home = Path(os.environ["HOME"])
-record = {{"argv": sys.argv[1:], "home": str(home)}}
+secret = sys.stdin.read()
+record = {{"argv": sys.argv[1:], "stdin": secret, "home": str(home)}}
 with log_path.open("a", encoding="utf-8") as fp:
     fp.write(json.dumps(record) + "\\n")
 if mode == "fail":
     print("401 Unauthorized", file=sys.stderr)
     sys.exit(1)
-(home / ".overleaf_session").write_text(sys.argv[-1], encoding="utf-8")
+(home / ".overleaf_session").write_text(secret, encoding="utf-8")
 print(json.dumps({{"ok": True}}))
 """,
     )
@@ -670,11 +671,8 @@ print(json.dumps({{"ok": True}}))
 
     ok_calls = [json.loads(ln) for ln in log_path.read_text(encoding="utf-8").splitlines()]
     assert len(ok_calls) == 2
-    assert ok_calls[0]["argv"] == [
-        "login",
-        "--cookie",
-        "overleaf_session2=s%3Avalid_cookie_12345",
-    ]
+    assert ok_calls[0]["argv"] == ["login", "--cookie", "-"]
+    assert ok_calls[0]["stdin"] == "overleaf_session2=s%3Avalid_cookie_12345"
     assert ok_calls[0]["home"] != str(real_home)
     assert not Path(ok_calls[0]["home"]).exists()
     assert ok_calls[1]["argv"] == ok_calls[0]["argv"]
@@ -789,3 +787,89 @@ def test_import_cookies_validation_errors(config_dir: Path) -> None:
 
     with pytest.raises(DesktopError, match="unknown service 'gitlab'"):
         bridge.import_cookies("gitlab", json.dumps([]))
+
+
+@pytest.mark.parametrize("provider", ["overleaf", "notebooklm"])
+def test_sign_in_for_a_server_keeps_nothing_here(
+    config_dir: Path,
+    tmp_path: Path,
+    fake_firefox: list[_Firefox],
+    monkeypatch: pytest.MonkeyPatch,
+    provider: str,
+) -> None:
+    app = tmp_path / "app"
+    left_over = app / "firefox-remote-lab.old"
+    left_over.mkdir(parents=True)
+    os.utime(left_over, (0, 0))
+    names = ["overleaf_session2", "SID", "__Secure-1PSIDTS"]
+    profiles: list[Path] = []
+    sent: list[tuple[str, str, str]] = []
+
+    def read(service: str, profile: Path) -> list[dict[str, str]]:
+        assert profile.parent == app and profile.name.startswith("firefox-remote-nha.")
+        assert stat.S_IMODE(profile.stat().st_mode) == 0o700
+        profiles.append(profile)
+        (profile / "cookies.sqlite").write_text("secret", encoding="utf-8")
+        return [{"name": n, "value": f"v{len(profiles)}"} for n in names]
+
+    def send(folder: Path, server: str, service: str, cookies: str) -> bool:
+        sent.append((server, service, cookies))
+        return len(sent) == 2  # the first ones are not signed in yet
+
+    monkeypatch.setattr(desktop_module, "read_cookies", read)
+    monkeypatch.setattr(desktop_module, "send_cookies", send)
+    monkeypatch.setattr(
+        Desktop, "import_cookies", lambda *args: pytest.fail("stored on this machine")
+    )
+    fake_firefox[0] = _Firefox(9)
+    desktop = Desktop(config_dir)
+    desktop.start_server_login(provider, "nha")
+    key = f"login-{provider}-nha"
+    done = _status_after(desktop, key)
+    assert (done["state"], done["message"]) == ("success", "Signed in on nha.")
+    assert desktop.status(f"login-{provider}")["state"] == "idle"
+    assert [s[:2] for s in sent] == [("nha", provider)] * 2
+    _wait_until(lambda: not profiles[0].exists())
+    assert not left_over.exists() and not (app / "firefox").exists()
+    assert not any("v2" in p.read_text() for p in config_dir.rglob("*") if p.is_file())
+
+
+def test_sign_in_for_a_server_that_cannot_be_reached(
+    config_dir: Path,
+    tmp_path: Path,
+    fake_firefox: list[_Firefox],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def send(*args: object) -> bool:
+        raise desktop_module.RemoteError("Cannot reach me@pc over SSH: timed out")
+
+    monkeypatch.setattr(
+        desktop_module,
+        "read_cookies",
+        lambda *args: [{"name": "overleaf_session2", "value": "x"}],
+    )
+    monkeypatch.setattr(desktop_module, "send_cookies", send)
+    desktop = Desktop(config_dir)
+    desktop.browser_login("overleaf", "nha")
+    result = desktop.status("login-overleaf-nha")
+    assert result["state"] == "error" and "Cannot reach" in result["message"]
+    assert list((tmp_path / "app").glob("firefox-remote-*")) == []
+
+
+def test_list_folders(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    for name in ("Beta/.git", "alpha", ".hidden"):
+        (tmp_path / name).mkdir(parents=True)
+    (tmp_path / "notes.txt").write_text("x", encoding="utf-8")
+    found = desktop_module.list_folders(str(tmp_path))
+    assert [(f["name"], f["git"]) for f in found["folders"]] == [("alpha", False), ("Beta", True)]
+    assert found["path"] == str(tmp_path) and found["parent"] == str(tmp_path.parent)
+    assert (found["git"], found["truncated"]) == (False, False)
+    assert desktop_module.list_folders(str(tmp_path / "Beta"))["git"] is True
+    assert desktop_module.list_folders("/")["parent"] == ""
+    monkeypatch.setenv("HOME", str(tmp_path / "alpha"))
+    assert desktop_module.list_folders()["path"] == str(tmp_path / "alpha")
+    monkeypatch.setattr(desktop_module, "MAX_FOLDERS", 1)
+    assert desktop_module.list_folders(str(tmp_path))["truncated"] is True
+    for bad in ("relative", str(tmp_path / "missing"), str(tmp_path / "notes.txt"), "/a\0b"):
+        with pytest.raises(DesktopError):
+            desktop_module.list_folders(bad)

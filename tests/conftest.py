@@ -26,6 +26,12 @@ def _isolate_git_credentials_env(monkeypatch: pytest.MonkeyPatch, _fake_gh_bin: 
     monkeypatch.setenv("PATH", f"{_fake_gh_bin}{os.pathsep}{os.environ.get('PATH', '')}")
 
 
+@pytest.fixture(autouse=True)
+def _no_tmux(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Web terminals are plain PTYs unless a test sets up its own private tmux server."""
+    monkeypatch.setattr("leafgit.web.pty_manager.find_tmux", lambda: None)
+
+
 @pytest.fixture
 def config_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     """Return an isolated LeafGit config directory and set LEAFGIT_CONFIG_DIR."""

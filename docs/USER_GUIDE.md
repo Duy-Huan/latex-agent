@@ -236,7 +236,7 @@ toolbox enter ai-agents
 sudo dnf install ./leafgit-*.noarch.rpm
 ```
 
-- **Server:** `lgit up [--port N]`, `lgit down` (chờ sync đang chạy), `lgit info`, `lgit logs [-f]`. Chỉ nghe trên `127.0.0.1`. Không tự bật khi khởi động máy.
+- **Server:** `lgit up [--port N]`, `lgit down` (chờ sync đang chạy), `lgit info` (phiên bản LeafGit, TeX Live, plugin, công cụ, agent; xem được cả ở **Settings → Info**), `lgit logs [-f]`. Chỉ nghe trên `127.0.0.1`. Không tự bật khi khởi động máy.
 - **Đường dẫn:** toolbox thấy `/home`, `/mnt`, `/run/media` giống host, nên không cần mount.
 - **Cách ly:** toolbox **không phải sandbox**. Web IDE, terminal và biên dịch LaTeX có mọi quyền của user bạn.
 - **Đăng nhập (`🔐 Accounts`):**
@@ -259,6 +259,7 @@ sudo dnf install ./leafgit-*.noarch.rpm
 | `lgit ps [--json]` | Liệt kê tất cả dự án đã đăng ký như `podman ps`: tên (`*` là dự án đang chọn), trạng thái (`ok`\|`missing`\|`no git`), nhánh Git, số tệp thay đổi, trạng thái liên kết Overleaf, đường dẫn. Dùng `--json` cho script/AI agent. |
 | `lgit auth status` | Xem trạng thái đăng nhập GitHub (`gh`) và Overleaf (đã ẩn giá trị nhạy cảm). |
 | `lgit auth github [--logout]` | Đăng nhập GitHub bằng `gh auth login` (device flow) để Git dùng chung, hoặc đăng xuất với `--logout`. |
+| `lgit plugin list` / `update [tên]` / `reset <tên>` | Xem, cập nhật plugin `overleaf` và `notebooklm` theo dự án gốc (hỏi trước khi cài), hoặc quay về bản đi kèm. |
 | `lgit --version` (`-V`) | Xem phiên bản LeafGit đang dùng. |
 | `lgit auth overleaf` / `lgit auth notebooklm` | Mở Firefox để bạn đăng nhập, lưu phiên khi dùng được. |
 | `lgit auth overleaf --cookie "<cookie>"` | Lưu cookie `overleaf_session2` và cập nhật trạng thái kết nối Overleaf. |
@@ -386,6 +387,30 @@ Quy ước: repo theo chuẩn LeafGit để hình trong `images/`; repo đã dù
 | `lgit bootstrap <git_repo_url> [--dir <path>] [--name <tên>]` | 1 lệnh để `git clone`, đăng ký project và hydrate lịch sử phiên. |
 
 ---
+
+### 3.8. Làm việc trên laptop, chạy trên PC ở nhà (SSH)
+
+PC và laptop cài LeafGit giống nhau trong toolbox. Mã nguồn, TeX Live, Git, plugin và agent chạy trên PC; laptop chỉ hiện giao diện. Hai máy nối qua Tailscale hoặc ZeroTier của bạn, đăng nhập SSH bằng khóa.
+
+| Máy | Lệnh | Việc |
+|---|---|---|
+| PC | `lgit serve on` / `off` | Bật / tắt chế độ server (bắt buộc token) |
+| PC | `lgit serve status` | Liệt kê điều kiện còn thiếu (sshd, linger, tmux), không tự sửa |
+| PC | `lgit serve open` | Mở giao diện trên chính PC |
+| Laptop | `lgit connect scan` | Quét máy trên Tailscale / ZeroTier |
+| Laptop | `lgit connect add <tên>` | Lưu server (từ danh sách quét, hoặc `--address`, `--user`) |
+| Laptop | `lgit connect <tên>` | Mở đường hầm và giao diện (cổng 8801 trở đi) |
+| Laptop | `lgit connect list`, `stop <tên>`, `remove <tên>` | Xem, ngắt, xóa |
+
+- Chạy `lgit serve on` từ terminal thường, không phải terminal trong Web UI.
+- Nút tên project trên header liệt kê **This machine** và từng server. Ở server, header đổi màu và ghi tên máy. Project đang chọn trên server dùng chung cho mọi người đang mở.
+- Terminal và agent chạy trong tmux trên PC: gập laptop, mất mạng hay khởi động lại server thì job vẫn chạy; PC ngủ hoặc khởi động lại thì không. Qua SSH: `tmux -L leafgit ls`, `tmux -L leafgit attach -t <phiên>`.
+- `lgit down` và gỡ cài đặt không tắt phiên tmux đang chạy (`tmux -L leafgit kill-server` để tắt).
+- Đứt đường hầm thì trang báo lỗi, không chạy thay trên laptop; đường hầm tự nối lại. **Disconnect** / `lgit connect stop` thì giữ nguyên trạng thái ngắt. Khóa SSH có mật khẩu mà không có ssh-agent thì không tự nối được.
+- Đăng nhập Overleaf/NotebookLM khi đang ở server (Settings → Accounts, hoặc `lgit connect login <tên> overleaf|notebooklm`): Firefox mở trên laptop với profile trống, xóa sau khi xong; cookie đi qua SSH, được kiểm tra và chỉ lưu trên PC. Hai máy cần cùng phiên bản.
+- Thêm project trên server: để trống đường dẫn, bấm **Open Project...** rồi chọn thư mục (repo Git được đánh dấu; thư mục ẩn thì gõ đường dẫn).
+- Khi bật chế độ server, MCP qua HTTP trên PC cần `Authorization: Bearer <token>`; MCP stdio không đổi.
+- Ai SSH được vào PC thì dùng được, và giao diện có terminal, nên coi quyền đó như quyền shell.
 
 ## 4. Hai phương thức (2 Options) sử dụng AI Agent với LeafGit
 

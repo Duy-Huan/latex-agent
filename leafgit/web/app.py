@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import codecs
 import contextlib
+import hmac
 import ipaddress
+import logging
 import os
 import re
 import shutil
@@ -16,9 +18,11 @@ from typing import Any, Literal
 from urllib.parse import urlsplit
 
 from fastapi import FastAPI, File, HTTPException, Query, Request, UploadFile, WebSocket
-from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse
 from pydantic import BaseModel, Field
 from starlette.background import BackgroundTask
+from starlette.requests import HTTPConnection
+from starlette.responses import Response
 from starlette.routing import Route
 
 from leafgit.compiler import LATEXMK_RC_NAMES, LatexCompiler
@@ -333,6 +337,32 @@ def _trusted_host(headers: Mapping[str, str]) -> bool:
     return True
 
 
+def _token_matches(given: str | None, expected: str) -> bool:
+    return hmac.compare_digest((given or "").encode(), expected.encode())
+
+
+def _cookie_name(connection: HTTPConnection) -> str:
+    # Browsers share the cookies of 127.0.0.1 between ports, so each port has its own name.
+    return f"leafgit_token_{connection.url.port or 80}"
+
+
+class _HideToken(logging.Filter):
+    """uvicorn logs query strings: keep `?token=` out of the server log."""
+
+    _QUERY = re.compile(r"([?&]token=)[^&\s\"]*")
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        if isinstance(record.args, tuple):
+            record.args = tuple(
+                self._QUERY.sub(r"\1<hidden>", arg) if isinstance(arg, str) else arg
+                for arg in record.args
+            )
+        return True
+
+
+_HIDE_TOKEN = _HideToken()
+
+
 def _tree_path(root: Path, rel_path: str) -> Path:
     """Resolve a file-tree entry the user may change: inside the project and not hidden."""
     base = root.resolve()
@@ -393,6 +423,7 @@ def create_app(config_dir: Path | None = None, auth_token: str | None = None) ->
     from leafgit.agent_sessions import AgentSessionStore
     from leafgit.mcp_server import create_mcp_http_manager, create_mcp_sse_app
     from leafgit.sync_engine import AutoSyncDaemon, SyncEngine
+    from leafgit.web.hosts import hosts_router
     from leafgit.web.pty_manager import PtyManager
 
     mcp_http = create_mcp_http_manager()
@@ -401,9 +432,10 @@ def create_app(config_dir: Path | None = None, auth_token: str | None = None) ->
     async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
         async with mcp_http.run():
             yield
+        pty_manager.detach_all()  # tmux sessions go on for the next server
 
     fastapi_app = FastAPI(
-        title="LeafGit Web IDE & Sync Dashboard", version="1.9.0", lifespan=lifespan
+        title="LeafGit Web IDE & Sync Dashboard", version="1.10.0", lifespan=lifespan
     )
     bus = EventBus(config_dir=config_dir)
     session_store = AgentSessionStore(config_dir=config_dir)
@@ -414,6 +446,19 @@ def create_app(config_dir: Path | None = None, auth_token: str | None = None) ->
         overleaf_client_factory=lambda: OverleafClient(),
     )
     resolved_token = auth_token if auth_token is not None else os.environ.get("LEAFGIT_AUTH_TOKEN")
+    for name in ("uvicorn.access", "uvicorn.error"):  # HTTP and WebSocket lines
+        logging.getLogger(name).addFilter(_HIDE_TOKEN)
+
+    def _cookie_valid(connection: HTTPConnection) -> bool:
+        cookie = connection.cookies.get(_cookie_name(connection))
+        return bool(resolved_token) and _token_matches(cookie, str(resolved_token))
+
+    def _websocket_allowed(websocket: WebSocket, token: str | None) -> bool:
+        if not _same_origin(websocket.headers):
+            return False
+        if not resolved_token:
+            return _trusted_host(websocket.headers)
+        return _token_matches(token, resolved_token) or _cookie_valid(websocket)
 
     @fastapi_app.middleware("http")
     async def auth_middleware(request: Request, call_next: Any) -> Any:
@@ -429,10 +474,18 @@ def create_app(config_dir: Path | None = None, auth_token: str | None = None) ->
             bearer = request.headers.get("authorization", "")
             header_tok = request.headers.get("x-leafgit-token", "")
             query_tok = request.query_params.get("token", "")
+            # The browser adds the cookie by itself, so only this page may use it: another
+            # port of 127.0.0.1 counts as the same site for SameSite.
+            own_page = _same_origin(request.headers) and request.headers.get("sec-fetch-site") in (
+                None,
+                "same-origin",
+                "none",
+            )
             valid = (
-                bearer == f"Bearer {resolved_token}"
-                or header_tok == resolved_token
-                or query_tok == resolved_token
+                _token_matches(bearer, f"Bearer {resolved_token}")
+                or _token_matches(header_tok, resolved_token)
+                or _token_matches(query_tok, resolved_token)
+                or (own_page and _cookie_valid(request))
             )
             if not valid:
                 return JSONResponse(status_code=401, content={"detail": "Unauthorized"})
@@ -463,7 +516,16 @@ def create_app(config_dir: Path | None = None, auth_token: str | None = None) ->
             raise HTTPException(status_code=404, detail=str(exc)) from exc
 
     @fastapi_app.get("/", response_class=HTMLResponse)
-    def index() -> HTMLResponse:
+    def index(request: Request, token: str | None = Query(None)) -> Response:
+        if resolved_token and token is not None:  # `lgit serve open`: token in, cookie out
+            if not _token_matches(token, resolved_token):
+                return JSONResponse(status_code=401, content={"detail": "Unauthorized"})
+            response = RedirectResponse("/", status_code=303)
+            response.set_cookie(
+                _cookie_name(request), resolved_token, httponly=True, samesite="strict"
+            )
+            response.headers["cache-control"] = "no-store"
+            return response
         html_path = STATIC_DIR / "index.html"
         return HTMLResponse(content=html_path.read_text(encoding="utf-8"))
 
@@ -474,6 +536,8 @@ def create_app(config_dir: Path | None = None, auth_token: str | None = None) ->
     @fastapi_app.exception_handler(ValueError)
     def bad_value(_request: Request, exc: ValueError) -> JSONResponse:
         return JSONResponse({"detail": str(exc)}, status_code=400)
+
+    fastapi_app.include_router(hosts_router(config_dir))
 
     @fastapi_app.get("/api/projects")
     def list_projects() -> dict[str, Any]:
@@ -1532,7 +1596,7 @@ def create_app(config_dir: Path | None = None, auth_token: str | None = None) ->
         )
         forwarded = False
         if req.pty_session_id:
-            sess = pty_manager._sessions.get(req.pty_session_id)
+            sess = pty_manager.get(req.pty_session_id)
             if sess is not None and sess.alive:
                 att_refs = " ".join(
                     f"@{a['rel_path']}" for a in req.attachments if a.get("rel_path")
@@ -1639,16 +1703,14 @@ def create_app(config_dir: Path | None = None, auth_token: str | None = None) ->
         import contextlib
         import json
 
-        if not _same_origin(websocket.headers) or (
-            token != resolved_token if resolved_token else not _trusted_host(websocket.headers)
-        ):
+        if not _websocket_allowed(websocket, token):
             await websocket.close(code=1008)
             return
 
         active = _registry().get_active()
         cwd = active.path if active else Path.cwd()
         try:
-            session = pty_manager.get_or_create(session_id=session_id, command=cmd, cwd=cwd)
+            session = pty_manager.attach(session_id=session_id, command=cmd, cwd=cwd)
         except ValueError:
             await websocket.close(code=1008)
             return
@@ -1692,7 +1754,8 @@ def create_app(config_dir: Path | None = None, auth_token: str | None = None) ->
             reader_task.cancel()
             with contextlib.suppress(asyncio.CancelledError):
                 await reader_task
-            if not persist:
+            # Not when another browser has taken this terminal over in the meantime.
+            if not persist and pty_manager._sessions.get(session_id) in (session, None):
                 pty_manager.kill(session_id)
 
     @fastapi_app.post("/api/remote-sync/event")
@@ -1834,7 +1897,7 @@ def create_app(config_dir: Path | None = None, auth_token: str | None = None) ->
 
         forwarded_pty = False
         if req.pty_session_id:
-            pty_sess = pty_manager._sessions.get(req.pty_session_id)
+            pty_sess = pty_manager.get(req.pty_session_id)
             if pty_sess and pty_sess.alive:
                 pty_sess.write(scoped_prompt.replace("\n", " ") + "\n")
                 forwarded_pty = True
@@ -2012,6 +2075,15 @@ def create_app(config_dir: Path | None = None, auth_token: str | None = None) ->
 
         return {"provider": provider, **Desktop(config_dir).status(f"login-{provider}")}
 
+    @fastapi_app.get("/api/host/folders")
+    def folders_api(path: str = "") -> dict[str, Any]:
+        from leafgit.desktop import DesktopError, list_folders
+
+        try:
+            return list_folders(path)
+        except DesktopError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
     @fastapi_app.post("/api/host/open-project", status_code=202)
     def open_project_api(req: OpenProjectRequest) -> dict[str, str]:
         from leafgit.desktop import Desktop, DesktopError
@@ -2036,7 +2108,8 @@ def create_app(config_dir: Path | None = None, auth_token: str | None = None) ->
 
         desktop = Desktop(config_dir)
         managed = is_installed()  # false: a development checkout, updated with git
-        if managed and desktop.age("version") > updates.CHECK_EVERY:
+        outdated = desktop.status("version").get("installed") != __version__
+        if managed and (outdated or desktop.age("version") > updates.CHECK_EVERY):
             threading.Thread(target=updates.check, args=(config_dir,), daemon=True).start()
         return {"version": __version__, "managed": managed, "release": desktop.status("version")}
 
@@ -2045,6 +2118,12 @@ def create_app(config_dir: Path | None = None, auth_token: str | None = None) ->
         from leafgit import updates
 
         return {"available": updates.check(config_dir)}
+
+    @fastapi_app.get("/api/system/info")
+    def system_info_api() -> dict[str, Any]:
+        from leafgit import sysinfo
+
+        return sysinfo.collect(config_dir)
 
     @fastapi_app.get("/api/system/node")
     def node_config_api() -> dict[str, str | None]:
@@ -2428,9 +2507,7 @@ def create_app(config_dir: Path | None = None, auth_token: str | None = None) ->
         import asyncio
         import contextlib
 
-        if not _same_origin(websocket.headers) or (
-            token != resolved_token if resolved_token else not _trusted_host(websocket.headers)
-        ):
+        if not _websocket_allowed(websocket, token):
             await websocket.close(code=1008)
             return
         await websocket.accept()

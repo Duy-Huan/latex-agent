@@ -56,7 +56,7 @@ dnf lists what it will add (TeX Live, git, gh, nodejs, zenity, the Python librar
 
 ```bash
 lgit up      # prints the Web UI and MCP addresses
-lgit info    # version and server state
+lgit info    # versions (TeX Live, plugins, tools, agents) and server state; also in Settings → Info
 ```
 
 Open <http://127.0.0.1:8765> in a browser on the host, then [sign in](#3-sign-in-github-overleaf-notebooklm).
@@ -81,7 +81,7 @@ The stdio form does not need `lgit up`; the HTTP form does.
 
 ```bash
 lgit up              # Web UI http://127.0.0.1:8765 and MCP /mcp, in the background, localhost only
-lgit info            # version and server state
+lgit info            # versions (TeX Live, plugins, tools, agents) and server state; also in Settings → Info
 lgit logs -f
 lgit down
 cd ~/papers/my-paper
@@ -105,12 +105,24 @@ lgit --version         # what is installed
 lgit update --check    # only report
 lgit update            # download, check sha256, sudo dnf install, restart the server,
                        # then sudo dnf upgrade 'texlive*'
-lgit update --no-tex   # LeafGit only
+lgit update --no-tex --no-plugins   # LeafGit only
 ```
 
 **TeX Live is not pinned.** `lgit update` also brings the toolbox's `texlive*` packages to the newest build Fedora ships, and Settings → Updates says when some are waiting. `lgit info` shows the installed TeX Live year; a newer year comes with a newer Fedora toolbox, not with this command. A paper may therefore lay out differently after an update: recompile and check it before submitting.
 
 By hand it is the same as installing: download the newer RPM, `sudo dnf install ./leafgit-<version>-1.noarch.rpm`, then `lgit up`, which restarts a server still running the old version. To go back, download the older release and run `sudo dnf downgrade ./leafgit-<version>-1.noarch.rpm`. Settings, sign-ins and registered projects are kept.
+
+### Plugins (Overleaf and NotebookLM)
+
+The two unofficial tools are plugins that install with the package, in `/usr/lib/leafgit/plugins/`. They can move ahead of LeafGit's releases:
+
+```bash
+lgit plugin list                # version in use, shipped or updated
+lgit plugin update [name]       # newest of the tool's own project, after asking
+lgit plugin reset <name>        # back to the shipped version
+```
+
+`lgit update` offers the same (`--no-plugins` to skip) and **Settings → Updates** shows what is newer. A new version is downloaded and run first; it is installed in `/var/lib/leafgit/plugins/` only if it starts, and only after you say yes. LeafGit does not review that code, and it uses your Overleaf or Google sign-in. `overleaf-cli` is taken from the latest commit of its repository and gets LeafGit's patches; if they no longer apply, or it needs other libraries, the update is refused and the old version stays.
 
 ### Uninstall
 
@@ -119,6 +131,10 @@ Run these inside the toolbox, **in this order**. Steps 1–3 need LeafGit to sti
 ```bash
 # 1. Stop the server (waits for a running sync)
 lgit down
+
+# Only if you use the remote feature; uninstalling does not stop these
+lgit connect stop <name>          # on the laptop
+tmux -L leafgit kill-server       # running web terminals and agents
 
 # 2. Remove the global paper skills, only if you installed them
 /usr/share/leafgit/global-skills/install-global-skills.sh --uninstall
@@ -130,7 +146,7 @@ claude mcp remove --scope user leafgit
 sudo dnf remove leafgit
 ```
 
-Read dnf's list before confirming step 4: it should show `leafgit` and the packages that came with it. Anything you had installed yourself stays.
+Step 4 also removes both plugins, including updated ones. Read dnf's list before confirming: it should show `leafgit` and the packages that came with it. Anything you had installed yourself stays.
 
 **Your data stays.** dnf never touches your home folder. Delete these only if you also want to drop LeafGit's settings and sign-ins:
 
@@ -151,6 +167,7 @@ Inside each paper repo, `.leafgit/` (sync state), `.paper_materials/`, `skills/`
 ```bash
 rpm -q leafgit                 # "package leafgit is not installed"
 command -v lgit leafgit        # prints nothing
+ls /usr/lib/leafgit /var/lib/leafgit   # neither exists
 curl -sS http://127.0.0.1:8765 # connection refused
 ```
 
@@ -192,6 +209,33 @@ lgit repo init-lfs                             # configure Git LFS for .paper_ma
 See [`docs/PROJECT_LAYOUT.md`](docs/PROJECT_LAYOUT.md) for the full paper/thesis tree and every `lgit repo check` rule.
 
 ---
+
+## Work on Your Home PC From a Laptop (SSH)
+
+Install LeafGit the same way on both machines, inside the toolbox. Projects, TeX Live, Git, plugins and agents (claude, agy, codex) run on the PC; the laptop only shows the interface. The two reach each other over your own Tailscale or ZeroTier network, with SSH keys.
+
+On the PC (its host needs `sshd`; `lgit serve status` lists what is missing and changes nothing):
+
+```bash
+lgit serve on       # require a token; LeafGit still listens on 127.0.0.1 only
+lgit serve open     # open the PC's own Web UI, signed in
+```
+
+On the laptop:
+
+```bash
+ssh-copy-id you@the-pc
+lgit connect scan                # machines on Tailscale / ZeroTier
+lgit connect add home            # pick from the scan, or --address and --user
+lgit connect home                # tunnel and open http://127.0.0.1:8801
+lgit connect list | stop home | remove home
+```
+
+The project button in the header lists "This machine" and each server. On a server the header changes colour and names it. Terminals run in `tmux` on the PC, so closing the laptop or restarting the server leaves jobs running; a PC that sleeps or reboots does not. If the tunnel drops, the page shows an error and nothing is run on the laptop instead.
+
+Signing Overleaf or NotebookLM in while on a server (Settings → Accounts, or `lgit connect login home overleaf`) opens Firefox on the laptop with a fresh profile; the cookies are sent over SSH, tested and stored on the PC only. "Open Project..." on a server browses the PC's folders. A dropped connection comes back by itself; Disconnect stays disconnected.
+
+Whoever can SSH into the PC can use it, and the Web UI has a terminal: treat that access as a shell. `lgit down` and uninstalling do not end running `tmux` sessions (`tmux -L leafgit ls`, `tmux -L leafgit kill-server`).
 
 ## When Overleaf or NotebookLM Breaks
 

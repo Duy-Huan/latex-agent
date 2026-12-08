@@ -1,12 +1,15 @@
 #!/usr/bin/python3
-"""The `notebooklm` command of the copy shipped in the RPM."""
+"""The `notebooklm` command: runs the notebooklm plugin in use (shipped or updated)."""
 
 import os
 import sys
 
-sys.path[:0] = [
-    os.path.join(os.path.dirname(os.path.dirname(os.path.realpath(__file__))), "vendor")
-]
+root = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
+sys.path.insert(0, root)
+
+from leafgit.plugins import plugin  # noqa: E402
+
+sys.path[0] = str(plugin("notebooklm").folder / "vendor")
 
 from notebooklm.notebooklm_cli import main  # noqa: E402
 

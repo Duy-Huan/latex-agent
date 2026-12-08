@@ -113,7 +113,7 @@ def test_installed_copy_sets_up_its_environment(
         server.up()
     env = seen["env"]
     assert isinstance(env, dict)
-    assert env["PYTHONPATH"] == f"{root}{os.pathsep}{root / 'vendor'}"
+    assert env["PYTHONPATH"] == str(root)  # the plugins load their own libraries
 
 
 def test_a_reused_pid_is_not_taken_for_the_server(app_dir: Path) -> None:

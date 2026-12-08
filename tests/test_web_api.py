@@ -574,3 +574,13 @@ def test_desktop_routes_api(config_dir: Path, monkeypatch: pytest.MonkeyPatch) -
         server_cfg = json.loads(configs[key])["mcpServers"]["leafgit"]
         assert server_cfg["type"] == "http"
         assert server_cfg["url"] == f"http://127.0.0.1:8765/mcp?agent={agent}"
+
+
+def test_folders_for_choosing_a_project(config_dir: Path, tmp_path: Path) -> None:
+    (tmp_path / "paper" / ".git").mkdir(parents=True)
+    client = TestClient(web_app_module.create_app(config_dir=config_dir))
+    found = client.get("/api/host/folders", params={"path": str(tmp_path)}).json()
+    assert {"name": "paper", "path": str(tmp_path / "paper"), "git": True} in found["folders"]
+    assert client.get("/api/host/folders", params={"path": "relative"}).status_code == 400
+    locked = TestClient(web_app_module.create_app(config_dir=config_dir, auth_token="t"))
+    assert locked.get("/api/host/folders").status_code == 401

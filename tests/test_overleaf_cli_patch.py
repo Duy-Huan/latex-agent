@@ -22,6 +22,7 @@ export function buildReplaceOps(oldContent, newContent) {
 }
 """,
     "bin/overleaf.mjs": """    else if (a === '--apply') flags.apply = true;
+      cookie = flags.cookie;
           if (currentContent === newContent) { out({ success: true, message: 'No changes needed' }); break; }
     case 'files': {
 """,  # noqa: E501

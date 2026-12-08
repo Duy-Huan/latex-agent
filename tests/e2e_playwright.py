@@ -325,8 +325,14 @@ def run_e2e(screenshots_dir: Path) -> None:
                     timeout=10000,
                 )
                 page.screenshot(path=str(screenshots_dir / "leafgit_settings.png"))
+                page.click("#settingsNav-info")
+                page.wait_for_function(
+                    "document.getElementById('systemInfo').textContent.includes('TeX Live')",
+                    timeout=30000,
+                )
                 page.evaluate("closeAuthModal()")
                 print("[PASS] Settings: accounts, paper, projects, sync, agents, theme, updates")
+                print("[PASS] Settings: info")
 
                 # 5. Switch to Tab 2 (Git & Sync Monitor)
                 page.click("#tabBtnSync")
@@ -740,4 +746,12 @@ if __name__ == "__main__":
         default=Path(os.environ.get("SCREENSHOTS_DIR", "artifacts")),
     )
     args = parser.parse_args()
-    run_e2e(args.screenshots_dir)
+    # Terminals run in tmux: keep this run away from the developer's own sessions.
+    with tempfile.TemporaryDirectory(prefix="lgit-e2e-tmux-") as tmux_dir:
+        os.environ["TMUX_TMPDIR"] = tmux_dir
+        os.environ.pop("TMUX", None)
+        try:
+            run_e2e(args.screenshots_dir)
+        finally:
+            if shutil.which("tmux"):
+                subprocess.run(["tmux", "-L", "leafgit", "kill-server"], capture_output=True)
