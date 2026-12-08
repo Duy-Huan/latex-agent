@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import contextlib
+import logging
 import re
 from collections.abc import Iterator
 from pathlib import Path
@@ -16,7 +17,7 @@ from rich.table import Table
 from leafgit.compiler import LatexCompiler
 from leafgit.event_bus import EventBus, SyncEvent
 from leafgit.fsutil import atomic_write_text
-from leafgit.git_ops import GitManager
+from leafgit.git_ops import GitError, GitManager
 from leafgit.mcp_server import run_mcp_server
 from leafgit.overleaf_wrapper import OverleafClient, OverleafError
 from leafgit.registry import (
@@ -739,9 +740,12 @@ def daemon_cmd(
         return
     console.print(f"[cyan]Starting LeafGit Auto-Sync Daemon (every {interval}s)...[/cyan]")
     while True:
-        report = daemon.run_once(push_github=not no_github)
-        if report:
-            console.print(f"[{report.status}] {report.message}")
+        try:
+            report = daemon.run_once(push_github=not no_github)
+            if report:
+                console.print(f"[{report.status}] {report.message}")
+        except (OverleafError, GitError) as exc:
+            console.print(f"[red]Error:[/red] {exc}")  # retry on the next cycle
         time.sleep(interval)
 
 
@@ -1186,4 +1190,9 @@ def orca_send_cmd(
 
 def main() -> None:
     """Console script entrypoint for `lgit`."""
-    app()
+    logging.getLogger("httpx").setLevel(logging.WARNING)  # one line per request otherwise
+    try:
+        app()
+    except (OverleafError, GitError) as exc:
+        console.print(f"[red]Error:[/red] {exc}")
+        raise SystemExit(1) from exc

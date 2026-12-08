@@ -74,7 +74,10 @@ class ReviewsManager:
             return []
         items: list[dict[str, Any]] = []
         reviews_root = self.reviews_dir.resolve()
-        for path in sorted(self.reviews_dir.glob("*.md")):
+        for path in sorted(self.reviews_dir.iterdir()):
+            # The CLI and the web upload accept plain text reviews as well as Markdown.
+            if path.suffix.lower() not in {".md", ".txt"}:
+                continue
             if path.name == GENERATED_REBUTTAL_MD or not path.resolve().is_relative_to(
                 reviews_root
             ):

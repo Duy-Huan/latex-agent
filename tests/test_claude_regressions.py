@@ -12,7 +12,9 @@ from unittest.mock import MagicMock
 import pytest
 from fastapi.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect
+from typer.testing import CliRunner
 
+from leafgit import cli
 from leafgit.agent_sessions import AgentSessionStore
 from leafgit.compiler import LatexCompiler
 from leafgit.event_bus import EventBus, SyncEvent
@@ -22,6 +24,7 @@ from leafgit.orca_pool import OrcaPoolClient
 from leafgit.overleaf_wrapper import OverleafClient, OverleafCommandError
 from leafgit.registry import ProjectRegistry, RegistryError
 from leafgit.remote_bridge import AGENT_BRIDGE_SCRIPT
+from leafgit.reviews_manager import ReviewsManager
 from leafgit.scoped_edit import ScopedEditStore
 from leafgit.sync_engine import OVERLEAF_BRANCH, AutoSyncDaemon, SyncEngine
 from leafgit.web.app import create_app
@@ -646,3 +649,31 @@ def test_mcp_cannot_write_latexmkrc(sample_git_repo: Path, config_dir: Path) -> 
     with pytest.raises(ValueError, match="latexmkrc"):
         write_latex_file("sub/.latexmkrc", "system('id');")
     assert not (sample_git_repo / "sub").exists()
+
+
+def test_text_reviews_are_listed(sample_git_repo: Path) -> None:
+    manager = ReviewsManager(sample_git_repo)
+    manager.save_review("round1.txt", "Reviewer 1: clarify.")
+    manager.save_review("notes.pdf", "x")
+    assert [r["name"] for r in manager.list_reviews()] == ["round1.txt"]
+
+
+def test_cli_reports_overleaf_errors_without_traceback(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr(cli, "app", MagicMock(side_effect=OverleafCommandError("not logged in")))
+    with pytest.raises(SystemExit) as exit_info:
+        cli.main()
+    assert exit_info.value.code == 1
+    assert "Error: not logged in" in capsys.readouterr().out
+
+
+def test_daemon_command_keeps_running_after_a_failed_cycle(
+    config_dir: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    run_once = MagicMock(side_effect=[OverleafCommandError("offline"), KeyboardInterrupt])
+    monkeypatch.setattr(AutoSyncDaemon, "run_once", run_once)
+    monkeypatch.setattr("time.sleep", lambda _s: None)
+    result = CliRunner().invoke(cli.app, ["daemon", "--interval", "1", "--no-github"])
+    assert "offline" in result.output
+    assert run_once.call_count == 2
