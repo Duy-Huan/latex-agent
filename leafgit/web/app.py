@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import codecs
 import contextlib
+import hmac
 import ipaddress
+import logging
 import os
 import re
 import shutil
@@ -16,9 +18,11 @@ from typing import Any, Literal
 from urllib.parse import urlsplit
 
 from fastapi import FastAPI, File, HTTPException, Query, Request, UploadFile, WebSocket
-from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse
 from pydantic import BaseModel, Field
 from starlette.background import BackgroundTask
+from starlette.requests import HTTPConnection
+from starlette.responses import Response
 from starlette.routing import Route
 
 from leafgit.compiler import LATEXMK_RC_NAMES, LatexCompiler
@@ -333,6 +337,32 @@ def _trusted_host(headers: Mapping[str, str]) -> bool:
     return True
 
 
+def _token_matches(given: str | None, expected: str) -> bool:
+    return hmac.compare_digest((given or "").encode(), expected.encode())
+
+
+def _cookie_name(connection: HTTPConnection) -> str:
+    # Browsers share the cookies of 127.0.0.1 between ports, so each port has its own name.
+    return f"leafgit_token_{connection.url.port or 80}"
+
+
+class _HideToken(logging.Filter):
+    """uvicorn logs query strings: keep `?token=` out of the server log."""
+
+    _QUERY = re.compile(r"([?&]token=)[^&\s\"]*")
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        if isinstance(record.args, tuple):
+            record.args = tuple(
+                self._QUERY.sub(r"\1<hidden>", arg) if isinstance(arg, str) else arg
+                for arg in record.args
+            )
+        return True
+
+
+_HIDE_TOKEN = _HideToken()
+
+
 def _tree_path(root: Path, rel_path: str) -> Path:
     """Resolve a file-tree entry the user may change: inside the project and not hidden."""
     base = root.resolve()
@@ -414,6 +444,19 @@ def create_app(config_dir: Path | None = None, auth_token: str | None = None) ->
         overleaf_client_factory=lambda: OverleafClient(),
     )
     resolved_token = auth_token if auth_token is not None else os.environ.get("LEAFGIT_AUTH_TOKEN")
+    for name in ("uvicorn.access", "uvicorn.error"):  # HTTP and WebSocket lines
+        logging.getLogger(name).addFilter(_HIDE_TOKEN)
+
+    def _cookie_valid(connection: HTTPConnection) -> bool:
+        cookie = connection.cookies.get(_cookie_name(connection))
+        return bool(resolved_token) and _token_matches(cookie, str(resolved_token))
+
+    def _websocket_allowed(websocket: WebSocket, token: str | None) -> bool:
+        if not _same_origin(websocket.headers):
+            return False
+        if not resolved_token:
+            return _trusted_host(websocket.headers)
+        return _token_matches(token, resolved_token) or _cookie_valid(websocket)
 
     @fastapi_app.middleware("http")
     async def auth_middleware(request: Request, call_next: Any) -> Any:
@@ -429,10 +472,18 @@ def create_app(config_dir: Path | None = None, auth_token: str | None = None) ->
             bearer = request.headers.get("authorization", "")
             header_tok = request.headers.get("x-leafgit-token", "")
             query_tok = request.query_params.get("token", "")
+            # The browser adds the cookie by itself, so only this page may use it: another
+            # port of 127.0.0.1 counts as the same site for SameSite.
+            own_page = _same_origin(request.headers) and request.headers.get("sec-fetch-site") in (
+                None,
+                "same-origin",
+                "none",
+            )
             valid = (
-                bearer == f"Bearer {resolved_token}"
-                or header_tok == resolved_token
-                or query_tok == resolved_token
+                _token_matches(bearer, f"Bearer {resolved_token}")
+                or _token_matches(header_tok, resolved_token)
+                or _token_matches(query_tok, resolved_token)
+                or (own_page and _cookie_valid(request))
             )
             if not valid:
                 return JSONResponse(status_code=401, content={"detail": "Unauthorized"})
@@ -463,7 +514,16 @@ def create_app(config_dir: Path | None = None, auth_token: str | None = None) ->
             raise HTTPException(status_code=404, detail=str(exc)) from exc
 
     @fastapi_app.get("/", response_class=HTMLResponse)
-    def index() -> HTMLResponse:
+    def index(request: Request, token: str | None = Query(None)) -> Response:
+        if resolved_token and token is not None:  # `lgit serve open`: token in, cookie out
+            if not _token_matches(token, resolved_token):
+                return JSONResponse(status_code=401, content={"detail": "Unauthorized"})
+            response = RedirectResponse("/", status_code=303)
+            response.set_cookie(
+                _cookie_name(request), resolved_token, httponly=True, samesite="strict"
+            )
+            response.headers["cache-control"] = "no-store"
+            return response
         html_path = STATIC_DIR / "index.html"
         return HTMLResponse(content=html_path.read_text(encoding="utf-8"))
 
@@ -1639,9 +1699,7 @@ def create_app(config_dir: Path | None = None, auth_token: str | None = None) ->
         import contextlib
         import json
 
-        if not _same_origin(websocket.headers) or (
-            token != resolved_token if resolved_token else not _trusted_host(websocket.headers)
-        ):
+        if not _websocket_allowed(websocket, token):
             await websocket.close(code=1008)
             return
 
@@ -2434,9 +2492,7 @@ def create_app(config_dir: Path | None = None, auth_token: str | None = None) ->
         import asyncio
         import contextlib
 
-        if not _same_origin(websocket.headers) or (
-            token != resolved_token if resolved_token else not _trusted_host(websocket.headers)
-        ):
+        if not _websocket_allowed(websocket, token):
             await websocket.close(code=1008)
             return
         await websocket.accept()

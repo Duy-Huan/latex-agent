@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import contextlib
 import fcntl
+import html
 import json
 import os
 import secrets
@@ -13,6 +14,7 @@ import subprocess
 import sys
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 from collections.abc import Iterator
 from pathlib import Path
@@ -102,6 +104,18 @@ def auth_token() -> str:
         return token_file().read_text(encoding="utf-8").strip()
     except FileNotFoundError:
         return ""
+
+
+def _login_file() -> Path:
+    return get_default_config_dir() / "open.html"
+
+
+def login_page(port: int) -> Path:
+    """A private page that signs the browser in: the token stays off command lines."""
+    target = f"{url(port)}/?token={urllib.parse.quote(auth_token(), safe='')}"
+    page = f'<meta http-equiv="refresh" content="0;url={html.escape(target)}">\n'
+    atomic_write_text(_login_file(), page, mode=0o600)
+    return _login_file()
 
 
 def running() -> dict[str, Any] | None:
@@ -234,6 +248,7 @@ def serve_off() -> bool:
     if os.environ.get("LEAFGIT_AUTH_TOKEN") == auth_token():
         os.environ.pop("LEAFGIT_AUTH_TOKEN", None)
     token_file().unlink(missing_ok=True)
+    _login_file().unlink(missing_ok=True)
     if state:
         up(int(state["port"]))
     return state is not None

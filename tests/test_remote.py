@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import os
 import signal
 import socket
@@ -15,11 +16,14 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from fastapi.testclient import TestClient
+from starlette.websockets import WebSocketDisconnect
 from typer.testing import CliRunner
 
 from leafgit import __version__, remote, server
 from leafgit.cli import app as cli_app
 from leafgit.registry import ProjectRegistry
+from leafgit.web.app import create_app
 
 runner = CliRunner()
 TOKEN = "t0ken-" + "x" * 30
@@ -543,6 +547,21 @@ def test_serve_on_and_off_with_a_real_server(
         assert remote._TOKEN.fullmatch(token)
         assert server.token_file().stat().st_mode & 0o777 == 0o600
         assert (_http(api), _http(api, token)) == (401, 200)
+        opened: list[list[str]] = []
+        monkeypatch.setattr(remote, "host_output", lambda command: opened.append(command) or "")
+        res = runner.invoke(cli_app, ["serve", "open"])
+        page = config_dir / "open.html"
+        assert res.exit_code == 0 and token not in res.output
+        assert opened == [["xdg-open", page.as_uri()]]  # the token is not on a command line
+        assert f"{server.url(port)}/?token={token}" in page.read_text()
+        assert page.stat().st_mode & 0o777 == 0o600
+        jar = urllib.request.build_opener(urllib.request.HTTPCookieProcessor())
+        jar.open(f"{server.url(port)}/?token={token}", timeout=5).close()
+        with jar.open(api, timeout=5) as response:
+            assert response.status == 200
+        log = server.log_file().read_text()
+        assert "?token=<hidden>" in log and token not in log
+        assert "lgit serve open" in runner.invoke(cli_app, ["up"]).output
         state = server.running()
         assert state
         assert token.encode() not in Path(f"/proc/{state['pid']}/cmdline").read_bytes()
@@ -553,6 +572,9 @@ def test_serve_on_and_off_with_a_real_server(
         monkeypatch.setenv("LEAFGIT_AUTH_TOKEN", token)  # as in a Web UI terminal
         assert "restarted" in runner.invoke(cli_app, ["serve", "off"]).output
         assert _http(api) == 200 and not server.token_file().exists()
+        assert not page.exists()
+        assert server.url(port) in runner.invoke(cli_app, ["serve", "open"]).output
+        assert opened[-1] == ["xdg-open", server.url(port)]
         server.down()
         assert "restarted" not in runner.invoke(cli_app, ["serve", "off"]).output
         assert server.running() is None
@@ -597,3 +619,130 @@ def test_version_warning() -> None:
 def test_a_recorded_process_that_is_gone_does_not_count() -> None:
     assert not remote._runs(2**22 + 1, "x")  # above the kernel's largest process number
     assert not remote._runs(None, "x") and not remote._runs(1, "x")
+
+
+# --- the browser's cookie ---
+
+ORIGIN = "http://127.0.0.1:8765"
+COOKIE = "leafgit_token_8765"
+SOCKETS = "ws://127.0.0.1:8765"  # TestClient ignores base_url for WebSockets
+
+
+def _browser(config_dir: Path, token: str | None = TOKEN) -> TestClient:
+    return TestClient(create_app(config_dir=config_dir, auth_token=token), base_url=ORIGIN)
+
+
+def test_the_token_is_exchanged_for_a_cookie(config_dir: Path) -> None:
+    client = _browser(config_dir)
+    assert client.get("/api/projects").status_code == 401
+    res = client.get(f"/?token={TOKEN}", follow_redirects=False)
+    assert res.status_code == 303 and res.headers["location"] == "/"
+    assert res.headers["cache-control"] == "no-store"
+    cookie = res.headers["set-cookie"].lower()
+    assert cookie.startswith(f"{COOKIE}=") and "httponly" in cookie
+    assert "samesite=strict" in cookie
+    assert client.get("/api/projects").status_code == 200
+    for site in ("same-origin", "none"):
+        assert client.get("/api/projects", headers={"Sec-Fetch-Site": site}).status_code == 200
+    same = {"Origin": ORIGIN}
+    assert client.post("/api/projects/x/activate", headers=same).status_code == 404
+    with client.websocket_connect(f"{SOCKETS}/ws/events", headers=same):
+        pass
+    assert "<html" in client.get("/").text.lower()
+
+
+@pytest.mark.parametrize("token", ["wrong", "", "tökén"])
+def test_a_wrong_token_sets_no_cookie(config_dir: Path, token: str) -> None:
+    res = _browser(config_dir).get("/", params={"token": token}, follow_redirects=False)
+    assert res.status_code == 401 and "set-cookie" not in res.headers
+
+
+def test_without_server_mode_there_is_no_exchange(config_dir: Path) -> None:
+    res = _browser(config_dir, "").get("/?token=anything", follow_redirects=False)
+    assert res.status_code == 200 and "set-cookie" not in res.headers
+
+
+@pytest.mark.parametrize(
+    "headers",
+    [
+        {"Origin": "http://127.0.0.1:3000"},  # another port is the same site for the browser
+        {"Origin": "https://evil.example"},
+        {"Origin": "null"},
+        {"Sec-Fetch-Site": "same-site"},
+        {"Sec-Fetch-Site": "cross-site"},
+    ],
+)
+def test_the_cookie_only_serves_its_own_page(config_dir: Path, headers: dict[str, str]) -> None:
+    client = _browser(config_dir)
+    client.cookies.set(COOKIE, TOKEN)
+    assert client.get("/api/projects").status_code == 200
+    assert client.get("/api/projects", headers=headers).status_code == 401
+    assert client.get("/mcp/sse", headers=headers).status_code == 401
+
+
+@pytest.mark.parametrize("path", ["/ws/events", "/ws/pty"])
+@pytest.mark.parametrize(
+    ("cookies", "origin"),
+    [
+        ({}, ORIGIN),
+        ({COOKIE: "wrong"}, ORIGIN),
+        ({"leafgit_token_8801": TOKEN}, ORIGIN),
+        ({COOKIE: TOKEN}, "http://127.0.0.1:3000"),
+        ({COOKIE: TOKEN}, "https://evil.example"),
+    ],
+)
+def test_websocket_refusals(
+    config_dir: Path, path: str, cookies: dict[str, str], origin: str
+) -> None:
+    client = _browser(config_dir)
+    for name, value in cookies.items():
+        client.cookies.set(name, value)
+    session = client.websocket_connect(f"{SOCKETS}{path}", headers={"Origin": origin})
+    with pytest.raises(WebSocketDisconnect) as refused, session:
+        pass
+    assert refused.value.code == 1008
+
+
+@pytest.mark.parametrize(
+    ("cookies", "headers", "status"),
+    [
+        ({}, {}, 401),
+        ({COOKIE: "wrong"}, {}, 401),
+        ({"leafgit_token_8801": TOKEN}, {}, 401),
+        ({COOKIE: TOKEN}, {"Origin": "http://127.0.0.1:3000"}, 403),
+        ({COOKIE: TOKEN}, {"Origin": "https://evil.example"}, 403),
+        ({COOKIE: TOKEN}, {"Origin": ORIGIN, "Sec-Fetch-Site": "cross-site"}, 401),
+    ],
+)
+def test_state_changing_refusals(
+    config_dir: Path, cookies: dict[str, str], headers: dict[str, str], status: int
+) -> None:
+    client = _browser(config_dir)
+    for name, value in cookies.items():
+        client.cookies.set(name, value)
+    res = client.post("/api/projects/x/activate", headers=headers)
+    assert res.status_code == status
+
+
+def test_server_log_lines_hide_the_token(config_dir: Path) -> None:
+    _browser(config_dir)
+    seen: list[str] = []
+
+    class Keep(logging.Handler):
+        def emit(self, record: logging.LogRecord) -> None:
+            seen.append(record.getMessage())
+
+    for name in ("uvicorn.access", "uvicorn.error"):
+        logger = logging.getLogger(name)
+        handler = Keep()
+        logger.addHandler(handler)
+        level = logger.level
+        logger.setLevel(logging.INFO)
+        try:
+            logger.info('%s "%s" %d', "client", f"/ws/pty?cmd=bash&token={TOKEN}&x=1", 101)
+            logger.info("%(a)s", {"a": "dict arguments are left alone"})
+        finally:
+            logger.removeHandler(handler)
+            logger.setLevel(level)
+    assert seen[0] == 'client "/ws/pty?cmd=bash&token=<hidden>&x=1" 101'
+    assert TOKEN not in "".join(seen)

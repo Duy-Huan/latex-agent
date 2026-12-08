@@ -1582,6 +1582,8 @@ def up_cmd(
         subprocess.run([str(server.SKILLS_INSTALLER)], capture_output=True, check=False)
     console.print(f"Web UI: {server.url(port)}", soft_wrap=True)
     console.print(f"MCP:    {server.url(port)}/mcp", soft_wrap=True)
+    if server.auth_token():
+        _say("Server mode is on: open the Web UI with `lgit serve open`.")
 
 
 @app.command("down")
@@ -1615,6 +1617,7 @@ def serve_on_cmd() -> None:
         port = server.serve_on()
     _say(f"Server mode is on, port {port}, localhost only.")
     _say(f"Web UI, API and MCP over HTTP now need the token in {server.token_file()}")
+    _say("On this PC, open the Web UI with `lgit serve open`.")
     _say("Check this PC with `lgit serve status`.")
 
 
@@ -1626,6 +1629,18 @@ def serve_off_cmd() -> None:
     with _remote_errors():
         restarted = server.serve_off()
     _say("Server mode is off." + (" The server was restarted." if restarted else ""))
+
+
+@serve_app.command("open")
+def serve_open_cmd() -> None:
+    """Open the Web UI in this PC's own browser, signed in with the token."""
+    from leafgit import remote, server
+
+    with _remote_errors():
+        port = server.up()
+    page = server.login_page(port).as_uri() if server.auth_token() else server.url(port)
+    remote.host_output(["xdg-open", page])
+    _say(f"If no browser opened, open this in it: {page}")
 
 
 @serve_app.command("status")
