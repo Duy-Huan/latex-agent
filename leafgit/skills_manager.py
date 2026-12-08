@@ -5,7 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
-from leafgit.compiler import LatexCompiler
+from leafgit.compiler import LatexCompiler, with_vietnamese_fontenc
 from leafgit.fsutil import atomic_write_text
 from leafgit.orchestra import PaperOrchestra
 
@@ -101,7 +101,7 @@ DEFAULT_SKILLS: dict[str, str] = {
         "1. **Check Binding:** Always call `notebooklm_status()` before drafting Related Work, "
         "Baseline Comparisons, Method justifications, or Reviewer Rebuttals.\n"
         "2. **Never create or choose a notebook:** If none is bound, ask the author to link one "
-        "(`lgit link notebooklm`, or the Accounts dialog) and wait. Never create notebooks or "
+        "(`lgit link notebooklm`, or Settings > Active paper) and wait. Never create notebooks or "
         "Overleaf projects. Use "
         "`notebooklm_sync_sources(sync_bib_urls=True)` to push arXiv/DOI URLs from `refs.bib`.\n"
         "3. **Query Instead of Dumping Raw PDFs:** Call `notebooklm_query(question)` with "
@@ -152,6 +152,10 @@ _STANDALONE_TEMPLATE = _STANDALONE_DOC_TEMPLATE.replace(
 
 def _render_standalone_tikz(tikz_code: str) -> str:
     """Wrap TikZ snippets into a standalone LaTeX document without double-wrapping."""
+    return with_vietnamese_fontenc(_wrap_tikz(tikz_code), tikz_code)
+
+
+def _wrap_tikz(tikz_code: str) -> str:
     body = tikz_code.strip()
     if r"\documentclass" in body:
         return body + "\n"

@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import Any
 
 from leafgit.fsutil import atomic_write_text
-from leafgit.overleaf_wrapper import OverleafClient
+from leafgit.overleaf_wrapper import OverleafAuthError, OverleafClient
 from leafgit.registry import get_default_config_dir
 
 
@@ -151,7 +151,13 @@ class AuthManager:
             raise ValueError("Overleaf cookie cannot be empty.")
         _reject_control_chars(clean_cookie, "Overleaf cookie")
         ol_client = client or OverleafClient()
-        ol_client.login_cookie(clean_cookie)
+        try:
+            ol_client.login_cookie(clean_cookie)
+        except OverleafAuthError as exc:
+            raise OverleafAuthError(
+                "Overleaf rejected this cookie. Copy the current overleaf_session2 value, "
+                "or use Sign in with Firefox."
+            ) from exc
         masked = _mask_secret(clean_cookie)
         data = self._load()
         data["overleaf"] = {"cookie_masked": masked, "connected": True}

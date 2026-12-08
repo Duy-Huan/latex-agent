@@ -50,7 +50,9 @@ class MaterialsManager:
 
     def _validate_kind(self, kind: str) -> MaterialKind:
         if kind not in SUPPORTED_KINDS:
-            raise ValueError(f"Unsupported material kind: {kind}")
+            raise ValueError(
+                f"Unsupported material kind: {kind}. Use one of: {', '.join(SUPPORTED_KINDS)}."
+            )
         return kind  # type: ignore[return-value]
 
     def _make_item(self, kind: MaterialKind, path: Path) -> MaterialItem:

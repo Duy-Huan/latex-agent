@@ -6,6 +6,7 @@ import re
 import shutil
 import subprocess
 import time
+import unicodedata
 from pathlib import Path
 from typing import Literal
 
@@ -56,6 +57,17 @@ class CompileResult(BaseModel):
     errors: list[CompileErrorItem] = Field(default_factory=list)
     warnings: list[CompileErrorItem] = Field(default_factory=list)
     raw_log_excerpt: str = ""
+
+
+# Letters that need the Vietnamese font encoding: pdflatex rejects them otherwise.
+_VIETNAMESE_RE = re.compile("[\u0102\u0103\u0110\u0111\u01a0\u01a1\u01af\u01b0\u1ea0-\u1ef9]")
+
+
+def with_vietnamese_fontenc(document: str, text: str) -> str:
+    """Add the T5 font encoding to `document` when `text` has Vietnamese letters."""
+    if not _VIETNAMESE_RE.search(unicodedata.normalize("NFC", text)) or "{fontenc}" in document:
+        return document
+    return re.sub(r"(\\documentclass[^\n]*\n)", r"\1\\usepackage[T5]{fontenc}\n", document, count=1)
 
 
 # Vietnamese letters (precomposed) that the default font encoding cannot print.

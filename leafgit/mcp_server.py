@@ -22,6 +22,8 @@ from leafgit.git_ops import GitManager
 from leafgit.overleaf_wrapper import OverleafClient, source_files
 from leafgit.registry import ProjectConfig, ProjectRegistry
 
+# A Git hook or agent setting written by a tool call would run code later.
+_OFF_LIMITS = {".git", ".claude", ".leafgit"}
 _SENSITIVE_ARG_TOKENS = ("token", "secret", "password", "cookie", "api_key", "auth")
 
 
@@ -37,6 +39,8 @@ def _record_tool_action(
     from leafgit.agent_sessions import AgentSessionStore, current_agent_source
 
     project = result.get("project") if isinstance(result, dict) else None
+    if isinstance(project, dict):  # switch_project returns the whole project
+        project = project.get("name")
     AgentSessionStore().record_tool_action(
         project=project or arguments.get("project"),
         agent_source=current_agent_source.get(),
@@ -112,6 +116,9 @@ def _safe_project_path(root: Path, rel_path: str) -> Path:
     target = (resolved_root / rel_path).resolve()
     if not target.is_relative_to(resolved_root):
         raise ValueError(f"Path '{rel_path}' resolves outside project root.")
+    parts = {part.lower() for part in target.relative_to(resolved_root).parts}
+    if parts & _OFF_LIMITS:
+        raise ValueError(f"Path '{rel_path}' is inside .git, .claude or .leafgit.")
     return target
 
 

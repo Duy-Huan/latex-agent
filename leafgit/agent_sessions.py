@@ -6,6 +6,7 @@ import contextlib
 import contextvars
 import json
 import os
+import re
 import socket
 import sqlite3
 import uuid
@@ -244,6 +245,7 @@ class AgentSessionStore:
         now = datetime.now(UTC).isoformat()
         uid = session_uid or uuid.uuid4().hex
         dev = device_id or get_device_id()
+        remote_url = web_url(remote_url) if remote_url else None
         with self._connect() as conn:
             cur = conn.execute(
                 """
@@ -373,7 +375,7 @@ class AgentSessionStore:
                             str(sess.get("user_intent") or ""),
                             str(sess.get("agent_response_summary") or ""),
                             sess.get("commit_sha"),
-                            sess.get("remote_url"),
+                            _synced_url(sess.get("remote_url")),
                             str(sess.get("status") or "completed"),
                             str(sess.get("context_summary") or ""),
                             json.dumps(sess.get("pinned_files") or []),
@@ -399,7 +401,7 @@ class AgentSessionStore:
                         WHERE id = ?
                         """,
                         (
-                            sess.get("remote_url"),
+                            _synced_url(sess.get("remote_url")),
                             sess.get("commit_sha"),
                             sess.get("model_name"),
                             str(sess.get("context_summary") or ""),
@@ -508,6 +510,7 @@ class AgentSessionStore:
         self, session_id: int, remote_url: str, repo_path: Path | None = None
     ) -> AgentSession | None:
         """Link or update a Claude Web / Antigravity Web remote-control URL on a session."""
+        remote_url = web_url(remote_url) if remote_url else ""
         with self._connect() as conn:
             conn.execute(
                 "UPDATE agent_sessions SET remote_url = ? WHERE id = ?",
@@ -539,6 +542,9 @@ class AgentSessionStore:
     ) -> AgentSession | None:
         """Update pinned context files (e.g. main.tex, skills/ieee_conference.md) on a session."""
         cleaned = list(dict.fromkeys(f.strip() for f in pinned_files if f.strip()))
+        outside = [f for f in cleaned if f.startswith("/") or ".." in f.split("/")]
+        if outside:
+            raise ValueError(f"Pinned files must be paths inside the paper: {outside}")
         with self._connect() as conn:
             conn.execute(
                 "UPDATE agent_sessions SET pinned_files_json = ? WHERE id = ?",
@@ -751,6 +757,22 @@ class AgentSessionStore:
         return [AgentToolAction(**{**dict(r), "success": bool(r["success"])}) for r in rows]
 
 
+def web_url(url: str) -> str:
+    """`url` stripped, if it is a web address; anything else (javascript:, file:) is refused."""
+    clean = url.strip()
+    if not re.match(r"https?://[^\s]+$", clean, re.IGNORECASE):
+        raise ValueError(f"Not an http(s) URL: {url!r}")
+    return clean
+
+
+def _synced_url(url: object) -> str | None:
+    """A URL read from the repository, or None when it is not a web address."""
+    try:
+        return web_url(str(url)) if url else None
+    except ValueError:
+        return None
+
+
 def save_active_remote(
     repo_path: Path,
     provider: str,
@@ -760,6 +782,7 @@ def save_active_remote(
     session_uid: str | None = None,
 ) -> dict[str, Any]:
     """Persist latest live /remote-control URL into .paper_materials/agent_sessions/."""
+    url = web_url(url)
     sessions_dir = repo_path.resolve() / ".paper_materials" / "agent_sessions"
     sessions_dir.mkdir(parents=True, exist_ok=True)
     path = sessions_dir / "active_remotes.json"
@@ -784,6 +807,13 @@ def load_active_remotes(repo_path: Path) -> dict[str, dict[str, Any]]:
         return {}
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
-        return data if isinstance(data, dict) else {}
+        if not isinstance(data, dict):
+            return {}
+        # The file comes with the repository: keep only entries that are safe to render.
+        return {
+            name: entry
+            for name, entry in data.items()
+            if isinstance(entry, dict) and _synced_url(entry.get("url"))
+        }
     except (json.JSONDecodeError, OSError):
         return {}

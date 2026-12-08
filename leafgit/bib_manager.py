@@ -618,13 +618,15 @@ def verify_citations(repo_path: Path, bib_path: Path) -> dict[str, Any]:
                 if key:
                     cited_keys.add(key)
 
+    bib_missing = not bib_path.is_file()
     valid_keys = sorted(cited_keys & bib_entries)
     missing_in_bib = sorted(cited_keys - bib_entries)
     uncited_in_tex = sorted(bib_entries - cited_keys)
     verified_metadata = sorted(k for k in valid_keys if k in knowledge)
 
     return {
-        "all_valid": len(missing_in_bib) == 0,
+        "all_valid": not bib_missing and len(missing_in_bib) == 0,
+        "bib_missing": bib_missing,
         "valid_keys": valid_keys,
         "missing_in_bib": missing_in_bib,
         "uncited_in_tex": uncited_in_tex,

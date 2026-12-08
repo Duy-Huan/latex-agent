@@ -7,12 +7,11 @@ from __future__ import annotations
 
 import re
 import subprocess
-import unicodedata
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any, Literal
 
-from leafgit.compiler import LATEXMK_RC_NAMES
+from leafgit.compiler import LATEXMK_RC_NAMES, with_vietnamese_fontenc
 from leafgit.fsutil import atomic_write_text
 from leafgit.materials import MaterialsManager
 from leafgit.overleaf_wrapper import DATA_DIR, IGNORED_DIRS, MAX_DOC_CHARS, TEXT_SUFFIXES
@@ -140,17 +139,6 @@ _THESIS_TEMPLATE = r"""\documentclass[12pt,a4paper]{report}
 ProjectKind = Literal["paper", "thesis"]
 
 
-# Letters that need the Vietnamese font encoding: pdflatex rejects them otherwise.
-_VIETNAMESE = re.compile("[\u0102\u0103\u0110\u0111\u01a0\u01a1\u01af\u01b0\u1ea0-\u1ef9]")
-
-
-def _preamble(template: str, title: str) -> str:
-    if not _VIETNAMESE.search(unicodedata.normalize("NFC", title)):
-        return template
-    inputenc = "\\usepackage[utf8]{inputenc}"
-    return template.replace(inputenc, f"\\usepackage[T5]{{fontenc}}\n{inputenc}")
-
-
 def _skeleton(kind: ProjectKind, title: str) -> dict[str, str]:
     """The main document of a new project (first) and the parts it imports."""
     if kind == "paper":
@@ -158,7 +146,7 @@ def _skeleton(kind: ProjectKind, title: str) -> dict[str, str]:
             f"\\input{{sections/{name}}}" for name in ("abstract", *_PAPER_SECTIONS)
         )
         parts = {
-            "": _preamble(_MAIN_TEMPLATE, title)
+            "": with_vietnamese_fontenc(_MAIN_TEMPLATE, title)
             .replace("@TITLE@", title)
             .replace("@SECTIONS@", imports),
             "sections/abstract.tex": "\\begin{abstract}\n\\end{abstract}\n",
@@ -169,7 +157,7 @@ def _skeleton(kind: ProjectKind, title: str) -> dict[str, str]:
         return parts
     imports = "\n".join(f"\\include{{chapters/{name}}}" for name in _THESIS_CHAPTERS)
     parts = {
-        "": _preamble(_THESIS_TEMPLATE, title)
+        "": with_vietnamese_fontenc(_THESIS_TEMPLATE, title)
         .replace("@TITLE@", title)
         .replace("@CHAPTERS@", imports),
         "frontmatter/abstract.tex": "\\begin{abstract}\n\\end{abstract}\n",

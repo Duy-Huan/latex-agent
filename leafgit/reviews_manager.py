@@ -75,6 +75,9 @@ class ReviewsManager:
 
     def save_review(self, review_file: str, content: str) -> dict[str, Any]:
         """Store a reviewer feedback file (e.g. round_1_stanford.md, round_2_ieee_tgrs.md)."""
+        clean = review_file.strip()
+        if clean and not Path(clean).suffix:
+            review_file = f"{clean}.md"  # without an extension it would never be listed
         target = self._safe_review_path(review_file)
         atomic_write_text(target, content)
         return {
