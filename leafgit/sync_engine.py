@@ -20,6 +20,7 @@ from leafgit.event_bus import EventBus, FileLock, SyncEvent
 from leafgit.fsutil import atomic_write_bytes, atomic_write_text
 from leafgit.git_ops import GitError, GitManager
 from leafgit.overleaf_wrapper import (
+    TEXT_SUFFIXES,
     OverleafAuthError,
     OverleafClient,
     OverleafError,
@@ -73,6 +74,10 @@ def _changed_since(
     )
 
 
+def _lf(data: bytes) -> bytes:
+    return data.replace(b"\r\n", b"\n")
+
+
 def compute_file_hashes(repo_root: Path) -> dict[str, str]:
     """Compute SHA-256 hashes for all tracked/source files in repo_root."""
     root = repo_root.resolve()
@@ -82,7 +87,10 @@ def compute_file_hashes(repo_root: Path) -> dict[str, str]:
             continue
         rel = path.relative_to(root).as_posix()
         if not is_ignored_path(rel):
-            hashes[rel] = hashlib.sha256(path.read_bytes()).hexdigest()
+            data = path.read_bytes()
+            if path.suffix.lower() in TEXT_SUFFIXES:
+                data = _lf(data)  # Overleaf stores documents with LF line endings
+            hashes[rel] = hashlib.sha256(data).hexdigest()
     return hashes
 
 
@@ -181,6 +189,26 @@ class SyncEngine:
             if remote.get(rel) != digest and (rel in remote or not is_local_only(rel))
         ]
 
+    def _pull_keeping_crlf(self) -> list[str]:
+        """Mirror Overleaf into the worktree, keeping CRLF in files that use it here.
+
+        Overleaf returns every document with LF, which would otherwise rewrite all lines of
+        a Windows-style file and conflict with any local edit.
+        """
+        crlf = [
+            path
+            for path in self.repo_path.rglob("*")
+            if path.suffix.lower() in TEXT_SUFFIXES
+            and not is_ignored_path(path.relative_to(self.repo_path).as_posix())
+            and path.is_file()
+            and b"\r\n" in path.read_bytes()
+        ]
+        pulled = self.overleaf.pull(self.overleaf_id, self.repo_path, mirror=True)
+        for path in crlf:
+            if path.is_file():
+                atomic_write_bytes(path, _lf(path.read_bytes()).replace(b"\n", b"\r\n"))
+        return pulled
+
     def _pull_snapshot(self, user_branch: str) -> list[str]:
         """Commit the Overleaf snapshot on the tracking branch, then always return home."""
         exists = self._branch_exists(OVERLEAF_BRANCH)
@@ -191,7 +219,7 @@ class SyncEngine:
         self.git._run(["checkout", *([] if exists else ["--orphan"]), OVERLEAF_BRANCH])
         discard = False
         try:
-            pulled = self.overleaf.pull(self.overleaf_id, self.repo_path, mirror=True)
+            pulled = self._pull_keeping_crlf()
             # Never commit locally ignored paths on the tracking branch, or the merge refuses them.
             for rel in ignored:
                 (self.repo_path / rel).unlink(missing_ok=True)
@@ -401,10 +429,10 @@ class SyncEngine:
         """Make the worktree match Overleaf; return (backup commit, pulled files)."""
         with self._lock():
             if not backup:
-                return None, self.overleaf.pull(self.overleaf_id, self.repo_path)
+                return None, self._pull_keeping_crlf()
             self._ensure_gitignore_leafgit()
             backup_sha = self.git.auto_backup("pre-pull")
-            files = self.overleaf.pull(self.overleaf_id, self.repo_path)
+            files = self._pull_keeping_crlf()
             self.git.auto_backup("overleaf-pull")
             self._record_synced([])
             return backup_sha, files

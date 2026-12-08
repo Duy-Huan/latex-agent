@@ -1141,3 +1141,34 @@ def test_a_stuck_file_does_not_add_commits_on_every_sync(
     main.write_text("a real change\n", encoding="utf-8")
     assert sync()[1] == "0"
     assert remote["main.tex"] == b"a real change\n"
+
+
+def test_crlf_files_sync_despite_overleaf_storing_lf(
+    sample_git_repo: Path, config_dir: Path
+) -> None:
+    main = sample_git_repo / "main.tex"
+    remote = {"main.tex": main.read_bytes()}
+    ol = _stateful_overleaf(sample_git_repo, remote, set())
+    push = ol.push.side_effect
+
+    def _push(pid: str, src: Path, files: list[str], mirror: bool = False) -> list[str]:
+        push(pid, src, files, mirror)
+        remote.update({f: remote[f].replace(b"\r\n", b"\n") for f in files})
+        return files
+
+    ol.push.side_effect = _push
+    engine = _engine(sample_git_repo, config_dir, ol)
+    assert engine.sync_bidirectional(push_github=False).status == "synced"
+
+    dos = sample_git_repo / "dos.tex"
+    for word in (b"two", b"three", b"four"):
+        dos.write_bytes(b"one\r\n" + word + b"\r\n")
+        report = engine.sync_bidirectional(push_github=False)
+        assert report.status == "synced" and "not synced" not in report.message
+        assert remote["dos.tex"] == b"one\n" + word + b"\n"
+        assert dos.read_bytes() == b"one\r\n" + word + b"\r\n"
+
+    # an edit made on Overleaf arrives with this file's line endings
+    remote["dos.tex"] = b"one\nweb\n"
+    assert engine.sync_bidirectional(push_github=False).status == "synced"
+    assert dos.read_bytes() == b"one\r\nweb\r\n"
