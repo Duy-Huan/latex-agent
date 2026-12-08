@@ -40,6 +40,30 @@ app = typer.Typer(
     help="LeafGit: Local-first LaTeX authoring, GitHub version control, and Overleaf Free sync.",
     no_args_is_help=True,
 )
+
+
+def _print_version(wanted: bool) -> None:
+    if wanted:
+        from leafgit import __version__
+
+        typer.echo(f"LeafGit {__version__}")
+        raise typer.Exit()
+
+
+@app.callback()
+def _root_options(
+    version: bool = typer.Option(
+        False,
+        "--version",
+        "-V",
+        callback=_print_version,
+        is_eager=True,
+        help="Show the version and exit.",
+    ),
+) -> None:
+    pass
+
+
 project_app = typer.Typer(help="Manage registered local LaTeX paper repositories.")
 app.add_typer(project_app, name="project")
 
