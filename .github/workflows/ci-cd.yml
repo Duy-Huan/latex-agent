@@ -203,8 +203,10 @@ jobs:
           curl -fsS http://127.0.0.1:8765/api/projects >/dev/null
           lgit down
           dnf remove -y leafgit
-          test ! -e /usr/lib/leafgit
-          test ! -e /var/lib/leafgit
+          # Name what stayed behind, if anything did.
+          for left in /usr/lib/leafgit /var/lib/leafgit; do
+            if [ -e "$left" ]; then find "$left" | head -40; exit 1; fi
+          done
 
   release:
     name: Auto Tag & GitHub Release

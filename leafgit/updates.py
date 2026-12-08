@@ -80,6 +80,7 @@ def check(config_dir: Path | None = None) -> bool:
     """Record for the Web UI whether a newer release exists."""
     desktop = Desktop(config_dir)
     tex = {"tex_year": tex_year(), "tex_pending": tex_pending(), "plugins": plugins.report()}
+    tex["installed"] = __version__  # a result from before an update is not trusted
     info = {"latest": "", "notes": "", "available": False}
     try:
         version, notes, _ = latest_release()

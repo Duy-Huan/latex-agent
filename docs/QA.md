@@ -98,6 +98,21 @@ Chạy với project Overleaf `test`, repo `leafgit-sync-test` và notebook `lea
 
 Chưa chạy thật: `push --force`, `daemon`, đẩy GitHub trong cùng lần sync, file > 2 MB, ảnh.
 
+## 3c. Bản cài 1.9.0 (2026-12-08)
+
+Chỉ chạy phần 1.9.0 thay đổi; cột "Bản cài" đầy đủ để dành cho 1.10.0.
+
+| Kiểm | Kết quả |
+|---|---|
+| `lgit --version`, `info`, `down`, `up`, phiên bản server | Đạt |
+| GitHub, Overleaf còn đăng nhập sau update | Đạt |
+| Sync không đẩy ngược (thêm và xóa document trên project `test`), Overleaf giống hệt ban đầu sau khi thử | Đạt |
+| `lgit nlm sync --materials` không tải trùng | Đạt |
+| `export-zip`; hỏi NotebookLM khi chưa liên kết trả trích đoạn cục bộ | Đạt |
+| Thêm project không có Overleaf ID; tên project và BibTeX chứa HTML không chạy; terminal web | Đạt |
+| Settings → Updates có dòng TeX Live | Đạt; xem Q36 |
+| Nâng gói TeX Live thật (cần sudo) | Chưa chạy: đang 0 gói chờ |
+
 ## 4. Lỗi
 
 Mức: A = mất dữ liệu hoặc lỗ hổng, B = tính năng hỏng, C = khó hiểu hoặc hiển thị. Đã sửa nghĩa là sửa trong 1.9.0 kèm test, **chưa** kiểm lại trên bản cài.
@@ -132,9 +147,10 @@ Mức: A = mất dữ liệu hoặc lỗ hổng, B = tính năng hỏng, C = kh�
 | Q24 | W01 | C | File `.xdv` hiện trong cây file | Đã sửa |
 | Q31 | Y01 | B | File vừa kéo từ Overleaf bị gửi ngược lại: báo sai số file đã đẩy và ghi thừa lên Overleaf | Đã sửa, đã kiểm thật |
 | Q32 | N01 | B | Tài liệu đã có trong notebook bị tải lên lần nữa thành bản trùng (liên kết lại, máy thứ hai) | Đã sửa, đã kiểm thật |
-| Q33 | W01 | B | Job trong terminal web bị đứng khi không trình duyệt nào kết nối và job in nhiều | Đã sửa ở 1.10.0 (có trong 1.9.0) |
-| Q34 | N01 | B | Nhận nguồn có sẵn chỉ theo tên file nên có thể âm thầm bỏ qua file khác nội dung (agent nhánh main tìm ra) | Đã sửa ở 1.10.0 (có trong 1.9.0) |
-| Q35 | Y04 | C | Overleaf hỏng mà đẩy GitHub cũng lỗi thì chỉ thấy lỗi GitHub (agent nhánh main tìm ra) | Đã sửa ở 1.10.0 (có trong 1.9.0) |
+| Q33 | W01 | B | Job trong terminal web bị đứng khi không trình duyệt nào kết nối và job in nhiều | Sửa trong 1.10.0 (**1.9.0 chưa có**) |
+| Q34 | N01 | B | Nhận nguồn có sẵn chỉ theo tên file nên có thể âm thầm bỏ qua file khác nội dung (agent nhánh main tìm ra) | Sửa trong 1.10.0 (**1.9.0 chưa có**) |
+| Q35 | Y04 | C | Overleaf hỏng mà đẩy GitHub cũng lỗi thì chỉ thấy lỗi GitHub (agent nhánh main tìm ra) | Sửa trong 1.10.0 (**1.9.0 chưa có**) |
+| Q36 | W01 | C | Sau `lgit update`, Settings → Updates còn hiện bản mới nhất cũ tới 24 giờ | Sửa trong 1.10.0, tìm thấy trên bản cài 1.9.0 |
 
 ### 4.2. Còn mở
 

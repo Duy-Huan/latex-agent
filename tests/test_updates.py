@@ -201,3 +201,18 @@ def test_machine_name_and_role(config_dir: Path) -> None:
     saved = client.post("/api/system/node", json={"device_name": "lap", "node_role": "secondary"})
     assert saved.json() == {"device_name": "lap", "node_role": "secondary"}
     assert client.get("/api/system/node").json() == saved.json()
+
+
+def test_result_from_before_an_update_is_checked_again(
+    github: dict[str, Any], config_dir: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(server, "is_installed", lambda: True)
+    Desktop(config_dir).set_status("version", "success", "", latest="0.1.0", available=False)
+    checked: list[Path] = []
+    monkeypatch.setattr(updates, "check", checked.append)
+    TestClient(create_app(config_dir=config_dir)).get("/api/system/update")
+    for _ in range(500):
+        if checked:
+            break
+        time.sleep(0.01)
+    assert checked == [config_dir]
