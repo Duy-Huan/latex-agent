@@ -1043,6 +1043,10 @@ def test_a_file_overleaf_refused_is_not_recorded_by_a_one_way_push(
     ol = MagicMock(spec=OverleafClient)
     ol.push.return_value = ["main.tex"]
     ol.skipped = ["fig.png"]
+    sent = (sample_git_repo / "main.tex", sample_git_repo / "refs.bib")
+    ol.pull.side_effect = lambda _id, dest, mirror=True: [
+        (dest / path.name).write_bytes(path.read_bytes()) for path in sent
+    ]
     engine = _engine(sample_git_repo, config_dir, ol)
     assert engine.mirror_push() == ["main.tex"]
     hashes = engine.load_sync_state().file_hashes
@@ -1212,3 +1216,108 @@ def test_sidecar_reads_the_envelope_of_the_real_orca_cli(
     }
     assert _worker_text(transcript) == "PONG"
     assert _worker_text({"output": "plain"}) == "plain"
+
+
+def _remote_server(remote: dict[str, bytes], swallowed: set[str]) -> OverleafClient:
+    """A real client over a fake patched CLI; writes to `swallowed` exit 0 and do nothing."""
+    client = OverleafClient()
+
+    def run(args: list[str], stdin: str | None = None) -> str:
+        command = args[0]
+        if command == "tree":
+            entries = [{"path": p, "type": "doc", "id": f"id:{p}"} for p in remote]
+            return json.dumps({"rootFolderId": "root", "entries": entries})
+        if command == "zip":
+            with zipfile.ZipFile(args[-1], "w") as zf:
+                for name, data in remote.items():
+                    zf.writestr(name, data)
+        if command == "edit" and args[2] not in swallowed:
+            remote[args[2]] = str(stdin).encode()
+        if command.startswith("delete-"):
+            del remote[args[2].removeprefix("id:")]
+        return "{}"
+
+    client._run = run  # type: ignore[method-assign]
+    return client
+
+
+def test_one_way_push_only_deletes_what_was_synced(sample_git_repo: Path, config_dir: Path) -> None:
+    (sample_git_repo / "old.tex").write_text("old\n", encoding="utf-8")
+    remote = {"coauthor.tex": b"never pulled\n"}
+    engine = _engine(sample_git_repo, config_dir, _remote_server(remote, set()))
+
+    engine.mirror_push()  # never synced: nothing on Overleaf may be removed
+    assert remote["coauthor.tex"] == b"never pulled\n"
+    assert engine.kept_remote == ["coauthor.tex"]
+
+    remote["later.tex"] = b"added on Overleaf\n"
+    (sample_git_repo / "old.tex").unlink()
+    engine.mirror_push()
+    assert "old.tex" not in remote  # synced before, then removed here
+    assert sorted(engine.kept_remote) == ["coauthor.tex", "later.tex"]
+
+
+def test_one_way_push_after_a_conflict_keeps_the_unmerged_files(
+    sample_git_repo: Path, config_dir: Path
+) -> None:
+    remote = {"main.tex": b"theirs\n", "coauthor.tex": b"never merged\n"}
+    engine = _engine(sample_git_repo, config_dir, _remote_server(remote, set()))
+    assert engine.sync_bidirectional(push_github=False).status == "conflict"
+    engine.mirror_push()
+    assert remote["coauthor.tex"] == b"never merged\n"
+
+
+def test_swallowed_write_of_a_one_way_push_does_not_delete_the_local_file(
+    sample_git_repo: Path, config_dir: Path
+) -> None:
+    remote: dict[str, bytes] = {}
+    swallowed = {"new.tex"}
+    engine = _engine(sample_git_repo, config_dir, _remote_server(remote, swallowed))
+    (sample_git_repo / "new.tex").write_text("mine\n", encoding="utf-8")
+    engine.mirror_push()
+    assert engine.sync_bidirectional(push_github=False).status == "synced"
+    assert (sample_git_repo / "new.tex").read_text(encoding="utf-8") == "mine\n"
+
+
+def test_unverifiable_one_way_push_keeps_the_old_base(
+    sample_git_repo: Path, config_dir: Path
+) -> None:
+    client = _remote_server({}, set())
+    run = client._run
+
+    def offline_zip(args: list[str], stdin: str | None = None) -> str:
+        if args[0] == "zip":
+            raise OverleafCommandError("offline")
+        return run(args, stdin)
+
+    client._run = offline_zip  # type: ignore[method-assign]
+    engine = _engine(sample_git_repo, config_dir, client)
+    engine.mirror_push()
+    assert engine.git.run_raw(["rev-parse", "--verify", OVERLEAF_BRANCH]).returncode != 0
+    assert engine.load_sync_state().file_hashes == {}
+
+
+@pytest.mark.parametrize("backup", [True, False])
+def test_one_way_pull_keeps_git_ignored_files(
+    sample_git_repo: Path, config_dir: Path, backup: bool
+) -> None:
+    (sample_git_repo / ".gitignore").write_text("notes.txt\nprivate/\n.leafgit/\n", "utf-8")
+    (sample_git_repo / "notes.txt").write_text("mine", encoding="utf-8")
+    (sample_git_repo / "private").mkdir()
+    (sample_git_repo / "private" / "key.txt").write_text("secret", encoding="utf-8")
+    engine = _engine(sample_git_repo, config_dir, _remote_server({"main.tex": b"web\n"}, set()))
+    engine.mirror_pull(backup=backup)
+    assert (sample_git_repo / "notes.txt").read_text(encoding="utf-8") == "mine"
+    assert (sample_git_repo / "private" / "key.txt").read_text(encoding="utf-8") == "secret"
+    assert "notes.txt" not in engine.git._run(["ls-files"])
+
+
+def test_cli_push_names_the_files_it_left_on_overleaf(
+    sample_git_repo: Path, config_dir: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ProjectRegistry(config_dir=config_dir).add_project("p", sample_git_repo, "ol")
+    client = _remote_server({"coauthor.tex": b"x\n"}, set())
+    monkeypatch.setattr(cli, "OverleafClient", lambda: client)
+    result = CliRunner().invoke(cli.app, ["push", "--no-github", "-p", "p"])
+    assert result.exit_code == 0, result.output
+    assert "Left on Overleaf" in result.output and "coauthor.tex" in result.output

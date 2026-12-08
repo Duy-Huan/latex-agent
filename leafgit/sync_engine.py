@@ -111,6 +111,7 @@ class SyncEngine:
         self.overleaf = overleaf_client if overleaf_client is not None else OverleafClient()
         self.bus = event_bus if event_bus is not None else EventBus()
         self.git = GitManager(self.repo_path)
+        self.kept_remote: list[str] = []  # remote-only files the last push left alone
         self.state_path = self.repo_path / ".leafgit" / "sync_state.json"
 
     def load_sync_state(self) -> SyncState:
@@ -426,24 +427,77 @@ class SyncEngine:
             self._advance_overleaf_base([r for r in unsynced if not is_local_only(r)])
 
     def mirror_pull(self, backup: bool = True) -> tuple[str | None, list[str]]:
-        """Make the worktree match Overleaf; return (backup commit, pulled files)."""
+        """Make the worktree match Overleaf; return (backup commit, pulled files).
+
+        Git-ignored files are left alone: no backup commit could restore them.
+        """
         with self._lock():
-            if not backup:
-                return None, self._pull_keeping_crlf()
-            self._ensure_gitignore_leafgit()
-            backup_sha = self.git.auto_backup("pre-pull")
-            files = self._pull_keeping_crlf()
-            self.git.auto_backup("overleaf-pull")
-            self._record_synced([])
+            backup_sha = None
+            if backup:
+                self._ensure_gitignore_leafgit()
+                backup_sha = self.git.auto_backup("pre-pull")
+            ignored = self._ignored_files() if self.git.is_repo() else {}
+            try:
+                files = self._pull_keeping_crlf()
+                if backup:
+                    # The pulled .gitignore may differ: never commit what was ignored here.
+                    for rel in ignored:
+                        (self.repo_path / rel).unlink(missing_ok=True)
+                    self.git.auto_backup("overleaf-pull")
+            finally:
+                for rel, data in ignored.items():
+                    atomic_write_bytes(self.repo_path / rel, data)
+            if backup:
+                self._record_synced([])
             return backup_sha, files
 
+    def _synced_paths(self) -> set[str]:
+        """Files of the last Overleaf state merged here; none before the first sync.
+
+        The merge base, not the tracking branch: after a conflict that branch also holds
+        files from Overleaf that never reached the user.
+        """
+        base = self.git.run_raw(["merge-base", "HEAD", OVERLEAF_BRANCH])
+        if base.returncode != 0:
+            return set()
+        listing = self.git._run(["ls-tree", "-r", "-z", "--name-only", base.stdout.strip()])
+        return {path for path in listing.split("\0") if path}
+
+    def _delete_removed(self, synced: set[str]) -> list[str]:
+        """Delete synced files that are gone locally; return other remote-only files."""
+        remote = _remote_index(self.overleaf.list_files(self.overleaf_id))
+        local = compute_file_hashes(self.repo_path)
+        extra = [path for path in remote if path not in local and not is_ignored_path(path)]
+        ignored = self._git_ignored(extra)
+        kept: list[str] = []
+        for path in extra:
+            args = OverleafClient.delete_args(self.overleaf_id, remote[path])
+            if path in synced and path not in ignored and args:
+                self.overleaf._run(args)
+            else:
+                kept.append(path)
+        return sorted(kept)
+
     def mirror_push(self) -> list[str]:
-        """Make Overleaf match the worktree and commit what was sent; return the pushed files."""
+        """Send the worktree to Overleaf and commit what was sent; return the pushed files.
+
+        Only files removed here since the last sync are deleted there. Others that exist only
+        on Overleaf stay and are listed in `kept_remote`.
+        """
         with self._lock():
-            files = self.overleaf.push(self.overleaf_id, self.repo_path)
             self._ensure_gitignore_leafgit()
+            files = self.overleaf.push(self.overleaf_id, self.repo_path, mirror=False)
+            skipped = list(getattr(self.overleaf, "skipped", []))
+            self.kept_remote = self._delete_removed(self._synced_paths())
+            hashes = compute_file_hashes(self.repo_path)
+            for rel in skipped:
+                hashes.pop(rel, None)
+            try:
+                missing = self._unverified(hashes)
+            except OverleafError:
+                return files  # unknown what arrived: keep the old base
             self.git.auto_backup("overleaf-push")
-            self._record_synced(list(getattr(self.overleaf, "skipped", [])))
+            self._record_synced(sorted({*skipped, *missing}))
             return files
 
     def sync_bidirectional(self, push_github: bool = True) -> SyncReport:

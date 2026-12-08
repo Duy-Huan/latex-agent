@@ -795,7 +795,7 @@ def create_app(config_dir: Path | None = None, auth_token: str | None = None) ->
                 payload={"files": files},
             )
         )
-        return {"files": files}
+        return {"files": files, "kept_remote": engine.kept_remote}
 
     @fastapi_app.post("/api/overleaf/login")
     def overleaf_login(req: OverleafLoginRequest) -> dict[str, Any]:

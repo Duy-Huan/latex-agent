@@ -226,7 +226,7 @@ def sync_pull_overleaf(project: str | None = None, auto_backup: bool = True) -> 
 
 @mcp.tool()
 def sync_push_overleaf(project: str | None = None) -> dict[str, Any]:
-    """Push local LaTeX and figure files to Overleaf, mirroring Git worktree deletions."""
+    """Push local files to Overleaf; delete only files removed here since the last sync."""
     proj = _resolve_project(project)
     from leafgit.sync_engine import SyncEngine
 
@@ -240,7 +240,7 @@ def sync_push_overleaf(project: str | None = None) -> dict[str, Any]:
             payload={"files": files},
         )
     )
-    return {"project": proj.name, "files": files}
+    return {"project": proj.name, "files": files, "kept_remote": engine.kept_remote}
 
 
 @mcp.tool()

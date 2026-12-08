@@ -2167,7 +2167,8 @@
         return showToast(err.detail || 'Overleaf push failed', true);
       }
       const data = await res.json();
-      showToast(`Pushed ${data.files.length} file(s) to Overleaf`);
+      const kept = (data.kept_remote || []).length;
+      showToast(`Pushed ${data.files.length} file(s) to Overleaf` + (kept ? `; ${kept} file(s) only on Overleaf were left there` : ''));
     }
 
     async function loadGitStatus() {

@@ -68,7 +68,7 @@ MCP tools construct `ProjectRegistry()` with no arguments, so they find config t
 
 `sync_engine.py` does the 3-way sync: auto-backup commit, mirror the Overleaf zip onto the `leafgit/overleaf-remote` branch, merge into the user's branch (abort on conflict), optionally push to GitHub, then push changed files to Overleaf by hash.
 
-These paths are destructive: mirror mode deletes local files absent from the Overleaf zip, and push deletes remote files absent locally (ignored paths are kept). `.pdf` is in `IGNORED_SUFFIXES`, so PDFs are never pushed.
+These paths are destructive: mirror mode deletes local files absent from the Overleaf zip, and pushing deletes remote files removed locally. Front ends go through `SyncEngine` (`sync_bidirectional`, `mirror_pull`, `mirror_push`), which keeps Git-ignored files and only deletes remotely what an earlier sync had merged here; calling `OverleafClient.pull`/`push` with `mirror=True` directly skips those guards. A write is trusted only after downloading Overleaf again. `.pdf` is in `IGNORED_SUFFIXES`, so PDFs are never pushed.
 
 ### Embedded scripts
 

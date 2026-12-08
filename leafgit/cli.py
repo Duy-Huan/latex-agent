@@ -650,6 +650,8 @@ def push(
         )
     )
     console.print(f"[green]Pushed {len(files)} file(s) to Overleaf for '{proj.name}'.[/green]")
+    if engine.kept_remote:
+        console.print(f"Left on Overleaf (not synced here yet): {', '.join(engine.kept_remote)}")
 
 
 @app.command("compile")
