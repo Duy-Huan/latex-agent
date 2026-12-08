@@ -93,7 +93,7 @@ def _redact_cmd(cmd: list[str]) -> list[str]:
     return redacted
 
 
-def _is_local_only(rel_posix: str) -> bool:
+def is_local_only(rel_posix: str) -> bool:
     """Repository files Overleaf does not keep; mirroring a snapshot must not delete them."""
     parts = Path(rel_posix).parts
     return any(part.startswith(".") for part in parts) or rel_posix in {"README.md", "LICENSE"}
@@ -259,11 +259,16 @@ class OverleafClient:
         if mirror:
             for existing in self._collect_local_files(dest_root):
                 rel_posix = existing.relative_to(dest_root).as_posix()
-                if rel_posix not in extracted and not _is_local_only(rel_posix):
+                if rel_posix not in extracted and not is_local_only(rel_posix):
                     existing.unlink()
             self._prune_empty_dirs(dest_root)
 
         return sorted(extracted)
+
+    def _upload(self, project_id: str, local_file: Path) -> bool:
+        """overleaf-cli exits 0 even when the server rejects an upload: read the answer."""
+        data = self._parse_json(self._run(["upload", project_id, str(local_file)]))
+        return isinstance(data, dict) and data.get("success") is True
 
     def _collect_local_files(self, src_root: Path, files: list[str] | None = None) -> list[Path]:
         if files is not None:
@@ -347,8 +352,9 @@ class OverleafClient:
                     self._run(["create-doc", clean_id, rel_posix])
                 # stdin, because argv rejects arguments larger than 128 KiB
                 self._run(["edit", clean_id, rel_posix], stdin=content)
-            else:
-                self._run(["upload", clean_id, str(local_file)])
+            elif not self._upload(clean_id, local_file):
+                self.skipped.append(rel_posix)
+                continue
             pushed.append(rel_posix)
 
         if mirror and files is None:

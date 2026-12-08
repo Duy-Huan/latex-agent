@@ -16,7 +16,7 @@ from fastapi import FastAPI, File, HTTPException, Query, UploadFile, WebSocket
 from fastapi.responses import FileResponse, HTMLResponse
 from pydantic import BaseModel
 
-from leafgit.compiler import LatexCompiler
+from leafgit.compiler import LATEXMK_RC_NAMES, LatexCompiler
 from leafgit.event_bus import EventBus, SyncEvent
 from leafgit.git_ops import GitError, GitManager
 from leafgit.overleaf_wrapper import IGNORED_DIRS, OverleafAuthError, OverleafClient, OverleafError
@@ -276,26 +276,30 @@ def _writable_path(root: Path, rel_path: str) -> Path:
     target = _safe_path(root, rel_path)
     if ".git" in target.relative_to(root.resolve()).parts:
         raise HTTPException(status_code=400, detail="Writing inside .git is not allowed.")
-    if target.name.lower() in _LATEXMK_RC_NAMES:
-        # latexmk executes these files as Perl on the next compile.
+    if target.name.lower() in LATEXMK_RC_NAMES:
         raise HTTPException(status_code=400, detail="latexmkrc files cannot be changed here.")
     return target
 
 
 _SAFE_METHODS = {"GET", "HEAD", "OPTIONS"}
 _LOCAL_SUFFIXES = (".localhost", ".local", ".internal", ".ts.net")
-_LATEXMK_RC_NAMES = {".latexmkrc", "latexmkrc"}
 
 
 def _same_origin(headers: Mapping[str, str]) -> bool:
     """True unless a browser says the request comes from another site (CLI/MCP send no Origin)."""
     origin = headers.get("origin")
-    return origin is None or urlsplit(origin).netloc == headers.get("host")
+    try:
+        return origin is None or urlsplit(origin).netloc == headers.get("host")
+    except ValueError:
+        return False
 
 
 def _trusted_host(headers: Mapping[str, str]) -> bool:
     """Reject public DNS names, which a hostile page can re-point at this server (rebinding)."""
-    host = urlsplit(f"//{headers.get('host', '')}").hostname
+    try:
+        host = urlsplit(f"//{headers.get('host', '')}").hostname
+    except ValueError:
+        return False
     if not host or "." not in host or host.endswith(_LOCAL_SUFFIXES):
         return True
     allowed = os.environ.get("LEAFGIT_ALLOWED_HOSTS", "")

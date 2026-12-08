@@ -6,6 +6,7 @@ import asyncio
 import contextlib
 import hashlib
 import json
+import tempfile
 from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
@@ -14,12 +15,14 @@ from typing import Any, Literal
 from pydantic import BaseModel, Field
 
 from leafgit.event_bus import EventBus, FileLock, SyncEvent
-from leafgit.fsutil import atomic_write_text
+from leafgit.fsutil import atomic_write_bytes, atomic_write_text
 from leafgit.git_ops import GitError, GitManager
 from leafgit.overleaf_wrapper import (
     OverleafAuthError,
     OverleafClient,
+    OverleafError,
     is_ignored_path,
+    is_local_only,
 )
 from leafgit.registry import ProjectRegistry
 
@@ -153,12 +156,37 @@ class SyncEngine:
             )
         )
 
+    def _ignored_files(self) -> dict[str, bytes]:
+        listing = self.git._run(["ls-files", "-z", "--others", "--ignored", "--exclude-standard"])
+        return {
+            rel: (self.repo_path / rel).read_bytes()
+            for rel in listing.split("\0")
+            if rel and not is_ignored_path(rel) and (self.repo_path / rel).is_file()
+        }
+
+    def _unverified(self, hashes: dict[str, str]) -> list[str]:
+        """Download Overleaf again and list local files it does not hold as they are here.
+
+        The CLI can report success for a change the server refused; trusting it would make
+        the next merge treat the missing file as deleted on Overleaf.
+        """
+        with tempfile.TemporaryDirectory(prefix="leafgit_verify_") as tmp:
+            self.overleaf.pull(self.overleaf_id, Path(tmp), mirror=False)
+            remote = compute_file_hashes(Path(tmp))
+        return [
+            rel
+            for rel, digest in hashes.items()
+            if remote.get(rel) != digest and (rel in remote or not is_local_only(rel))
+        ]
+
     def _pull_snapshot(self, user_branch: str) -> list[str]:
         """Commit the Overleaf snapshot on the tracking branch, then always return home."""
         exists = self._branch_exists(OVERLEAF_BRANCH)
         # A first snapshot shares no history with the user branch: differing files then
         # conflict instead of silently replacing newer local work with Overleaf's copy.
         self.git._run(["checkout", *([] if exists else ["--orphan"]), OVERLEAF_BRANCH])
+        # Git cannot merge ignored files, so the mirror must not delete or replace them.
+        ignored = self._ignored_files()
         discard = False
         try:
             pulled = self.overleaf.pull(self.overleaf_id, self.repo_path, mirror=True)
@@ -176,6 +204,8 @@ class SyncEngine:
             self.git._run(["checkout", user_branch])
             if discard:
                 self.git._run(["branch", "-D", OVERLEAF_BRANCH])
+            for rel, data in ignored.items():
+                atomic_write_bytes(self.repo_path / rel, data)
         return pulled
 
     def _abort_conflicted_merge(self, pulled: list[str]) -> SyncReport:
@@ -212,6 +242,8 @@ class SyncEngine:
         unsynced: list[str] = list(getattr(self.overleaf, "skipped", []))
         for rel in unsynced:
             curr_hashes.pop(rel, None)  # retry on the next sync
+        # The mirror never deletes local-only files, so failing to send one is harmless.
+        unsynced = [r for r in unsynced if r in remote or not is_local_only(r)]
 
         deleted: list[str] = []
         for remote_path, item in remote.items():
@@ -251,8 +283,16 @@ class SyncEngine:
             self.git.push(branch=user_branch)
 
         pushed, deleted, hashes, unsynced = self._push_to_overleaf()
+        try:
+            missing = self._unverified(hashes)
+            verified = True
+        except OverleafError:
+            missing, verified = [], False
+        for rel in missing:
+            del hashes[rel]  # push it again next time
+        unsynced = sorted({*unsynced, *missing})
         self.save_sync_state(hashes)
-        if not unsynced:
+        if verified and not unsynced:
             # Overleaf now matches HEAD: make it the base of the next 3-way merge.
             self.git._run(["branch", "-f", OVERLEAF_BRANCH, "HEAD"])
         report = SyncReport(

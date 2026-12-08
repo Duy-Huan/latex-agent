@@ -180,7 +180,7 @@ def test_push_edits_creates_and_uploads_files(
         calls.append(cmd)
         if cmd[1] == "files":
             return _completed(0, json.dumps([{"path": "main.tex", "type": "doc"}]))
-        return _completed(0, json.dumps({"ok": True}))
+        return _completed(0, json.dumps({"success": True}))
 
     monkeypatch.setattr(subprocess, "run", fake_run)
     client = OverleafClient()

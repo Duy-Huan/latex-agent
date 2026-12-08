@@ -17,6 +17,7 @@ from leafgit.agent_sessions import AgentSessionStore
 from leafgit.compiler import LatexCompiler
 from leafgit.event_bus import EventBus, SyncEvent
 from leafgit.git_ops import GitError, GitManager
+from leafgit.mcp_server import write_latex_file
 from leafgit.orca_pool import OrcaPoolClient
 from leafgit.overleaf_wrapper import OverleafClient, OverleafCommandError
 from leafgit.registry import ProjectRegistry, RegistryError
@@ -460,24 +461,16 @@ def test_repeated_edits_of_one_line_do_not_conflict(
     sample_git_repo: Path, config_dir: Path
 ) -> None:
     main = sample_git_repo / "main.tex"
-    ol = _fake_overleaf(main.read_text(encoding="utf-8"))
-    ol.list_files.return_value = [{"path": "/main.tex"}, {"path": "/refs.bib"}]
-    pull = ol.pull.side_effect
-
-    def _pull_all(project: str, dest: Path, mirror: bool = True) -> list[str]:
-        pull(project, dest, mirror)
-        (dest / "main.tex").write_text(remote[0], encoding="utf-8")
-        return ["main.tex"]
-
-    remote = [main.read_text(encoding="utf-8")]
-    ol.pull.side_effect = _pull_all
+    remote = {"main.tex": main.read_bytes()}
+    ol = _stateful_overleaf(sample_git_repo, remote, set())
     engine = _engine(sample_git_repo, config_dir, ol)
-    for text in (remote[0], "two\n", "three\n", "four\n"):
+    for text in (main.read_text(encoding="utf-8"), "two\n", "three\n", "four\n"):
         main.write_text(text, encoding="utf-8")
         report = engine.sync_bidirectional(push_github=False)
         assert report.status == "synced", report.message
-        remote[0] = text  # the push reached Overleaf
+        assert "not synced" not in report.message
     assert main.read_text(encoding="utf-8") == "four\n"
+    assert remote["main.tex"] == b"four\n"
 
 
 def test_unplaceable_files_are_reported(sample_git_repo: Path, config_dir: Path) -> None:
@@ -485,7 +478,7 @@ def test_unplaceable_files_are_reported(sample_git_repo: Path, config_dir: Path)
     ol.skipped = ["sections/new.tex"]
     ol.list_files.return_value = [{"path": "/gone.tex"}, {"path": "/sections/new.tex"}]
     report = _engine(sample_git_repo, config_dir, ol).sync_bidirectional(push_github=False)
-    assert "gone.tex, sections/new.tex" in report.message
+    assert "gone.tex, refs.bib, sections/new.tex" in report.message
     ol._run.assert_not_called()
 
 
@@ -540,7 +533,106 @@ def test_bibliography_uses_latexmk(tmp_path: Path, monkeypatch: pytest.MonkeyPat
     fake = bin_dir / "latexmk"
     fake.write_text('#!/bin/sh\necho "$@" > args\necho pdf > main.pdf\n', encoding="utf-8")
     fake.chmod(0o755)
-    (tmp_path / "main.tex").write_text("\\bibliography{refs}\n", encoding="utf-8")
+    (tmp_path / "main.tex").write_text("\\input{back}\n", encoding="utf-8")
+    (tmp_path / "back.tex").write_text("\\bibliography{refs}\n", encoding="utf-8")
     monkeypatch.setenv("PATH", f"{bin_dir}:/usr/bin:/bin")
     assert LatexCompiler().compile(tmp_path, engine="xelatex").success
     assert (tmp_path / "args").read_text(encoding="utf-8").startswith("-norc -pdfxe -synctex=1")
+
+
+def _stateful_overleaf(repo: Path, remote: dict[str, bytes], rejected: set[str]) -> MagicMock:
+    """A server that keeps what is pushed, except files it silently refuses."""
+    ol = MagicMock(spec=OverleafClient)
+
+    def _pull(_id: str, dest: Path, mirror: bool = True) -> list[str]:
+        if mirror:
+            for path in dest.glob("*.*"):
+                if path.name not in remote and not path.name.startswith("."):
+                    path.unlink()
+        for name, data in remote.items():
+            (dest / name).write_bytes(data)
+        return sorted(remote)
+
+    def _push(_id: str, _src: Path, files: list[str], mirror: bool = False) -> list[str]:
+        remote.update({f: (repo / f).read_bytes() for f in files if f not in rejected})
+        return files
+
+    ol.pull.side_effect = _pull
+    ol.push.side_effect = _push
+    ol.list_files.side_effect = lambda _id: [{"path": name} for name in remote]
+    return ol
+
+
+def test_silently_refused_upload_survives_the_next_sync(
+    sample_git_repo: Path, config_dir: Path
+) -> None:
+    remote = {"main.tex": (sample_git_repo / "main.tex").read_bytes()}
+    ol = _stateful_overleaf(sample_git_repo, remote, {"fig.png"})
+    (sample_git_repo / "fig.png").write_bytes(b"png")
+    engine = _engine(sample_git_repo, config_dir, ol)
+    for _ in range(3):
+        report = engine.sync_bidirectional(push_github=False)
+        assert report.status == "synced", report.message
+        assert "fig.png" in report.message
+        assert (sample_git_repo / "fig.png").read_bytes() == b"png"
+    assert "fig.png" not in engine.load_sync_state().file_hashes
+
+
+def test_failed_verification_keeps_the_old_merge_base(
+    sample_git_repo: Path, config_dir: Path
+) -> None:
+    remote = {"main.tex": (sample_git_repo / "main.tex").read_bytes()}
+    ol = _stateful_overleaf(sample_git_repo, remote, set())
+    pull = ol.pull.side_effect
+
+    def _pull(project: str, dest: Path, mirror: bool = True) -> list[str]:
+        if not mirror:
+            raise OverleafCommandError("offline")
+        return pull(project, dest, mirror)
+
+    ol.pull.side_effect = _pull
+    engine = _engine(sample_git_repo, config_dir, ol)
+    assert engine.sync_bidirectional(push_github=False).status == "synced"
+    assert engine.git._run(["rev-parse", OVERLEAF_BRANCH]) != engine.git._run(["rev-parse", "HEAD"])
+
+
+def test_git_ignored_files_are_not_touched_by_the_mirror(
+    sample_git_repo: Path, config_dir: Path
+) -> None:
+    (sample_git_repo / ".gitignore").write_text("private.txt\nstale.txt\n", encoding="utf-8")
+    (sample_git_repo / "private.txt").write_text("mine", encoding="utf-8")
+    (sample_git_repo / "stale.txt").write_text("newer here", encoding="utf-8")
+    remote = {"main.tex": (sample_git_repo / "main.tex").read_bytes(), "stale.txt": b"old"}
+    ol = _stateful_overleaf(sample_git_repo, remote, {"private.txt"})
+    _engine(sample_git_repo, config_dir, ol).sync_bidirectional(push_github=False)
+    assert (sample_git_repo / "private.txt").read_text(encoding="utf-8") == "mine"
+    assert (sample_git_repo / "stale.txt").read_text(encoding="utf-8") == "newer here"
+
+
+@pytest.mark.parametrize(
+    ("answer", "ok"), [('{"success": true}', True), ('{"success": false}', False)]
+)
+def test_upload_answer_is_checked(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, answer: str, ok: bool
+) -> None:
+    client = OverleafClient()
+    monkeypatch.setattr(
+        client, "_run", lambda args, stdin=None: "[]" if args[0] == "files" else answer
+    )
+    (tmp_path / "fig.png").write_bytes(b"png")
+    assert client.push("p", tmp_path, mirror=False) == (["fig.png"] if ok else [])
+    assert client.skipped == ([] if ok else ["fig.png"])
+
+
+def test_malformed_host_and_origin_are_refused(sample_git_repo: Path, config_dir: Path) -> None:
+    client = _client(sample_git_repo, config_dir)
+    assert client.get("/api/projects", headers={"host": "[abc"}).status_code == 403
+    res = client.post("/api/projects/p/activate", headers={"origin": "http://[abc"})
+    assert res.status_code == 403
+
+
+def test_mcp_cannot_write_latexmkrc(sample_git_repo: Path, config_dir: Path) -> None:
+    _client(sample_git_repo, config_dir)
+    with pytest.raises(ValueError, match="latexmkrc"):
+        write_latex_file("sub/.latexmkrc", "system('id');")
+    assert not (sample_git_repo / "sub").exists()

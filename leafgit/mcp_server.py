@@ -7,7 +7,7 @@ from typing import Any
 
 from mcp.server.fastmcp import FastMCP
 
-from leafgit.compiler import LatexCompiler
+from leafgit.compiler import LATEXMK_RC_NAMES, LatexCompiler
 from leafgit.event_bus import EventBus, SyncEvent
 from leafgit.fsutil import atomic_write_text
 from leafgit.git_ops import GitManager
@@ -92,6 +92,8 @@ def write_latex_file(rel_path: str, content: str, project: str | None = None) ->
     target = _safe_project_path(proj.path, rel_path)
     if target == proj.path.resolve() or target.is_dir():
         raise ValueError(f"Path '{rel_path}' points to a directory, not a file.")
+    if target.name.lower() in LATEXMK_RC_NAMES:
+        raise ValueError("latexmkrc files cannot be written: latexmk executes them.")
     atomic_write_text(target, content)
     EventBus().publish_sync(
         SyncEvent(
