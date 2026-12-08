@@ -140,6 +140,9 @@
     html.light .bg-\[\#132430\] { background-color: #e5eef5 !important; }
     html.light .bg-\[\#141417\] { background-color: #ffffff !important; }
     html.light .bg-\[\#141418\] { background-color: #ffffff !important; }
+    /* On a server the header changes colour, so the two machines are never confused. */
+    header.on-server { background-color: #2e1a5e !important; }
+    html.light header.on-server { background-color: #ddd6fe !important; }
     html.light .bg-\[\#15161b\] { background-color: #ffffff !important; }
     html.light .bg-\[\#16161b\] { background-color: #ffffff !important; }
     html.light .bg-\[\#16161c\] { background-color: #ffffff !important; }
@@ -246,9 +249,22 @@
         <span class="text-emerald-400">🍃</span><span>LeafGit</span>
       </div>
       <span class="text-zinc-700">/</span>
-      <select id="projectSelect" class="bg-[#1b1b21] hover:bg-[#22222a] border border-zinc-800 rounded-lg px-2.5 py-1 text-xs font-medium text-zinc-100 focus:outline-none focus:border-zinc-600 transition">
-        <option value="">No project</option>
-      </select>
+      <div class="relative">
+        <button id="btnProjectPicker" type="button" onclick="toggleProjectPicker()" class="max-w-[14rem] flex items-center gap-1 bg-[#1b1b21] hover:bg-[#24242c] border border-zinc-800 rounded-lg px-2.5 py-1 text-xs font-medium text-zinc-100 transition" title="Open project">
+          <span id="projectPickerName" class="truncate">No project</span><span class="text-zinc-500">▾</span>
+        </button>
+        <div id="projectPicker" class="hidden absolute left-0 top-9 w-96 max-w-[90vw] bg-[#18181c] border border-zinc-700/90 rounded-xl shadow-2xl text-xs text-zinc-200 z-50">
+          <div class="p-2 border-b border-zinc-800">
+            <input id="projectPickerSearch" type="text" placeholder="Search projects…" oninput="renderProjectPicker()" class="w-full bg-slate-950 border border-slate-700 rounded px-2.5 py-1 text-xs" />
+          </div>
+          <div id="projectPickerList" class="max-h-[60vh] overflow-y-auto p-1.5 space-y-2"></div>
+          <div class="flex gap-2 p-2 border-t border-zinc-800">
+            <button type="button" onclick="openRemoteSettings()" class="px-2.5 py-1 rounded-lg bg-zinc-800 hover:bg-zinc-700 border border-zinc-700">+ Add server…</button>
+            <button type="button" onclick="openRemoteSettings(); scanHosts()" class="px-2.5 py-1 rounded-lg bg-zinc-800 hover:bg-zinc-700 border border-zinc-700">Scan network</button>
+          </div>
+        </div>
+      </div>
+      <span id="serverBadge" class="hidden text-[11px] font-bold px-2 py-0.5 rounded-md border border-violet-700 text-violet-300 whitespace-nowrap"></span>
       <span id="branchBadge" class="hidden md:inline text-[11px] font-mono px-2 py-0.5 rounded-md bg-zinc-900 border border-zinc-800 text-zinc-400">branch: -</span>
       <button id="worktreeAlertPill" type="button" onclick="switchTab('sync')" class="hidden text-[10px] px-2 py-0.5 rounded-full bg-amber-950/80 hover:bg-amber-900/80 text-amber-300 border border-amber-600/60 font-medium transition" title="Other Git worktrees have newer or live edits — click to inspect">⚠ 0 worktrees</button>
       <span id="wsBadge" class="text-[10px] px-2 py-0.5 rounded-full bg-amber-950/70 text-amber-300 border border-amber-800/60">WS: connecting</span>
@@ -333,6 +349,7 @@
           <button id="settingsNav-accounts" type="button" onclick="showSettings('accounts')" class="w-full text-left px-2.5 py-1.5 rounded-lg text-zinc-400 hover:bg-zinc-800">Accounts</button>
           <button id="settingsNav-paper" type="button" onclick="showSettings('paper')" class="w-full text-left px-2.5 py-1.5 rounded-lg text-zinc-400 hover:bg-zinc-800">Active paper</button>
           <button id="settingsNav-projects" type="button" onclick="showSettings('projects')" class="w-full text-left px-2.5 py-1.5 rounded-lg text-zinc-400 hover:bg-zinc-800">Projects</button>
+          <button id="settingsNav-remote" type="button" onclick="showSettings('remote')" class="w-full text-left px-2.5 py-1.5 rounded-lg text-zinc-400 hover:bg-zinc-800">Remote</button>
           <button id="settingsNav-sync" type="button" onclick="showSettings('sync')" class="w-full text-left px-2.5 py-1.5 rounded-lg text-zinc-400 hover:bg-zinc-800">Auto-sync</button>
           <button id="settingsNav-agents" type="button" onclick="showSettings('agents')" class="w-full text-left px-2.5 py-1.5 rounded-lg text-zinc-400 hover:bg-zinc-800">Agents</button>
           <button id="settingsNav-appearance" type="button" onclick="showSettings('appearance')" class="w-full text-left px-2.5 py-1.5 rounded-lg text-zinc-400 hover:bg-zinc-800">Appearance</button>
@@ -418,6 +435,31 @@
         </div>
         <div id="openProjectStatus" class="hidden text-[11px] text-slate-300 font-mono"></div>
       </div>
+          </section>
+          <section id="settings-remote" class="space-y-4 hidden">
+          <p class="text-[11px] text-zinc-400">Servers are other computers with LeafGit, reached over SSH with your key. No password is stored.</p>
+          <div id="remoteList" class="space-y-2"></div>
+          <div class="p-3.5 rounded-xl bg-[#101014] border border-zinc-800 space-y-2.5">
+            <div class="flex items-center justify-between">
+              <span class="font-semibold text-zinc-200">Find on Tailscale and ZeroTier</span>
+              <button id="btnScanHosts" type="button" onclick="scanHosts()" class="px-3 py-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 disabled:opacity-50 disabled:cursor-not-allowed">Scan network</button>
+            </div>
+            <p class="text-[11px] text-zinc-500">Tries port 22 on the addresses of your ZeroTier networks; think twice on a network shared with others.</p>
+            <div id="scanResults" class="space-y-1.5"></div>
+          </div>
+          <form onsubmit="addHost(event)" class="p-3.5 rounded-xl bg-[#101014] border border-zinc-800 space-y-2">
+            <span class="font-semibold text-zinc-200">Add server</span>
+            <input id="hostName" required placeholder="Name (e.g. home-pc)" class="w-full bg-slate-950 border border-slate-700 rounded px-2.5 py-1 text-xs" />
+            <input id="hostAddress" required placeholder="Address (name or IP)" class="w-full bg-slate-950 border border-slate-700 rounded px-2.5 py-1 text-xs" />
+            <input id="hostUser" required placeholder="SSH user" class="w-full bg-slate-950 border border-slate-700 rounded px-2.5 py-1 text-xs" />
+            <input id="hostToolbox" value="ai-agents" required placeholder="Toolbox on the server" class="w-full bg-slate-950 border border-slate-700 rounded px-2.5 py-1 text-xs" />
+            <select id="hostNetwork" class="w-full bg-slate-950 border border-slate-700 rounded px-2.5 py-1 text-xs">
+              <option value="manual">Typed by hand</option>
+              <option value="tailscale">Tailscale</option>
+              <option value="zerotier">ZeroTier</option>
+            </select>
+            <button type="submit" class="px-3 py-1.5 rounded bg-emerald-700 hover:bg-emerald-600 text-xs font-semibold text-white">Add server</button>
+          </form>
           </section>
           <section id="settings-sync" class="space-y-4 hidden">
           <div class="p-3.5 rounded-xl bg-[#101014] border border-zinc-800 space-y-2.5">
@@ -1637,6 +1679,7 @@
       { label: 'Sync Repo Sessions (Multi-Device Hydrate)', group: 'AI', run: () => { switchTab('agents'); hydrateRepoSessions(); } },
       { label: 'Toggle Dark / Light Mode', group: 'Theme', run: () => toggleThemeMode() },
       { label: 'Open Settings', group: 'Nav', run: () => openSettings() },
+      { label: 'Open Project (this machine or a server)', group: 'Nav', run: () => toggleProjectPicker(true) },
       { label: 'Check for LeafGit Updates', group: 'Nav', run: () => openSettings('updates') },
     ];
 
@@ -1678,6 +1721,7 @@
         closeCommandPalette();
         const menu = document.getElementById('syncDropdownMenu');
         if (menu) menu.classList.add('hidden');
+        toggleProjectPicker(false);
       }
     });
 
@@ -1711,36 +1755,256 @@
     async function loadProjects() {
       const res = await fetch('/api/projects');
       const data = await res.json();
-      const sel = document.getElementById('projectSelect');
-      sel.innerHTML = '';
+      const label = document.getElementById('projectPickerName');
       if (!data.projects.length) {
-        sel.innerHTML = '<option value="">No projects registered</option>';
+        label.textContent = 'No projects registered';
         return;
       }
-      for (const p of data.projects) {
-        const opt = document.createElement('option');
-        opt.value = p.name;
-        opt.textContent = `${p.name} (${p.engine})`;
-        opt.selected = p.name === data.active_project;
-        sel.appendChild(opt);
-      }
+      label.textContent = data.active_project || 'No project';
       await loadFiles();
       await loadGitStatus();
       await refreshPdf();
     }
 
-    document.getElementById('projectSelect').addEventListener('change', async (e) => {
-      if (!e.target.value) return;
+    async function switchProject(name) {
       currentFile = null;
       selectedFolder = '';
       openFolders.clear();
       hideNewEntry();
-      await fetch(`/api/projects/${encodeURIComponent(e.target.value)}/activate`, { method: 'POST' });
+      const res = await fetch(`/api/projects/${encodeURIComponent(name)}/activate`, { method: 'POST' });
+      if (!res.ok) return showToast(`Could not open ${name}`, true);
+      document.getElementById('projectPickerName').textContent = name;
       await loadFiles();
       await loadGitStatus();
       await refreshPdf();
-      showToast(`Switched to ${e.target.value}`);
+      showToast(`Switched to ${name}`);
+    }
+
+    // ── Servers: this machine's projects and those reached over SSH ─────────
+    // /api/hosts is always answered by this computer, also on a server's pages (its relay).
+    // Every name, address and message below may come from the network: escape it.
+    const LOOPBACK_URL = /^http:\/\/(127\.0\.0\.1|localhost)(:\d+)?\/?$/;
+    let hostsData = null;
+    let foundHosts = [];
+
+    async function loadHosts() {
+      try {
+        const res = await fetch('/api/hosts');
+        if (!res.ok) return;
+        hostsData = await res.json();
+      } catch (_) {
+        return;
+      }
+      const onServer = hostsData.here !== 'local';
+      document.querySelector('header').classList.toggle('on-server', onServer);
+      const badge = document.getElementById('serverBadge');
+      badge.classList.toggle('hidden', !onServer);
+      badge.textContent = onServer ? `SERVER: ${hostsData.here}` : '';
+      if (onServer) document.title = `${hostsData.here} — LeafGit`;
+      renderProjectPicker();
+      renderRemoteList();
+    }
+
+    function toggleProjectPicker(force = null) {
+      const panel = document.getElementById('projectPicker');
+      const open = force === null ? panel.classList.contains('hidden') : force;
+      panel.classList.toggle('hidden', !open);
+      if (!open) return;
+      document.getElementById('projectPickerSearch').value = '';
+      renderProjectPicker();
+      loadHosts();
+      document.getElementById('projectPickerSearch').focus();
+    }
+
+    document.addEventListener('click', (e) => {
+      if (!e.target.closest('#projectPicker, #btnProjectPicker, #commandPaletteModal')) toggleProjectPicker(false);
     });
+
+    function hostButton(action, name, text) {
+      return `<button type="button" onclick="event.stopPropagation(); ${action}(${jsArg(name)})" class="shrink-0 px-2 py-0.5 rounded bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-[11px]">${text}</button>`;
+    }
+
+    function hostState(host) {
+      return host.connected ? '<span class="text-emerald-400">● online</span>' : '<span class="text-zinc-500">○ offline</span>';
+    }
+
+    function versionWarning(host) {
+      const here = hostsData.local.version;
+      if (!host.version || !here || host.version === here) return '';
+      return `<div class="px-2 text-[11px] text-amber-400">LeafGit ${escHtml(host.version)} there, ${escHtml(here)} here: run <code>lgit update</code>.</div>`;
+    }
+
+    function projectRows(host, projects, dimmed) {
+      const query = document.getElementById('projectPickerSearch').value.toLowerCase().trim();
+      const shown = projects.filter(p => String(p.name).toLowerCase().includes(query));
+      if (!shown.length) return '<div class="px-2 py-1 text-zinc-500">No projects</div>';
+      return shown.map(p => {
+        const changes = p.changes === 0 ? 'clean' : p.changes ? `${p.changes} change${p.changes > 1 ? 's' : ''}` : '';
+        const current = host === hostsData.here && p.active;
+        return `<button type="button" onclick="pickProject(${jsArg(host)}, ${jsArg(p.name)})" title="${escHtml(p.path)}" class="w-full flex items-center gap-2 px-2 py-1 rounded-lg hover:bg-zinc-800 text-left ${dimmed || p.cached ? 'opacity-50' : ''}">
+          <span class="w-2 text-emerald-400">${current ? '●' : ''}</span>
+          <span class="flex-1 truncate ${current ? 'font-semibold' : ''}">${escHtml(p.name)}</span>
+          <span class="font-mono text-[10px] text-zinc-400 truncate max-w-[7rem]">${escHtml(p.branch)}</span>
+          <span class="w-20 text-right text-[10px] text-zinc-500">${escHtml(changes)}</span>
+        </button>`;
+      }).join('');
+    }
+
+    function renderProjectPicker() {
+      const list = document.getElementById('projectPickerList');
+      if (!hostsData) {
+        list.innerHTML = '<div class="p-2 text-zinc-500">Loading…</div>';
+        return;
+      }
+      const title = 'px-2 py-0.5 flex items-center gap-2 text-[11px] font-semibold uppercase tracking-wide text-zinc-400';
+      const groups = [`<div><div class="${title}">This machine</div>${projectRows('local', hostsData.local.projects, false)}</div>`];
+      for (const host of hostsData.remotes) {
+        groups.push(`<div>
+          <div class="${title}">
+            <span class="flex-1 truncate normal-case">SERVER ${escHtml(host.name)} · ${escHtml(host.network)} · ${hostState(host)}</span>
+            ${host.connected ? hostButton('disconnectHost', host.name, 'Disconnect') : hostButton('openHost', host.name, 'Connect')}
+          </div>
+          ${host.error ? `<div class="px-2 text-[11px] text-rose-400 break-words">${escHtml(host.error)}</div>` : ''}
+          ${versionWarning(host)}
+          ${projectRows(host.name, host.projects, !host.connected)}
+        </div>`);
+      }
+      if (hostsData.here !== 'local') {
+        groups.push('<div class="px-2 text-[11px] text-amber-400">The active project of a server is shared by everyone who has it open.</div>');
+      }
+      list.innerHTML = groups.join('');
+    }
+
+    function goTo(url, project = '') {
+      if (!LOOPBACK_URL.test(url || '')) return showToast('Unexpected server address', true);
+      location.assign(`${url.replace(/\/$/, '')}/${project ? `?project=${encodeURIComponent(project)}` : ''}`);
+    }
+
+    async function hostRequest(url, options) {
+      try {
+        const res = await fetch(url, options);
+        const data = await res.json().catch(() => ({}));
+        if (res.ok) return data;
+        showToast(typeof data.detail === 'string' ? data.detail : `HTTP ${res.status}`, true);
+      } catch (_) {
+        showToast('Could not reach LeafGit.', true);
+      }
+      return null;
+    }
+
+    async function connectHost(name) {
+      showToast(`Connecting to ${name}…`);
+      const data = await hostRequest(`/api/hosts/${encodeURIComponent(name)}/connect`, { method: 'POST' });
+      return data && data.url;
+    }
+
+    // Connect and show the server's pages.
+    async function openHost(name) {
+      const url = await connectHost(name);
+      if (url) goTo(url);
+    }
+
+    async function pickProject(host, name) {
+      toggleProjectPicker(false);
+      if (host === hostsData.here) return switchProject(name);
+      if (host === 'local') return goTo(hostsData.local.url, name);
+      const known = hostsData.remotes.find(r => r.name === host);
+      const url = known && known.connected ? known.url : await connectHost(host);
+      if (url) goTo(url, name);
+    }
+
+    // Leaving the server whose pages these are: go back to this machine.
+    async function dropHost(name, path, method) {
+      const here = hostsData && hostsData.here === name;
+      const data = await hostRequest(`/api/hosts/${encodeURIComponent(name)}${path}`, { method });
+      if (!data) return;
+      if (here) return goTo(hostsData.local.url);
+      await loadHosts();
+    }
+
+    function disconnectHost(name) {
+      return dropHost(name, '/disconnect', 'POST');
+    }
+
+    function removeHost(name) {
+      if (confirm(`Remove server ${name}? Nothing on it is deleted.`)) dropHost(name, '', 'DELETE');
+    }
+
+    function openRemoteSettings() {
+      toggleProjectPicker(false);
+      openSettings('remote');
+    }
+
+    function renderRemoteList() {
+      const box = document.getElementById('remoteList');
+      if (!hostsData || !hostsData.remotes.length) {
+        box.innerHTML = '<p class="text-zinc-500">No servers yet.</p>';
+        return;
+      }
+      box.innerHTML = hostsData.remotes.map(host => `
+        <div class="p-3 rounded-xl bg-[#101014] border border-zinc-800 space-y-1">
+          <div class="flex items-center gap-2">
+            <span class="flex-1 truncate"><span class="font-semibold text-zinc-200">${escHtml(host.name)}</span> ${hostState(host)}</span>
+            ${host.connected ? hostButton('openHost', host.name, 'Open') + hostButton('disconnectHost', host.name, 'Disconnect') : hostButton('openHost', host.name, 'Connect')}
+            ${hostButton('removeHost', host.name, 'Remove')}
+          </div>
+          <div class="font-mono text-[11px] text-zinc-500 break-all">${escHtml(host.user)}@${escHtml(host.address)} · ${escHtml(host.network)} · toolbox ${escHtml(host.toolbox)}</div>
+          ${host.error ? `<div class="text-[11px] text-rose-400 break-words">${escHtml(host.error)}</div>` : ''}
+          ${versionWarning(host)}
+        </div>`).join('');
+    }
+
+    async function scanHosts() {
+      const button = document.getElementById('btnScanHosts');
+      if (button.disabled) return;
+      const box = document.getElementById('scanResults');
+      button.disabled = true;
+      box.textContent = 'Scanning…';
+      const data = await hostRequest('/api/hosts/scan', { method: 'POST' });
+      button.disabled = false;
+      foundHosts = (data && data.found) || [];
+      box.innerHTML = foundHosts.map((f, index) => `
+        <div class="flex items-center gap-2">
+          <span class="flex-1 min-w-0">
+            <span class="text-zinc-200">${escHtml(f.name) || '(unknown)'}</span>
+            <span class="font-mono text-[11px] text-zinc-500 break-all">${escHtml(f.address)} · ${escHtml(f.network)} ${escHtml(f.os)} · ${f.online ? 'online' : 'offline'} · SSH ${escHtml(f.ssh)} · LeafGit ${escHtml(f.leafgit) || '?'}${f.running ? ' (running)' : ''}</span>
+          </span>
+          ${f.ssh === 'closed' ? '' : `<button type="button" onclick="useFoundHost(${index})" class="shrink-0 px-2 py-0.5 rounded bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-[11px]">Use</button>`}
+        </div>`).join('') || (data ? 'Nothing found. You can still type the address below.' : '');
+    }
+
+    function useFoundHost(index) {
+      const found = foundHosts[index];
+      document.getElementById('hostName').value = String(found.name || '').split('.')[0];
+      document.getElementById('hostAddress').value = found.address;
+      document.getElementById('hostNetwork').value = found.network;
+      document.getElementById('hostUser').focus();
+      if (found.ssh === 'needs key') showToast(`Copy your key first, in a terminal: ssh-copy-id <user>@${found.address}`, true);
+    }
+
+    async function addHost(event) {
+      event.preventDefault();
+      const value = id => document.getElementById(id).value.trim();
+      const body = { name: value('hostName'), address: value('hostAddress'), user: value('hostUser'), network: value('hostNetwork'), toolbox: value('hostToolbox') };
+      const data = await hostRequest('/api/hosts', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+      if (!data) return;
+      event.target.reset();
+      showToast(`Added ${body.name}`);
+      await loadHosts();
+    }
+
+    // `?project=` comes from the picker on another port. Any web site can link here, so only
+    // a page of this computer may switch the project.
+    async function takeRequestedProject() {
+      const name = new URLSearchParams(location.search).get('project');
+      if (!name) return;
+      history.replaceState(null, '', location.pathname);
+      let from = '';
+      try { from = new URL(document.referrer).origin; } catch (_) {}
+      if (!LOOPBACK_URL.test(from)) return;
+      const res = await fetch(`/api/projects/${encodeURIComponent(name)}/activate`, { method: 'POST' });
+      if (!res.ok) showToast(`Could not open ${name}`, true);
+    }
 
     // ── Project file tree (Overleaf-style) ──────────────────────────────────
     const BUILD_FILE_RE = /\.(aux|bbl|blg|fdb_latexmk|fls|log|out|toc|lof|lot|nav|snm|xdv|synctex\.gz)$/i;
@@ -4710,10 +4974,11 @@
       for (const service of Object.keys(LINK_LABELS)) changeLink(service, `/api/links/${service}`);
     }
 
-    const SETTINGS_SECTIONS = ['accounts', 'paper', 'projects', 'sync', 'agents', 'appearance', 'updates', 'info'];
+    const SETTINGS_SECTIONS = ['accounts', 'paper', 'projects', 'remote', 'sync', 'agents', 'appearance', 'updates', 'info'];
 
     function showSettings(section) {
       if (section === 'info') loadSystemInfo();
+      if (section === 'remote') { renderRemoteList(); loadHosts(); }
       for (const key of SETTINGS_SECTIONS) {
         document.getElementById(`settings-${key}`).classList.toggle('hidden', key !== section);
         document.getElementById(`settingsNav-${key}`).classList.toggle('bg-zinc-800', key === section);
@@ -5739,7 +6004,7 @@
     // Initialize
     fetch('/api/events').then(r => r.json()).then(d => (d.events || []).forEach(appendEvent));
     connectWs();
-    loadProjects();
+    takeRequestedProject().finally(() => { loadProjects(); loadHosts(); });
   </script>
 
   <!-- Progressive enhancement: CodeMirror 6 (with LaTeX syntax highlighting) + PDF.js -->
