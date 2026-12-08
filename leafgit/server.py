@@ -6,6 +6,7 @@ import contextlib
 import fcntl
 import json
 import os
+import secrets
 import signal
 import socket
 import subprocess
@@ -91,6 +92,18 @@ def log_file() -> Path:
     return app_dir() / "server.log"
 
 
+def token_file() -> Path:
+    """There while server mode (`lgit serve on`) is on."""
+    return get_default_config_dir() / "server_token"
+
+
+def auth_token() -> str:
+    try:
+        return token_file().read_text(encoding="utf-8").strip()
+    except FileNotFoundError:
+        return ""
+
+
 def running() -> dict[str, Any] | None:
     """The server started by `up`, if its process is still that server."""
     try:
@@ -124,9 +137,11 @@ def up(port: int | None = None) -> int:
     # -P: files in the home folder must not shadow the libraries.
     command = [sys.executable, "-P", "-m", "leafgit.cli", "ui", "--host", "127.0.0.1"]
     command += ["--port", str(port)]
-    env = None
+    env = dict(os.environ)
     if is_installed():
-        env = {**os.environ, "PYTHONPATH": str(ROOT)}
+        env["PYTHONPATH"] = str(ROOT)
+    if token := auth_token():  # in the environment: command lines are visible to everyone
+        env["LEAFGIT_AUTH_TOKEN"] = token
     with log_file().open("ab") as log:
         proc = subprocess.Popen(
             command,
@@ -199,3 +214,26 @@ def down() -> bool:
             time.sleep(0.2)
     _state_file().unlink(missing_ok=True)
     return True
+
+
+def serve_on() -> int:
+    """Require a token from now on, (re)starting the server; return its port."""
+    state = running()
+    down()
+    if not auth_token():
+        token_file().parent.mkdir(parents=True, exist_ok=True)
+        atomic_write_text(token_file(), secrets.token_urlsafe(32), mode=0o600)
+    return up(int(state["port"]) if state else None)
+
+
+def serve_off() -> bool:
+    """Drop the token; a running server is restarted without it (return whether one was)."""
+    state = running()
+    down()
+    # A terminal of the Web UI carries the server's token: the new server must not inherit it.
+    if os.environ.get("LEAFGIT_AUTH_TOKEN") == auth_token():
+        os.environ.pop("LEAFGIT_AUTH_TOKEN", None)
+    token_file().unlink(missing_ok=True)
+    if state:
+        up(int(state["port"]))
+    return state is not None
