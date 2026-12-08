@@ -1649,3 +1649,28 @@ def test_an_ignored_figure_replaced_on_overleaf_is_never_overwritten(
     engine.mirror_push(force=True)
     assert remote["figs/plot.pdf"] == b"%PDF mine 3"
     assert engine.sync_bidirectional(push_github=False).changed_on_overleaf == []
+
+
+@pytest.mark.parametrize("synced_before", [True, False])
+@pytest.mark.parametrize("name", ["README.md", "LICENSE", ".latexmkrc"])
+def test_a_blocked_local_only_file_still_conflicts_at_the_next_sync(
+    sample_git_repo: Path, config_dir: Path, name: str, synced_before: bool
+) -> None:
+    path = sample_git_repo / name
+    path.write_text("v1\n", encoding="utf-8")
+    remote = {
+        "main.tex": (sample_git_repo / "main.tex").read_bytes(),
+        name: b"v1\n",
+    }
+    engine = _engine(sample_git_repo, config_dir, _with_uploads(sample_git_repo, remote))
+    if synced_before:
+        assert engine.sync_bidirectional(push_github=False).status == "synced"
+
+    remote[name] = b"coauthor\n"
+    path.write_text("mine\n", encoding="utf-8")
+    engine.mirror_push()
+    assert engine.changed_on_overleaf == [name]
+
+    report = engine.sync_bidirectional(push_github=False)
+    assert report.status == "conflict" and report.conflicts == [name], report.message
+    assert path.read_text(encoding="utf-8") == "mine\n" and remote[name] == b"coauthor\n"
