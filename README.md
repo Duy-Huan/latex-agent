@@ -23,6 +23,12 @@ toolbox enter ai-agents
 sudo dnf install ./leafgit-*.noarch.rpm   # pulls TeX Live, git, gh, nodejs, zenity, ...
 ```
 
+### Coming from 1.5–1.7 (host RPM or container)
+
+1. On the **host**: `leafgit down && sudo dnf remove leafgit` if the old RPM is installed, and `podman rm -f leafgit` for a container started by hand (it holds port 8765). The 1.7.0 **Update** button cannot reach this version: it fails at the image download and installs nothing.
+2. In the **toolbox**: remove the old links if you made them, `sudo rm -f /usr/local/bin/lgit /usr/local/bin/leafgit` (the RPM removes those that point to `/run/host`), then install as above.
+3. Register your repos again with `lgit register` and sign in again. Old named volumes (`leafgit-papers`, `leafgit-config`, `leafgit-overleaf`) are left alone; copy your papers out before deleting them.
+
 ## 2. Use
 
 ```bash

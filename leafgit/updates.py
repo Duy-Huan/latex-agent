@@ -104,7 +104,7 @@ def update(say: Callable[[str], None]) -> None:
         installed = subprocess.run(["sudo", "dnf", "install", str(package)], check=False)
     if state:
         # The new files, not the modules this process already holds.
-        subprocess.run(["lgit", "up", "--port", str(state["port"])], check=False)
+        subprocess.run(["/usr/bin/lgit", "up", "--port", str(state["port"])], check=False)
     if installed.returncode != 0:
         raise UpdateError(f"dnf did not install {version}; {__version__} is still in use.")
     say(f"Updated to {version}.")

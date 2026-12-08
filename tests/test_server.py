@@ -201,3 +201,26 @@ def test_an_error_page_still_counts_as_an_answer(monkeypatch: pytest.MonkeyPatch
 
     monkeypatch.setattr(server.urllib.request, "urlopen", refused)
     assert server.answers("http://127.0.0.1:1") is True
+
+
+def test_an_upgrade_restarts_the_running_server(
+    app_dir: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    port = _free_port()
+    server.up(port)
+    first = server.running()
+    assert first
+    monkeypatch.setattr(server, "__version__", "99.0.0")
+    assert server.up() == port
+    second = server.running()
+    assert second and second["pid"] != first["pid"] and second["version"] == "99.0.0"
+
+
+def test_files_in_the_home_folder_do_not_shadow_libraries(
+    app_dir: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    home = tmp_path / "home"
+    home.mkdir()
+    (home / "yaml.py").write_text("raise SystemExit('shadowed')\n")
+    monkeypatch.setattr(server.Path, "home", lambda: home)
+    assert server.up(_free_port())

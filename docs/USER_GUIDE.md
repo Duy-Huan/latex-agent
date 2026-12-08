@@ -430,8 +430,9 @@ Trong phiên `claude` / `agy` / `codex` đang sống:
 ## 5. Chuyển từ bản container cũ
 
 1. Sao lưu và đưa các repo bài báo ra thư mục thường (với named volume: `podman volume export leafgit-papers -o papers.tar` rồi giải nén).
-2. Gỡ bản cũ: xóa container `leafgit` (volume giữ lại đến khi bạn chắc chắn); bản RPM 1.5–1.7 trên host thì `leafgit down` rồi `sudo dnf remove leafgit`.
-3. Cài bản mới trong toolbox, `lgit register` lại từng repo và đăng nhập lại.
+2. Trên **host**: bản RPM 1.5–1.7 thì `leafgit down` rồi `sudo dnf remove leafgit`; container chạy tay thì `podman rm -f leafgit` (nó giữ cổng 8765). Volume giữ lại đến khi bạn chắc chắn. Nút **Update** của 1.7.0 không lên được bản này: nó lỗi ở bước tải image và không cài gì.
+3. Trong **toolbox**: nếu từng tạo symlink theo hướng dẫn cũ, `sudo rm -f /usr/local/bin/lgit /usr/local/bin/leafgit` (chúng đứng trước `/usr/bin`; RPM tự gỡ những link trỏ vào `/run/host`).
+4. Cài bản mới trong toolbox, `lgit register` lại từng repo và đăng nhập lại.
 
 ---
 

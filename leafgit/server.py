@@ -16,6 +16,7 @@ from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
+from leafgit import __version__
 from leafgit.fsutil import atomic_write_text
 from leafgit.registry import get_default_config_dir
 
@@ -92,7 +93,7 @@ def running() -> dict[str, Any] | None:
         return None
     if b"leafgit.cli" not in cmdline or str(port).encode() not in cmdline:
         return None  # the number now belongs to another process
-    return {"pid": pid, "port": port}
+    return {"pid": pid, "port": port, "version": state.get("version")}
 
 
 def up(port: int | None = None) -> int:
@@ -101,12 +102,19 @@ def up(port: int | None = None) -> int:
     if state:
         if port and port != state["port"]:
             raise ServiceError(f"Already running on port {state['port']}; `lgit down` first.")
-        return int(state["port"])
+        if state["version"] == __version__:
+            return int(state["port"])
+        port = int(state["port"])  # an upgrade: the running one still has the old code
+        down()
     port = port or DEFAULT_PORT
     if answers(url(port)):
-        raise ServiceError(f"Something else already listens on port {port}; use --port.")
+        hint = "an old LeafGit container? On the host: podman rm -f leafgit"
+        raise ServiceError(
+            f"Something else already listens on port {port} ({hint}). Or use --port."
+        )
     app_dir().mkdir(parents=True, exist_ok=True, mode=0o700)
-    command = [sys.executable, "-m", "leafgit.cli", "ui", "--host", "127.0.0.1"]
+    # -P: files in the home folder must not shadow the libraries.
+    command = [sys.executable, "-P", "-m", "leafgit.cli", "ui", "--host", "127.0.0.1"]
     command += ["--port", str(port)]
     env = None
     if is_installed():
@@ -121,7 +129,8 @@ def up(port: int | None = None) -> int:
             start_new_session=True,  # outlives the terminal that ran `lgit up`
             cwd=Path.home(),
         )
-    atomic_write_text(_state_file(), json.dumps({"pid": proc.pid, "port": port}), mode=0o600)
+    started = {"pid": proc.pid, "port": port, "version": __version__}
+    atomic_write_text(_state_file(), json.dumps(started), mode=0o600)
     deadline = time.monotonic() + READY_TIMEOUT
     while not answers(url(port)):
         if proc.poll() is not None or time.monotonic() > deadline:

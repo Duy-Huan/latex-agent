@@ -42,7 +42,7 @@ jobs:
       - name: Mypy type check
         run: mypy leafgit
       - name: Shellcheck
-        run: shellcheck global-skills/install-global-skills.sh packaging/build_rpm.sh
+        run: shellcheck global-skills/install-global-skills.sh packaging/build_rpm.sh packaging/postinstall.sh
       - name: Global skills frontmatter
         run: python global-skills/verify_global_skills.py --source-only
 
@@ -178,7 +178,11 @@ jobs:
           path: dist
       - name: Install, run and remove
         run: |
+          # What the README of 1.5-1.7 had people create; the package must clear it away.
+          ln -s /run/host/usr/bin/lgit /usr/local/bin/lgit
           dnf install -y --setopt=install_weak_deps=False ./dist/*.rpm
+          test ! -L /usr/local/bin/lgit
+          test "$(command -v lgit)" = /usr/bin/lgit
           lgit --help
           lgit mcp-config
           # Without a sign-in it exits 1; saying so proves it and its modules load.
@@ -186,6 +190,10 @@ jobs:
           /usr/lib/leafgit/bin/notebooklm --version
           lgit up
           curl -fsS http://127.0.0.1:8765/ >/dev/null
+          # A module in the home folder must not replace a real one.
+          echo 'raise SystemExit("shadowed")' > "$HOME/yaml.py"
+          lgit down && lgit up
+          curl -fsS http://127.0.0.1:8765/api/projects >/dev/null
           lgit down
           dnf remove -y leafgit
           test ! -e /usr/lib/leafgit/lgit.py

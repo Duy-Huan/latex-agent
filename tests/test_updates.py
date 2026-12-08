@@ -112,7 +112,7 @@ def test_update(github: dict[str, Any], monkeypatch: pytest.MonkeyPatch) -> None
     monkeypatch.setattr(updates.subprocess, "run", run)
     updates.update(said.append)
     assert calls[0][:3] == ["sudo", "dnf", "install"]
-    assert calls[1] == ["lgit", "up", "--port", "9000"]
+    assert calls[1] == ["/usr/bin/lgit", "up", "--port", "9000"]
     assert said[-1] == f"Updated to {NEWER}."
 
     code["dnf"] = 1
