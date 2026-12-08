@@ -772,8 +772,11 @@ class SyncEngine:
         except OverleafError as exc:
             saved = ""
             if push_github:
-                self.git.push(branch=user_branch)
-                saved = " Your commits were pushed to GitHub."
+                try:
+                    self.git.push(branch=user_branch)
+                    saved = " Your commits were pushed to GitHub."
+                except GitError as git_exc:  # must not hide what happened to Overleaf
+                    saved = f" Pushing to GitHub failed too: {git_exc}"
             raise type(exc)(
                 f"{exc}{saved} Without Overleaf you can still compile, and `lgit export-zip` "
                 "packs the paper to upload by hand."

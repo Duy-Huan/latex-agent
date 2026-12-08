@@ -325,8 +325,14 @@ def run_e2e(screenshots_dir: Path) -> None:
                     timeout=10000,
                 )
                 page.screenshot(path=str(screenshots_dir / "leafgit_settings.png"))
+                page.click("#settingsNav-info")
+                page.wait_for_function(
+                    "document.getElementById('systemInfo').textContent.includes('TeX Live')",
+                    timeout=30000,
+                )
                 page.evaluate("closeAuthModal()")
                 print("[PASS] Settings: accounts, paper, projects, sync, agents, theme, updates")
+                print("[PASS] Settings: info")
 
                 # 5. Switch to Tab 2 (Git & Sync Monitor)
                 page.click("#tabBtnSync")

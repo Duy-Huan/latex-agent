@@ -42,7 +42,9 @@ flowchart TB
 | `/usr/bin/lgit`, `/usr/bin/leafgit` | Symlink tới `/usr/lib/leafgit/lgit.py` |
 | `/usr/lib/leafgit/leafgit/` | Mã LeafGit |
 | `/usr/lib/leafgit/vendor/` | `notebooklm-py` (không có trong Fedora) |
-| `/usr/lib/leafgit/node_modules/`, `bin/` | `overleaf-cli` và hai lệnh `overleaf`, `notebooklm` |
+| `/usr/lib/leafgit/plugins/` | Hai plugin `overleaf`, `notebooklm`, kèm phiên bản trong `plugin.json` |
+| `/usr/lib/leafgit/bin/` | Lệnh `overleaf`, `notebooklm`: chạy bản plugin đang dùng |
+| `/var/lib/leafgit/plugins/` | Bản plugin cập nhật từ dự án gốc (`leafgit/plugins.py`); bị xóa khi gỡ gói |
 | `/usr/share/leafgit/global-skills/` | Skill toàn cục |
 
 Mọi phụ thuộc còn lại là gói Fedora khai trong `nfpm.yaml`, nên `sudo dnf remove leafgit` gỡ luôn những gói đã kéo theo (gói bạn có sẵn từ trước được giữ). Không có lệnh gỡ riêng. `packaging/build_rpm.sh` dựng gói.
@@ -86,6 +88,8 @@ Ba giao diện dùng chung các module nghiệp vụ; logic không viết riêng
 | | `reviews_manager.py` | Ý kiến reviewer, bảng giải trình |
 | | `orchestra.py`, `materials.py` | Quy trình PaperOrchestra, kho nguyên liệu |
 | | `notebooklm_bridge.py` | Hỏi đáp có trích dẫn, đồng bộ nguồn |
+| | `plugins.py` | Chọn bản plugin đang dùng, cập nhật từ PyPI / GitHub |
+| | `sysinfo.py` | Thông tin phiên bản cho `lgit info` và `GET /api/system/info` |
 | | `export.py` | Đóng gói zip để tải tay lên Overleaf; đọc tài liệu tham khảo cục bộ khi NotebookLM hỏng |
 | Agent | `agent_sessions.py` | Nhật ký phiên làm việc |
 | | `remote_bridge.py`, `orca_pool.py`, `model_pool.py` | Kết nối phiên agent bên ngoài, danh sách model |
@@ -243,7 +247,7 @@ Ngoài skill theo từng repo (`skills/`), gói có 6 skill chung cho agent vi�
 - **Hạ cấp an toàn:** `overleaf-cli` và `notebooklm-py` đi kèm trong cùng một RPM nhưng chỉ được gọi khi cần. Chúng hỏng thì MCP, biên dịch và Git vẫn chạy: `sync` vẫn đẩy GitHub rồi báo lỗi Overleaf, `export-zip` thay cho việc đẩy lên Overleaf, `notebooklm_query` trả lời từ `.bib` và `REFERENCES.md` kèm lý do trong `degraded`.
 - Chưa có adapter Git Bridge chính thức của Overleaf Premium.
 - TeX Live là gói Fedora của toolbox (Fedora 45: TeX Live 2026), cố ý không khóa; năm TeX Live mới đến cùng Fedora mới.
-- Dự kiến ở bản sau 1.9.0: tách `overleaf-cli` và `notebooklm-py` thành gói plugin riêng. Phải giữ được đường nâng cấp: `lgit update` của bản cũ chỉ tải gói chính.
+- **Plugin:** hai công cụ nằm trong cùng một file RPM nhưng tách thư mục và cập nhật riêng (`lgit plugin`). Bản mới được tải, chạy thử, hỏi người dùng rồi mới cài. Bản `overleaf` đã cập nhật chỉ được dùng khi khớp bản vá và bản ghim của LeafGit đang cài; nâng LeafGit thì quay về bản đi kèm. Mã bên thứ ba này không được LeafGit rà soát mà dùng phiên đăng nhập của bạn.
 
 - Đăng nhập bằng Firefox, chọn thư mục bằng `zenity` và `lgit update` mới được kiểm bằng test giả lập cho tới khi thử trên máy thật.
 - Gói dựng cho Fedora 45. Nâng toolbox lên Fedora mới thì cần kiểm tra lại phụ thuộc.

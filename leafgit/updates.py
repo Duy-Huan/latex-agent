@@ -12,7 +12,7 @@ import urllib.request
 from collections.abc import Callable
 from pathlib import Path
 
-from leafgit import __version__, server
+from leafgit import __version__, plugins, server
 from leafgit.desktop import Desktop
 
 REPOSITORY = "Duy-Huan/leafgit"
@@ -79,7 +79,7 @@ def tex_pending(refresh: bool = False) -> int | None:
 def check(config_dir: Path | None = None) -> bool:
     """Record for the Web UI whether a newer release exists."""
     desktop = Desktop(config_dir)
-    tex = {"tex_year": tex_year(), "tex_pending": tex_pending()}
+    tex = {"tex_year": tex_year(), "tex_pending": tex_pending(), "plugins": plugins.report()}
     info = {"latest": "", "notes": "", "available": False}
     try:
         version, notes, _ = latest_release()
@@ -116,13 +116,38 @@ def _need_terminal() -> None:
         raise UpdateError("Run `lgit update` in a terminal: dnf asks for your password.")
 
 
-def update(say: Callable[[str], None], tex: bool = True) -> None:
-    """Install the newest release, then the newest TeX Live packages."""
+def update(
+    say: Callable[[str], None],
+    tex: bool = True,
+    confirm: Callable[[str], bool] | None = None,
+) -> None:
+    """Install the newest release, then newer TeX Live packages and plugins.
+
+    Plugins are third-party code, so they are only offered when `confirm` can ask the user.
+    """
     if not server.is_installed():
         raise UpdateError("This is a development checkout; update it with git.")
     _update_leafgit(say)
     if tex:
         update_tex(say)
+    if confirm:
+        update_plugins(say, confirm)
+
+
+def update_plugins(
+    say: Callable[[str], None],
+    confirm: Callable[[str], bool],
+    names: tuple[str, ...] = plugins.NAMES,
+) -> bool:
+    """Offer each plugin's newest version; one failing leaves the others. True if none did."""
+    fine = True
+    for name in names:
+        try:
+            plugins.update(name, say, confirm)
+        except plugins.PluginError as exc:
+            say(f"{name}: {exc}")
+            fine = False
+    return fine
 
 
 def update_tex(say: Callable[[str], None]) -> None:

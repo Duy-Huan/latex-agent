@@ -403,7 +403,7 @@ def create_app(config_dir: Path | None = None, auth_token: str | None = None) ->
             yield
 
     fastapi_app = FastAPI(
-        title="LeafGit Web IDE & Sync Dashboard", version="1.9.0", lifespan=lifespan
+        title="LeafGit Web IDE & Sync Dashboard", version="1.10.0", lifespan=lifespan
     )
     bus = EventBus(config_dir=config_dir)
     session_store = AgentSessionStore(config_dir=config_dir)
@@ -2045,6 +2045,12 @@ def create_app(config_dir: Path | None = None, auth_token: str | None = None) ->
         from leafgit import updates
 
         return {"available": updates.check(config_dir)}
+
+    @fastapi_app.get("/api/system/info")
+    def system_info_api() -> dict[str, Any]:
+        from leafgit import sysinfo
+
+        return sysinfo.collect(config_dir)
 
     @fastapi_app.get("/api/system/node")
     def node_config_api() -> dict[str, str | None]:

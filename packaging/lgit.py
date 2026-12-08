@@ -5,7 +5,7 @@ import os
 import sys
 
 root = os.path.dirname(os.path.realpath(__file__))
-sys.path[:0] = [root, os.path.join(root, "vendor")]
+sys.path.insert(0, root)
 
 from leafgit.cli import main  # noqa: E402
 

@@ -12,11 +12,14 @@ import signal
 import struct
 import subprocess
 import termios
+import threading
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
 ALLOWED_PTY_COMMANDS = {"claude", "agy", "codex", "bash", "sh", "lgit"}
+
+_BACKLOG = 1024 * 1024  # output kept while no browser is attached
 
 _REMOTE_URL_RE = re.compile(
     r"https://(claude\.ai/code/[^\s\x1b]+|antigravity\.google/[^\s\x1b]+"
@@ -56,6 +59,33 @@ class PtySession:
         finally:
             os.close(slave_fd)
         self.resize(120, 32)
+        # Read all the time: with nobody attached, a full terminal buffer would stop the job.
+        self._output = bytearray()
+        self._eof = False
+        self._arrived = threading.Condition()
+        self._reader = threading.Thread(target=self._drain, daemon=True)
+        self._reader.start()
+
+    def _drain(self) -> None:
+        while not self._closed:
+            try:
+                ready, _, _ = select.select([self.master_fd], [], [], 0.1)
+                if not ready:
+                    continue
+                chunk = os.read(self.master_fd, 65536)
+            except OSError:
+                chunk = b""
+            if not chunk:
+                break
+            if m := _REMOTE_URL_RE.search(chunk.decode("utf-8", errors="replace")):
+                self.remote_url = m.group(0)
+            with self._arrived:
+                self._output += chunk
+                del self._output[:-_BACKLOG]
+                self._arrived.notify_all()
+        with self._arrived:
+            self._eof = True
+            self._arrived.notify_all()
 
     @property
     def alive(self) -> bool:
@@ -77,26 +107,22 @@ class PtySession:
             fcntl.ioctl(self.master_fd, termios.TIOCSWINSZ, winsize)
 
     def read_chunk(self, size: int = 4096, timeout: float = 0.05) -> bytes | None:
-        """Non-blocking-friendly read of PTY output (returns None on timeout, b'' on EOF)."""
-        try:
-            ready, _, _ = select.select([self.master_fd], [], [], timeout)
-            if not ready:
-                return None
-            chunk = os.read(self.master_fd, size)
-            if chunk:
-                text = chunk.decode("utf-8", errors="replace")
-                m = _REMOTE_URL_RE.search(text)
-                if m:
-                    self.remote_url = m.group(0)
-            return chunk
-        except OSError:
-            return b""
+        """Take unread output (returns None on timeout, b'' on EOF)."""
+        with self._arrived:
+            if not self._output and not self._eof:
+                self._arrived.wait(timeout)
+            if self._output:
+                chunk = bytes(self._output[:size])
+                del self._output[:size]
+                return chunk
+            return b"" if self._eof else None
 
     def terminate(self) -> None:
         """Terminate the child process group and close the PTY descriptor."""
         if self._closed:  # the fd number may already belong to something else
             return
         self._closed = True
+        self._reader.join(timeout=2)  # it must not read a descriptor number used again
         if self.alive:
             with contextlib.suppress(OSError):
                 os.killpg(os.getpgid(self.proc.pid), signal.SIGTERM)

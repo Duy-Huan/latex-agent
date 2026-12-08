@@ -150,8 +150,11 @@ jobs:
             /usr/lib/leafgit/leafgit/web/static/index.html \
             /usr/lib/leafgit/bin/overleaf \
             /usr/lib/leafgit/bin/notebooklm \
-            /usr/lib/leafgit/node_modules/overleaf-cli/bin/overleaf.mjs \
-            /usr/lib/leafgit/vendor/notebooklm/notebooklm_cli.py \
+            /usr/lib/leafgit/plugins/overleaf/overleaf-cli/bin/overleaf.mjs \
+            /usr/lib/leafgit/plugins/overleaf/patch.py \
+            /usr/lib/leafgit/plugins/overleaf/plugin.json \
+            /usr/lib/leafgit/plugins/notebooklm/vendor/notebooklm/notebooklm_cli.py \
+            /usr/lib/leafgit/plugins/notebooklm/plugin.json \
             /usr/share/leafgit/global-skills/install-global-skills.sh \
             /usr/share/leafgit/global-skills/paper-workflow-orchestrator/SKILL.md; do
             if ! grep -Fxq "$expected" <<< "$FILES"; then
@@ -188,6 +191,10 @@ jobs:
           # Without a sign-in it exits 1; saying so proves it and its modules load.
           { /usr/lib/leafgit/bin/overleaf projects 2>&1 || true; } | grep -q 'Not authenticated'
           /usr/lib/leafgit/bin/notebooklm --version
+          lgit --version
+          lgit plugin list
+          # A plugin updated from its own project must go with the package too.
+          mkdir -p /var/lib/leafgit/plugins/notebooklm
           lgit up
           curl -fsS http://127.0.0.1:8765/ >/dev/null
           # A module in the home folder must not replace a real one.
@@ -196,7 +203,8 @@ jobs:
           curl -fsS http://127.0.0.1:8765/api/projects >/dev/null
           lgit down
           dnf remove -y leafgit
-          test ! -e /usr/lib/leafgit/lgit.py
+          test ! -e /usr/lib/leafgit
+          test ! -e /var/lib/leafgit
 
   release:
     name: Auto Tag & GitHub Release
