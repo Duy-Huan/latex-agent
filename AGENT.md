@@ -56,6 +56,7 @@ Git-ignored files never go to Overleaf (except PDF figures included via `\includ
 
 ## 3. Mandatory Skills, PaperOrchestra, Layout Check & TikZ Rules
 
+0. **Global paper skills (if installed, see `global-skills/` in the LeafGit source):** start with `paper-workflow-orchestrator`; it brings in `academic-prose-guard`, `fact-and-citation-lock`, `latex-figure-craft`, `critical-peer-reviewer` and `git-overleaf-release-guard`. The repository's own `skills/` (including `proj-*`) override them where they differ.
 1. **Load Paper Skills FIRST (Mandatory):** Before writing or editing any section, call `list_paper_skills()` and `get_paper_skill(<skill_name>)` (e.g. `ieee_conference`, `acm_sigconf`, `thesis_monograph`, `tikz_diagram`) from `<repo>/skills/`.
 2. **Inspect Materials:** Call `orchestra_status()` and `orchestra_get_materials()` to read `.paper_materials/`.
 3. **TikZ Figures (`images/` folder — Synced to Overleaf):**

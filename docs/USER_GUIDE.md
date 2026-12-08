@@ -332,6 +332,27 @@ Trên Web UI: mở **Accounts**, mục **Links of the active paper**, chọn r�
 | `lgit review import <file.md> [--name round_1_stanford.md]` | Nạp file phản biện từ Stanford Agentic Reviewer hoặc tạp chí IEEE/Scopus vào `.paper_materials/reviews/`. |
 | `lgit review list [-p <project>]` | Liệt kê các vòng phản biện và trạng thái bảng **Point-by-Point Revision Matrix 4 cột**. |
 
+### Bộ skill viết bài toàn cục (`global-skills/`)
+
+6 skill dùng chung cho mọi dự án, cài một lần trên máy chạy agent (từ mã nguồn LeafGit):
+
+```bash
+global-skills/install-global-skills.sh          # chép vào ~/.agents/global-skills và tạo symlink cho từng agent
+global-skills/verify_global_skills.py           # kiểm tra frontmatter, bản cài và symlink (cần PyYAML)
+global-skills/verify_global_skills.py --live    # hỏi thêm CLI claude và agy xem có nhận skill (tốn ít quota)
+```
+
+| Skill | Việc |
+|---|---|
+| `paper-workflow-orchestrator` | Bắt viết theo 5 bước, nạp `proj-*` và tài liệu dự án trước |
+| `academic-prose-guard` | Văn phong, khẳng định kèm số liệu, viết tắt, ký pháp LaTeX |
+| `fact-and-citation-lock` | Số liệu khớp dữ liệu, không bịa trích dẫn, trình bày toán |
+| `latex-figure-craft` | Float, caption, booktabs, hình vector, cỡ chữ |
+| `critical-peer-reviewer` | Phản biện, kiểm tra log/PDF, chặn hack template, ghi `.paper_materials/release_gate.md` |
+| `git-overleaf-release-guard` | Dọn file build, giới hạn dung lượng, ẩn danh, chặn sync khi chưa đạt |
+
+Quy ước: repo theo chuẩn LeafGit để hình trong `images/`; repo đã dùng `image/` + `tikz_src/` (hoặc chưa có gì) theo kiểu đó. Chạy lại script cài sau khi cập nhật; bản cũ bị sửa tay được chuyển vào `~/.agents/global-skills-backup/`.
+
 ### 3.7. Chuẩn hóa repo, Git LFS & Đa thiết bị (`lgit repo`, `lgit remote`, `lgit bootstrap`, `lgit config`)
 
 | Lệnh CLI | Chức năng & Ví dụ |
