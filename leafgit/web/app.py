@@ -2049,16 +2049,18 @@ def create_app(config_dir: Path | None = None, auth_token: str | None = None) ->
 
     @fastapi_app.post("/api/notebooklm/bind")
     def notebooklm_bind_api(req: NotebookLMBindRequest) -> dict[str, Any]:
-        from leafgit.notebooklm_bridge import NotebookLMBridge
+        from leafgit.links import LinkError, link
+        from leafgit.notebooklm_bridge import NotebookLMBridge, NotebookLMError
 
         proj = _active_project()
         try:
-            res = NotebookLMBridge(proj.path).bind_notebook(
-                notebook_id=req.notebook_id, title=req.title, url=req.url
-            )
-        except ValueError as exc:
+            # The same rules as the picker: only the account's notebooks, then locked.
+            link(_registry(), proj.name, "notebooklm", req.notebook_id)
+        except LinkError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
-        return {"project": proj.name, **res}
+        except NotebookLMError as exc:
+            raise HTTPException(status_code=502, detail=str(exc)) from exc
+        return {"project": proj.name, **NotebookLMBridge(proj.path).status()}
 
     @fastapi_app.post("/api/notebooklm/sync-sources")
     async def notebooklm_sync_api(req: NotebookLMSyncRequest) -> dict[str, Any]:

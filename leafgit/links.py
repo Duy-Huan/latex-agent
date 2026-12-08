@@ -84,6 +84,8 @@ def link(
         raise LinkError(f"{proj.local_path} is not available.")
     now = current(proj)[kind]
     wanted = remote_id.strip()
+    if not wanted:
+        raise LinkError("Give the ID to link.")
     if now["locked"] and now["id"] != wanted:
         raise LinkError(
             f"'{proj.name}' is locked to {kind} '{now['title'] or now['id']}'. "

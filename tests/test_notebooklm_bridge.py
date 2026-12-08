@@ -186,12 +186,14 @@ def test_notebooklm_mcp_web_and_cli(tmp_path: Path, monkeypatch: Any) -> None:
     client = TestClient(create_app(config_dir=cfg_dir))
     assert client.get("/api/notebooklm/status").status_code == 200
     assert client.post("/api/notebooklm/bind", json={"notebook_id": ""}).status_code == 400
-    assert (
-        client.post(
-            "/api/notebooklm/bind", json={"notebook_id": "nb-web-1", "title": "Web NB"}
-        ).status_code
-        == 200
-    )
+    with monkeypatch.context() as account:
+        account.setattr(
+            NotebookLMBridge, "list_notebooks", lambda self: [{"id": "nb-web-1", "title": "Web NB"}]
+        )
+        NotebookLMBridge(Path(_resolve_project(None).path)).set_lock(False)
+        assert (
+            client.post("/api/notebooklm/bind", json={"notebook_id": "nb-web-1"}).status_code == 200
+        )
     assert (
         client.post("/api/notebooklm/sync-sources", json={"sync_bib_urls": True}).status_code == 200
     )

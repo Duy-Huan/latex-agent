@@ -2635,8 +2635,9 @@
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ notebook_id, title }),
       });
-      if (!res.ok) return showToast('Failed to bind NotebookLM', true);
-      showToast(`Bound NotebookLM: ${title || notebook_id}`);
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok) return showToast(typeof body.detail === 'string' ? body.detail : 'Failed to bind NotebookLM', true);
+      showToast(`Linked and locked: ${body.notebook_title || notebook_id}`);
       await loadNotebookLMStatus();
     }
 

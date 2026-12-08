@@ -155,6 +155,17 @@ def test_web_api_lists_links_and_unlocks(
     assert client.delete("/api/links/overleaf/lock").json()["current"]["locked"] is False
     assert client.get("/api/links/dropbox").status_code == 422
 
+    bind = "/api/notebooklm/bind"
+    assert client.post(bind, json={"notebook_id": "made-up"}).status_code == 400
+    assert client.post(bind, json={"notebook_id": "nb_1"}).json()["locked"] is True
+    assert client.post(bind, json={"notebook_id": "nb_2"}).status_code == 400
+
+    def unreachable(self: NotebookLMBridge, args: list[str], timeout: int = 60) -> str:
+        raise NotebookLMError("offline")
+
+    monkeypatch.setattr(NotebookLMBridge, "_run_cli", unreachable)
+    assert client.post(bind, json={"notebook_id": "nb_1"}).status_code == 502
+
     def offline(self: OverleafClient) -> list[dict[str, Any]]:
         raise OverleafCommandError("offline")
 
