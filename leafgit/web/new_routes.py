@@ -1,0 +1,48 @@
+"""`/api/templates` and `/api/projects/new`: the Web UI side of `lgit new`."""
+
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Any
+
+from fastapi import APIRouter, HTTPException
+from pydantic import BaseModel
+
+from leafgit.registry import get_default_config_dir
+from leafgit.scaffold import ScaffoldError, create_project, list_templates
+
+
+class NewProjectRequest(BaseModel):
+    name: str
+    parent: str
+    template: str | None = None
+    overleaf_id: str | None = None
+    memory: bool = True
+
+
+def new_router(config_dir: Path | None) -> APIRouter:
+    router = APIRouter()
+
+    def _config() -> Path:
+        return config_dir or get_default_config_dir()
+
+    @router.get("/api/templates")
+    def templates_api() -> dict[str, Any]:
+        # `parent` is the home folder of the computer that creates the project.
+        return {"templates": list_templates(_config()), "parent": str(Path.home())}
+
+    @router.post("/api/projects/new", status_code=201)
+    def new_project_api(req: NewProjectRequest) -> dict[str, str]:
+        try:
+            return create_project(
+                req.name.strip(),
+                Path(req.parent.strip()),
+                _config(),
+                req.template or None,
+                (req.overleaf_id or "").strip() or None,
+                req.memory,
+            )
+        except ScaffoldError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    return router

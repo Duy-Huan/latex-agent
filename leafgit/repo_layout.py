@@ -87,6 +87,8 @@ _DATA_SUFFIXES = (
     ".parquet",
 )
 _SOURCE_SUFFIXES = (".tex", ".bib", ".cls", ".sty", ".bst")
+# written at the top level by `lgit issue export-rebuttal`
+_GENERATED_TEX = ("response_to_reviewers.tex", "manuscript_diff.tex")
 _STANDARD_DIRS = {"sections", "chapters", "frontmatter", "appendices", "tables", "images", DATA_DIR}
 _PLAIN_NAME = re.compile(r"[A-Za-z0-9._/+-]+")
 _COMMENT = re.compile(r"(?<!\\)%.*")
@@ -380,7 +382,7 @@ def check_layout(root: Path, main_tex: str = "main.tex") -> list[Finding]:
             warning(rel, "latexmkrc runs code; LeafGit does not let it be edited")
         if not _PLAIN_NAME.fullmatch(rel):
             warning(rel, "use only unaccented letters, digits, '.', '_', '-' in names")
-        if len(parts) == 1 and suffix == ".tex" and rel != main_tex:
+        if len(parts) == 1 and suffix == ".tex" and rel not in (main_tex, *_GENERATED_TEX):
             warning(
                 rel, "move sections into sections/ (a thesis: chapters/) and figures into images/"
             )
