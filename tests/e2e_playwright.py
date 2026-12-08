@@ -746,4 +746,12 @@ if __name__ == "__main__":
         default=Path(os.environ.get("SCREENSHOTS_DIR", "artifacts")),
     )
     args = parser.parse_args()
-    run_e2e(args.screenshots_dir)
+    # Terminals run in tmux: keep this run away from the developer's own sessions.
+    with tempfile.TemporaryDirectory(prefix="lgit-e2e-tmux-") as tmux_dir:
+        os.environ["TMUX_TMPDIR"] = tmux_dir
+        os.environ.pop("TMUX", None)
+        try:
+            run_e2e(args.screenshots_dir)
+        finally:
+            if shutil.which("tmux"):
+                subprocess.run(["tmux", "-L", "leafgit", "kill-server"], capture_output=True)
