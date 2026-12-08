@@ -369,6 +369,10 @@ class GitManager:
         if not clean_branch:
             raise GitError("Branch name cannot be empty.")
         _reject_option(clean_branch)
+        if self.run_raw(
+            ["rev-parse", "--verify", "--quiet", f"{clean_branch}^{{commit}}"]
+        ).returncode:
+            raise GitError(f"No such branch: '{clean_branch}'.")
         backup_sha = self.auto_backup(label=f"pre-merge-{clean_branch}")
         message = f"merge(leafgit): integrate worktree branch '{clean_branch}'"
         proc = self.run_raw(["merge", "--no-ff", clean_branch, "-m", message])

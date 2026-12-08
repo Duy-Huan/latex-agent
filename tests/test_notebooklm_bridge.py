@@ -22,7 +22,7 @@ from leafgit.mcp_server import (
     notebooklm_status,
     notebooklm_sync_sources,
 )
-from leafgit.notebooklm_bridge import NotebookLMBridge, NotebookLMError, _extract_bib_urls
+from leafgit.notebooklm_bridge import NotebookLMBridge, _extract_bib_urls
 from leafgit.registry import ProjectRegistry
 from leafgit.skills_manager import CORE_MCP_SKILLS
 from leafgit.web.app import create_app
@@ -87,8 +87,7 @@ def test_notebooklm_bridge_full_lifecycle(tmp_path: Path, monkeypatch: Any) -> N
         bridge.sync_sources()
     with pytest.raises(ValueError, match="Question cannot be empty"):
         bridge.query("   ")
-    with pytest.raises(ValueError, match="No NotebookLM"):
-        bridge.query("What is the baseline?")
+    assert bridge.query("What is the baseline?").backend == "local-files"
 
     # Bind notebook 1-to-1
     st1 = bridge.bind_notebook("nb-icml-2026", title="ICML 2026 Refs")
@@ -96,8 +95,7 @@ def test_notebooklm_bridge_full_lifecycle(tmp_path: Path, monkeypatch: Any) -> N
     assert st1["notebook_url"] == "https://notebooklm.google.com/notebook/nb-icml-2026"
 
     # Missing CLI error on query & sync
-    with pytest.raises(NotebookLMError, match="not found"):
-        bridge.query("What is the transformer complexity?")
+    assert "not found" in bridge.query("What is the transformer complexity?").degraded
     sync_err = bridge.sync_sources(sources=["https://example.com/p1.pdf"])
     assert len(sync_err["errors"]) >= 1
 
@@ -157,9 +155,8 @@ def test_notebooklm_bridge_full_lifecycle(tmp_path: Path, monkeypatch: Any) -> N
     q_plain = bridge.query("plain-text question", use_cache=False)
     assert q_plain.citations == ["[1]", "[2]"]
 
-    # CLI failure raises NotebookLMError
-    with pytest.raises(NotebookLMError, match="cookie expired"):
-        bridge.query("fail-cmd question", use_cache=False)
+    # A CLI failure falls back to the repo's own files
+    assert "cookie expired" in bridge.query("fail-cmd question", use_cache=False).degraded
 
 
 def test_notebooklm_mcp_web_and_cli(tmp_path: Path, monkeypatch: Any) -> None:

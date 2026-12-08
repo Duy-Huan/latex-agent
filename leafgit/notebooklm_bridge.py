@@ -12,6 +12,7 @@ from typing import Any
 
 from pydantic import BaseModel, Field
 
+from leafgit.export import local_references
 from leafgit.fsutil import atomic_write_text
 from leafgit.materials import MATERIALS_DIR_NAME
 
@@ -61,6 +62,17 @@ def _format_citation(item: Any, titles_by_id: dict[str, str]) -> str:
     return str(item)
 
 
+# notebooklm-py says "run notebooklm login", a command LeafGit does not put on PATH.
+NOTEBOOKLM_SIGN_IN = (
+    "NotebookLM is not signed in, or the session expired. "
+    "Sign in under Settings > Accounts in the Web UI."
+)
+NO_NOTEBOOK = (
+    "No NotebookLM notebook is linked. The author picks it under Settings > Active paper "
+    "in the Web UI, or with `lgit link notebooklm`."
+)
+
+
 class NotebookLMError(Exception):
     """Raised when notebooklm-py CLI is missing, unauthenticated, or fails."""
 
@@ -86,6 +98,7 @@ class NotebookLMQueryResult(BaseModel):
     notebook_id: str
     backend: str = "notebooklm-py"
     cached: bool = False
+    degraded: str = ""  # why NotebookLM was not asked; `answer` then quotes local files
     timestamp: str = Field(default_factory=lambda: datetime.now(UTC).isoformat())
 
 
@@ -209,8 +222,8 @@ class NotebookLMBridge:
         bin_path = self._cli_path()
         if not bin_path:
             raise NotebookLMError(
-                f"'{self.cli_binary}' CLI not found. Install via `pip install notebooklm-py` "
-                "and run `notebooklm login`."
+                f"'{self.cli_binary}' CLI not found. It comes with the LeafGit RPM; "
+                "from a source checkout run `pip install -e '.[notebooklm]'`."
             )
         try:
             proc = subprocess.run(
@@ -229,6 +242,9 @@ class NotebookLMBridge:
             raise NotebookLMError(f"Failed to execute '{self.cli_binary}': {exc}") from exc
         if proc.returncode != 0:
             err = (proc.stderr or proc.stdout or f"{self.cli_binary} failed").strip()
+            said = f"{proc.stdout}\n{proc.stderr}"
+            if "AUTH_REQUIRED" in said or "notebooklm login" in said:
+                err = NOTEBOOKLM_SIGN_IN
             raise NotebookLMError(err)
         return proc.stdout.strip()
 
@@ -457,8 +473,18 @@ class NotebookLMBridge:
 
         already = {item["source"] for item in cfg.synced_sources}
         already_urls = {item.get("url", "") for item in cfg.synced_sources if item.get("url")}
+        # Files the notebook already holds, pulled from it or added from another folder: they
+        # are known by name only, so uploading ours would make a second copy.
+        by_name: dict[str, list[dict[str, str]]] = {}
+        for item in cfg.synced_sources:
+            if item.get("remote_id") and not item.get("url") and item["source"] not in candidates:
+                by_name.setdefault(item.get("title", ""), []).append(item)
         for src in dict.fromkeys(candidates):
             if src in already or src in already_urls:
+                skipped.append(src)
+                continue
+            if not src.startswith("http") and (same := by_name.get(Path(src).name)):
+                same.pop().update(source=src, origin="local")
                 skipped.append(src)
                 continue
             if src.startswith("-"):
@@ -505,7 +531,7 @@ class NotebookLMBridge:
             raise ValueError("direction must be one of: both, pull, push.")
         cfg = self._load_config()
         if not cfg.notebook_id:
-            raise ValueError("No NotebookLM notebook bound. Call notebooklm_bind first.")
+            raise ValueError(NO_NOTEBOOK)
 
         pulled: list[dict[str, str]] = []
         removed_remote: list[str] = []
@@ -576,6 +602,23 @@ class NotebookLMBridge:
             "total_synced": len(cfg.synced_sources),
         }
 
+    def _local_answer(self, question: str, reason: str) -> NotebookLMQueryResult:
+        """Writing goes on without NotebookLM: quote the repo's own references."""
+        text, files = local_references(self.repo_path, question)
+        found = text or "There is no .bib file or REFERENCES.md in this paper yet."
+        return NotebookLMQueryResult(
+            question=question,
+            answer=(
+                f"NotebookLM is unavailable: {reason[:300]}\n"
+                "These are excerpts of local files, not an answer. Check them yourself.\n\n"
+                f"{found}"
+            ),
+            citations=files,
+            notebook_id="",
+            backend="local-files",
+            degraded=reason[:300],
+        )
+
     def query(self, question: str, use_cache: bool = True) -> NotebookLMQueryResult:
         """Ask the bound NotebookLM notebook via `notebooklm ask --json` with local Q&A cache."""
         clean_q = question.strip()
@@ -583,7 +626,7 @@ class NotebookLMBridge:
             raise ValueError("Question cannot be empty.")
         cfg = self._load_config()
         if not cfg.notebook_id:
-            raise ValueError("No NotebookLM notebook bound. Call notebooklm_bind first.")
+            return self._local_answer(clean_q, NO_NOTEBOOK)
 
         norm_q = _normalize_question(clean_q)
         cache = self._load_cache()
@@ -600,7 +643,10 @@ class NotebookLMBridge:
             if clean_q.startswith("-")
             else ["ask", clean_q, "--notebook", cfg.notebook_id, "--json"]
         )
-        raw_out = self._run_cli(ask_args, timeout=_ASK_TIMEOUT)
+        try:
+            raw_out = self._run_cli(ask_args, timeout=_ASK_TIMEOUT)
+        except NotebookLMError as exc:
+            return self._local_answer(clean_q, str(exc))
         answer = raw_out
         citations: list[str] = []
         titles_by_id = {

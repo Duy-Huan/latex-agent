@@ -1,0 +1,144 @@
+# QA-QC LeafGit
+
+## Quy ước
+
+- Hai mức kiểm, ghi riêng:
+  - **Trước release:** test tự động và chạy thử từ mã nguồn trong thư mục cách ly (không có tài khoản thật). Chỉ để bắt lỗi sớm.
+  - **Bản cài:** gói tải từ GitHub Release, cài trong toolbox `ai-agents`, tài khoản thật. Chỉ mức này mới tính là đạt.
+- Trạng thái: `ĐẠT`, `LỖI` (kèm mã), `CHỜ` (cần người dùng), `-` chưa chạy.
+- Chỉ ghi vào project Overleaf `test`, notebook thử do người dùng chọn và repo `leafgit-test*`. Ca "phải bị từ chối" dùng ID bịa.
+- Không ghi token, cookie hay mật khẩu vào file này.
+- Vòng lặp: ghi lỗi → sửa kèm test → `dev` → agent nhánh main review và release → `lgit update` → chạy lại **toàn bộ** cột "Bản cài".
+- Hoàn thành khi mọi ca đều `ĐẠT` trên cùng một bản release và không còn lỗi mở.
+
+## 1. Luồng sử dụng hoàn chỉnh
+
+Mỗi luồng đi từ đầu đến cuối như người dùng thật.
+
+| Mã | Luồng | Các bước | Trước release (1.9.0) | Bản cài |
+|---|---|---|---|---|
+| F01 | Máy mới | Tải RPM, đối chiếu sha256, `sudo dnf install`, `lgit up`, nối agent, mở Web UI | - | CHỜ |
+| F02 | Bài mới | `git init`, `lgit repo init`, `lgit register`, viết, biên dịch, `repo check`, commit | ĐẠT | - |
+| F03 | Bài có sẵn | `lgit bootstrap` hoặc Open Project, bố cục chỉ thêm file thiếu | ĐẠT (CLI), - (zenity) | - |
+| F04 | Liên kết | Đăng nhập, `lgit link overleaf`, `lgit link notebooklm`, khóa | CHỜ | CHỜ |
+| F05 | Viết hằng ngày | Sửa trên Web IDE, tìm/thay, biên dịch, diff trực tiếp, hoàn tác, commit | ĐẠT | - |
+| F06 | Viết cùng agent | Claude CLI đọc, sửa, biên dịch, kiểm tra qua MCP | - | - |
+| F07 | Đồng bộ | `lgit sync` hai chiều với Overleaf và GitHub | CHỜ | CHỜ |
+| F08 | Phản biện | Nạp nhận xét, bảng ý kiến, sửa theo vùng chọn, xuất thư giải trình | ĐẠT | - |
+| F09 | Nộp bài khi Overleaf hỏng | Biên dịch, commit, `lgit export-zip`, tải zip lên Overleaf | ĐẠT (trừ bước tải lên) | - |
+| F10 | NotebookLM hỏng | `lgit nlm ask` trả lời từ `.bib` và `REFERENCES.md`, ghi rõ lý do | ĐẠT | - |
+| F11 | Máy thứ hai | `bootstrap`, hydrate phiên agent, vai trò node | - | - |
+| F12 | Cập nhật | Settings báo bản mới, `lgit update`, server khởi động lại, dữ liệu còn | - | - |
+| F13 | Gỡ và cài lại | Làm đúng mục Uninstall trong README rồi cài lại | - | CHỜ |
+
+## 2. Nhánh theo nhóm chức năng
+
+Cột "Nhánh phải kiểm" gồm cả đường lỗi.
+
+| Mã | Nhóm | Lệnh / thao tác | Nhánh phải kiểm | Trước release | Bản cài |
+|---|---|---|---|---|---|
+| I02 | Cài đặt | `lgit --help`, `info`, công cụ đi kèm | Không có cảnh báo lạ | ĐẠT | - |
+| S01 | Server | `up`, `down`, `info`, `logs`, `ui` | Chạy lặp, đổi version, cổng bận, cổng sai, đang sync thì không dừng; chỉ nghe 127.0.0.1 | ĐẠT | - |
+| S02 | Server | Đóng terminal đã chạy `up` | Server vẫn sống | - | - |
+| P01 | Project | `register`, `unregister`, `ps`, `project add/list/use/remove`, `status`, `config` | Không phải Git repo, tên sai, thư mục không tồn tại, project không có | ĐẠT | - |
+| P02 | Project | Open Project | zenity, đường dẫn tuyệt đối, hủy chọn, đường dẫn sai | ĐẠT (trừ zenity) | - |
+| A01 | GitHub | `auth status`, `auth github` | Đã đăng nhập, chưa đăng nhập, hủy; ngắt kết nối | - | - |
+| A02 | Overleaf | Firefox, `auth overleaf`, `login` | Cookie đúng, cookie sai (không ghi đè cookie cũ), hết hạn | ĐẠT (cookie sai) | CHỜ |
+| A03 | NotebookLM | Firefox, `auth notebooklm` | Đăng nhập, hủy, hết hạn | - | CHỜ |
+| L01 | Liên kết | `link`, `unlock`, `overleaf list`, `nlm bind/list`, Settings | Khóa; đổi project xóa trạng thái sync; không có terminal thì từ chối; MCP không link được | ĐẠT (nhánh từ chối) | CHỜ |
+| C01 | Biên dịch | CLI, UI, MCP; 4 engine; tiếng Việt; TikZ | Lỗi báo đúng file và dòng, engine sai, thiếu file | ĐẠT | - |
+| R01 | Bố cục | `repo init/check/init-lfs` | paper và thesis, không ghi đè, `--strict`, `--all` | ĐẠT | - |
+| Y01 | Sync | `pull`, `push`, `sync`, `daemon`, `monitor` | Hai chiều, có tiếng Việt, `--dry-run`, `--force` | ĐẠT (giả lập) | CHỜ |
+| Y02 | Sync | Sửa cùng một dòng hai phía | Dừng, không mất nội dung | ĐẠT (giả lập) | CHỜ |
+| Y03 | Sync | File mới trong thư mục mới, file xóa, `others/`, file bị ignore, file > 2 MB | Đúng luật | ĐẠT (giả lập) | CHỜ |
+| Y04 | Sync | Overleaf không dùng được | Vẫn đẩy GitHub, báo lỗi dễ hiểu, `export-zip` (không ghi đè, không ghi vào repo) | ĐẠT | - |
+| G01 | Git | commit, push, `worktrees`, merge nhánh | Nhánh không tồn tại, xung đột, không có remote | ĐẠT | - |
+| B01 | Tài liệu tham khảo | `bib list/verify/normalize/enrich/search/read` | Thiếu `.bib`, key thiếu, bị giới hạn (429, CAPTCHA) | ĐẠT (dịch vụ ngoài đang chặn nên chưa kiểm được kết quả thành công) | - |
+| O01 | Vật liệu, Orchestra | `materials *`, `orchestra *` | Loại sai, đường dẫn ngoài repo | ĐẠT | - |
+| K01 | Skills | `skills *`, bộ skill toàn cục | Skill khóa không xóa được; cài, `--live`, gỡ | ĐẠT (theo repo), - (toàn cục) | - |
+| V01 | Phản biện | `review *`, sửa theo vùng chọn | Đã áp dụng thì không áp dụng/từ chối lại; file đã đổi thì dừng | ĐẠT | - |
+| N01 | NotebookLM | `nlm status/sync/ask`, ghi chú, nguồn | Chưa liên kết, lỗi đăng nhập, trả lời thật | ĐẠT (nhánh lỗi) | CHỜ |
+| T01 | Phiên agent | `remote init-hooks/list/open/publish` | URL không phải http(s), phiên Claude thật | ĐẠT (nhánh lỗi) | - |
+| E01 | Orca | `orca *` | Chưa cấu hình, URL sai, bridge thật | ĐẠT (nhánh lỗi) | - |
+| W01 | Web IDE | 7 tab, Settings, file mới/sửa/upload/xóa, PDF, terminal, giao diện sáng và tối | Không lỗi console; nội dung repo không chạy như HTML | ĐẠT | - |
+| W02 | Bảo vệ web | Origin lạ, Host lạ, token, đường dẫn thoát repo, `.git/` | Bị từ chối | ĐẠT | - |
+| M01 | Agent (stdio) | `lgit mcp`, `mcp-config` | Phiên Claude CLI thật | ĐẠT (gọi trực tiếp) | - |
+| M02 | Agent (HTTP) | `/mcp?agent=` | Kết nối, audit log | - | - |
+| U01 | Cập nhật | `update`, `--check`, `--no-tex` | sha256 sai, không có bản mới, gói TeX Live đang chờ hoặc không kiểm được | ĐẠT (giả lập) | - |
+| X01 | Gỡ cài | `dnf remove` | Gỡ sạch gói; repo và đăng nhập `gh` còn | - | CHỜ |
+
+## 3. Độ phủ đã chạy (trước release 1.9.0)
+
+| Phần | Đã chạy | Ghi chú |
+|---|---|---|
+| Test tự động | 398 test, coverage 100% `leafgit/` | `overleaf`, `notebooklm`, `gh`, `dnf` là giả lập |
+| E2E trình duyệt | `tests/e2e_playwright.py` đạt | |
+| CLI | 69/69 lệnh được gọi (`auth notebooklm` thêm sau, chỉ có test tự động) | Lệnh cần đăng nhập chỉ chạy nhánh lỗi |
+| MCP | 57/57 tool được gọi | Như trên |
+| Web API | 124/125 route được gọi | Chưa gọi `DELETE /api/auth/github` (tránh đăng xuất `gh` thật) |
+| Luồng bấm trên UI | 18/18 đạt | |
+
+"Được gọi" nghĩa là đã chạy ít nhất một nhánh mà không có traceback hay HTTP 500; không có nghĩa mọi tham số đã được thử.
+
+## 3b. Tài khoản thật (2026-12-08)
+
+Chạy với project Overleaf `test`, repo `leafgit-sync-test` và notebook `leafgit-test`. Chưa tính vào cột "Bản cài" của 1.9.0.
+
+| Ca | Nội dung | Mã chạy | Kết quả |
+|---|---|---|---|
+| A02, A03 | Đăng nhập Overleaf và NotebookLM bằng Firefox | Bản cài 1.8.0 | ĐẠT |
+| L01 | Liên kết và khóa project Overleaf qua Web API | Bản cài 1.8.0 | ĐẠT |
+| Y01 | `pull` khớp từng byte; `sync` đẩy thư mục mới, tiếng Việt, không gửi `others/`; kéo sửa đổi từ Overleaf | Bản cài 1.8.0 | ĐẠT, lộ lỗi Q31 |
+| Y02 | Sửa cùng dòng hai phía: dừng, hai bản còn nguyên; giải quyết theo hướng dẫn rồi sync | Bản cài 1.8.0 | ĐẠT |
+| Y01 | Sửa chỉ trên Overleaf thì không gửi ngược (Q31) | Mã nguồn 1.9.0 | ĐẠT |
+| Y03 | Xóa file ở máy thì xóa trên Overleaf; project trở về giống hệt bản sao lưu | Mã nguồn 1.9.0 | ĐẠT |
+| L01, N01 | Liên kết và khóa notebook; `nlm sync`, `nlm ask` trả lời thật kèm trích dẫn | Bản cài 1.8.0 | ĐẠT, lộ lỗi Q32 |
+| N01 | Mất danh sách nguồn ở máy rồi `nlm sync`: không tải trùng (Q32) | Mã nguồn 1.9.0 | ĐẠT |
+
+Chưa chạy thật: `push --force`, `daemon`, đẩy GitHub trong cùng lần sync, file > 2 MB, ảnh.
+
+## 4. Lỗi
+
+Mức: A = mất dữ liệu hoặc lỗ hổng, B = tính năng hỏng, C = khó hiểu hoặc hiển thị. Đã sửa nghĩa là sửa trong 1.9.0 kèm test, **chưa** kiểm lại trên bản cài.
+
+### 4.1. Đã sửa
+
+| Mã | Ca | Mức | Mô tả | Trạng thái |
+|---|---|---|---|---|
+| Q01 | W02 | A | Nội dung repo (commit message, tên file, nhánh, phản hồi review) được chèn thẳng vào HTML của Web IDE, nơi có terminal | Đã sửa |
+| Q02 | M01 | A | MCP ghi được vào `.git/` (hooks), `.claude/`, `.leafgit/` | Đã sửa |
+| Q03 | T01 | A | Lưu được URL `javascript:` làm link phiên remote | Đã sửa |
+| Q04 | F05 | A | Thay thế toàn bộ bằng mẫu khớp chuỗi rỗng (regex như `x*`, hoặc gọi API với ô tìm rỗng) làm hỏng file | Đã sửa |
+| Q05 | O01 | A | Đăng ký hình, ghim file trỏ ra ngoài repo | Đã sửa |
+| Q06 | V01 | B | Từ chối một sửa đổi đã áp dụng được ghi là "rejected" dù file đã đổi; áp dụng lần hai báo sai lý do | Đã sửa |
+| Q07 | C01 | B | Tiêu đề và TikZ tiếng Việt không biên dịch được | Đã sửa |
+| Q08 | M01 | B | `switch_project` báo lỗi / HTTP 500 | Đã sửa |
+| Q09 | M01 | B | Không có tool liệt kê file | Đã sửa (`list_project_files`) |
+| Q10 | N01 | B | Thông báo chỉ tới tool không tồn tại (`notebooklm_bind`) | Đã sửa |
+| Q11 | A02 | B | Lỗi đăng nhập bảo chạy lệnh không có trên PATH, in JSON thô | Đã sửa |
+| Q12 | B01 | B | Bị giới hạn mà không báo (Semantic Scholar 429, trang xác minh của Google Scholar báo "không tìm thấy") | Đã sửa |
+| Q13 | B01 | B | Thiếu `.bib` mà báo mọi trích dẫn hợp lệ; tạo `bib_knowledge.json` rỗng | Đã sửa |
+| Q14 | C01 | B | Engine sai gây traceback / HTTP 500; auto-fix phản biện HTTP 500 | Đã sửa |
+| Q15 | V01 | B | Nhận xét lưu không có đuôi `.md` thì không hiện | Đã sửa |
+| Q16 | P01 | B | Nhận thư mục project không tồn tại; chu kỳ daemon âm | Đã sửa |
+| Q17 | F02 | B | Web không thêm được project nếu không có Overleaf ID | Đã sửa |
+| Q18 | S01 | C | Cổng bị chương trình không phải web chiếm thì báo lỗi chung chung; `up --port 0` gây hiểu nhầm | Đã sửa |
+| Q19 | I02 | C | Cảnh báo pydantic trong log server | Đã sửa |
+| Q20 | G01 | C | Merge nhánh không tồn tại báo "xung đột" | Đã sửa |
+| Q21 | E01 | C | Nhận URL bridge Orca sai | Đã sửa |
+| Q22 | W01 | C | Giao diện sáng không đều | Đã sửa |
+| Q23 | W01 | C | Terminal web xuống dòng sai độ rộng | Đã sửa |
+| Q24 | W01 | C | File `.xdv` hiện trong cây file | Đã sửa |
+| Q31 | Y01 | B | File vừa kéo từ Overleaf bị gửi ngược lại: báo sai số file đã đẩy và ghi thừa lên Overleaf | Đã sửa, đã kiểm thật |
+| Q32 | N01 | B | Tài liệu đã có trong notebook bị tải lên lần nữa thành bản trùng (liên kết lại, máy thứ hai) | Đã sửa, đã kiểm thật |
+
+### 4.2. Còn mở
+
+| Mã | Ca | Mức | Mô tả |
+|---|---|---|---|
+| Q25 | M01 | C | `grep_project`: cột tính theo dòng gốc, nội dung trả về đã cắt khoảng trắng |
+| Q26 | C01 | C | `raw_log_excerpt` có thể bắt đầu giữa từ |
+| Q27 | B01 | C | `list_references` trả `raw_bibtex` đã định dạng lại |
+| Q28 | M01 | C | Một số mô tả tool khó hiểu; chưa có tool liệt kê review và sửa theo vùng chọn |
+| Q29 | M01 | C | MCP `serverInfo.version` là version của thư viện, không phải của LeafGit |
+| Q30 | W01 | C | Còn mã JavaScript không dùng (model pool, ghim ngữ cảnh) |

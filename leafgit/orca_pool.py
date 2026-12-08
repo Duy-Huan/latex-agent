@@ -465,7 +465,8 @@ class OrcaPoolClient:
         url = cfg.bridge_url.strip().rstrip("/")
         if not url:
             raise OrcaPoolError(
-                "External Orca Bridge URL is not configured. Set it in Tab 5 (⚙ Orca Bridge) "
+                "External Orca Bridge URL is not configured. Set it in the Sessions tab "
+                "(⚙ Orca Bridge) "
                 "or run `lgit orca connect http://ai-agents:8766`."
             )
         return url
@@ -510,7 +511,12 @@ class OrcaPoolClient:
         """Update Orca Pool connection settings and toggle state."""
         cfg = self._load_config()
         if bridge_url is not None:
-            cfg.bridge_url = bridge_url.strip().rstrip("/")
+            clean = bridge_url.strip().rstrip("/")
+            if clean and not clean.lower().startswith(("http://", "https://")):
+                raise ValueError(
+                    f"The Orca bridge URL must start with http:// or https://: {clean}"
+                )
+            cfg.bridge_url = clean
         if auth_token is not None:
             cfg.auth_token = auth_token.strip()
         if enabled is not None:

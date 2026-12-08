@@ -56,6 +56,10 @@ CI (Python 3.12, minimum 3.11) runs lint, `mypy leafgit`, shellcheck and the glo
 - **Web**: all routes are closures inside `create_app(config_dir, auth_token)`. `LEAFGIT_AUTH_TOKEN` protects `/api/*`, `/mcp`, and `/mcp/*` through HTTP middleware. That middleware does not cover WebSockets: `/ws/pty` and `/ws/events` check the token and the `Origin` header themselves. The middleware also rejects cross-origin state-changing requests and, without a token, unknown public host names (`LEAFGIT_ALLOWED_HOSTS`).
 - **Frontend**: one file, `web/static/index.html`, with no build step. Tailwind, CodeMirror, PDF.js and xterm load from CDNs.
 
+### Graceful degradation (`tests/test_degradation.py`)
+
+Overleaf and NotebookLM go through unofficial tools, so their failure must never stop the MCP server, compiling or Git. `sync_bidirectional` still pushes GitHub when Overleaf cannot be read; `export.py` provides `export_zip` (`lgit export-zip`, MCP `export_zip`, `/api/export-zip`) as the manual route; `NotebookLMBridge.query` answers from local `.bib` files and `REFERENCES.md` and sets `degraded`.
+
 ### Links (`leafgit/links.py`, tested in `tests/test_links.py`)
 
 Which Overleaf project and NotebookLM notebook a paper uses is picked by the author from the account's own list and then locked (`ProjectConfig.overleaf_locked`, `NotebookLMConfig.locked`). LeafGit never creates either. Keep it that way: no MCP tool may link, unlock or create, and the CLI commands `link`/`unlock` require a terminal. Changing the Overleaf project drops the sync state and `leafgit/overleaf-remote`.
@@ -67,7 +71,7 @@ LeafGit runs directly in a Fedora Toolbx next to the agent CLIs: no host install
 - **RPM (`nfpm.yaml`, `packaging/build_rpm.sh`)**: noarch, everything under `/usr/lib/leafgit`, `packaging/lgit.py` as `/usr/bin/lgit`. Dependencies are Fedora packages named in `nfpm.yaml` (a new Python dependency must be added there too); only `notebooklm-py` and the patched `overleaf-cli` are bundled. `dnf remove leafgit` is the uninstaller.
 - **Server (`leafgit/server.py`, `tests/test_server.py`)**: `lgit up`/`down` run `lgit ui` as a background process on 127.0.0.1, without systemd (the toolbox would reach the host's). `down` holds the `sync-*.lock` files first; `up` restarts a server of another version and runs Python with `-P` so files in the home folder cannot shadow libraries. `setup_env` adds the bundled tools to `PATH` and drops `PYTHONPATH` so compiles and terminals do not import LeafGit's libraries.
 - **Desktop (`leafgit/desktop.py`, `tests/test_desktop.py`)**: GitHub sign-in is `gh auth login` device flow only (no PAT input), using the user's own `gh` and Git config. Overleaf/NotebookLM open the host Firefox via `flatpak-spawn` with the profile `~/.local/share/leafgit/firefox`; cookies are tested in a temporary directory before replacing stored ones. Open Project uses `zenity` or an absolute path.
-- **Updates (`leafgit/updates.py`, `tests/test_updates.py`)**: the Web UI only reports a newer release; `lgit update` verifies the sha256 and runs `sudo dnf install` in a terminal.
+- **Updates (`leafgit/updates.py`, `tests/test_updates.py`)**: the Web UI only reports a newer release; `lgit update` verifies the sha256 and runs `sudo dnf install` in a terminal, then upgrades the `texlive*` packages (`--no-tex`). TeX Live is deliberately not pinned.
 
 ### Repo layout (`leafgit/repo_layout.py`, tested in `tests/test_repo_layout.py`)
 

@@ -40,6 +40,30 @@ app = typer.Typer(
     help="LeafGit: Local-first LaTeX authoring, GitHub version control, and Overleaf Free sync.",
     no_args_is_help=True,
 )
+
+
+def _print_version(wanted: bool) -> None:
+    if wanted:
+        from leafgit import __version__
+
+        typer.echo(f"LeafGit {__version__}")
+        raise typer.Exit()
+
+
+@app.callback()
+def _root_options(
+    version: bool = typer.Option(
+        False,
+        "--version",
+        "-V",
+        callback=_print_version,
+        is_eager=True,
+        help="Show the version and exit.",
+    ),
+) -> None:
+    pass
+
+
 project_app = typer.Typer(help="Manage registered local LaTeX paper repositories.")
 app.add_typer(project_app, name="project")
 
@@ -118,12 +142,15 @@ def _redact_url_creds(text: str) -> str:
 def project_add(
     name: str = typer.Argument(..., help="Short project alias (e.g. icml2026)."),
     local_path: Path = typer.Argument(..., help="Path to local GitHub LaTeX repository."),
-    overleaf_id: str = typer.Option(..., "--overleaf-id", help="Overleaf project ID."),
+    overleaf_id: str = typer.Option("local_only", "--overleaf-id", help="Overleaf project ID."),
     main_tex: str = typer.Option("main.tex", "--main-tex", help="Main .tex entry file."),
     engine: str = typer.Option("pdflatex", "--engine", help="pdflatex|xelatex|lualatex|latexmk"),
 ) -> None:
     """Register a local GitHub LaTeX repo linked to an Overleaf project."""
     reg = ProjectRegistry()
+    if not local_path.expanduser().is_dir():
+        console.print(f"No such folder: {local_path}", style="red", markup=False)
+        raise typer.Exit(code=1)
     with _cli_errors(ProjectAlreadyExistsError, ValueError):
         proj = reg.add_project(
             name=name,
@@ -273,6 +300,8 @@ def bib_enrich(
     console.print(
         f"[green]Enriched {len(report['enriched'])}/{report['total']} entry(ies).[/green]"
     )
+    for key, reason in report["failed"].items():
+        console.print(f"{key}: {reason}", style="yellow", markup=False)
 
 
 @bib_app.command("read")
@@ -287,6 +316,9 @@ def bib_read(
     proj = _get_project(project)
     bib_path = _safe_repo_path(proj.path, bib_file)
     info = PaperReader(proj.path).read_paper(cite_key, bib_path)
+    if info.get("error"):
+        console.print(info["error"], style="red", markup=False)
+        raise typer.Exit(code=1)
     console.print(f"[bold green]{info['title'] or cite_key}[/bold green] ({info['year']})")
     console.print(f"Citations: {info['citation_count']} | PDF cached: {info['pdf_cached']}")
     if info["tldr"]:
@@ -527,16 +559,41 @@ def auth_github_cmd(
     console.print(f"[green]Signed in to GitHub as {user}.[/green]")
 
 
+def _browser_sign_in(provider: str, label: str) -> None:
+    """Open Firefox and wait until the user has signed in there."""
+    from leafgit.desktop import Desktop
+
+    desktop = Desktop()
+    console.print(f"Opening Firefox: sign in to {label} in that window.")
+    desktop.browser_login(provider)
+    result = desktop.status(f"login-{provider}")
+    if result["state"] != "success":
+        console.print(f"Error: {result['message']}", markup=False, soft_wrap=True)
+        raise typer.Exit(1)
+    console.print(f"[green]Signed in to {label}.[/green]")
+
+
 @auth_app.command("overleaf")
 def auth_overleaf_cmd(
-    cookie: str = typer.Option(..., "--cookie", "-c", help="Overleaf session cookie string."),
+    cookie: str | None = typer.Option(
+        None, "--cookie", "-c", help="Paste a session cookie instead of opening Firefox."
+    ),
 ) -> None:
-    """Save Overleaf session cookie for 2-way auto-sync."""
+    """Sign in to Overleaf (in Firefox, or with a pasted session cookie)."""
     from leafgit.auth_manager import AuthManager
 
+    if cookie is None:
+        _browser_sign_in("overleaf", "Overleaf")
+        return
     with _cli_errors(ValueError, OverleafError):
         res = AuthManager().save_overleaf_auth(cookie=cookie)
     console.print(f"[green]Overleaf cookie saved[/green] ({res['cookie_masked']})")
+
+
+@auth_app.command("notebooklm")
+def auth_notebooklm_cmd() -> None:
+    """Sign in to NotebookLM in Firefox."""
+    _browser_sign_in("notebooklm", "NotebookLM")
 
 
 @review_app.command("import")
@@ -637,7 +694,7 @@ def _require_person() -> None:
     if not sys.stdin.isatty():
         console.print(
             "[red]Only the author links or unlocks a paper.[/red] Run this in a terminal, "
-            "or use the Accounts dialog of the Web UI."
+            "or use Settings > Active paper in the Web UI."
         )
         raise typer.Exit(code=1)
 
@@ -853,6 +910,23 @@ def push(
         console.print("Could not verify what arrived on Overleaf; run sync later.")
 
 
+@app.command("export-zip")
+def export_zip_cmd(
+    output: Path | None = typer.Option(
+        None, "--output", "-o", help="Zip to write (default: ~/Downloads)."
+    ),
+    project: str | None = typer.Option(None, "--project", "-p", help="Target project name."),
+) -> None:
+    """Pack the paper's sources and figures to upload to Overleaf by hand (needs no sign-in)."""
+    from leafgit.export import default_zip_path, export_zip
+
+    proj = _get_project(project)
+    target = output or default_zip_path(proj.name)
+    with _cli_errors(OSError, ValueError, OverleafError):
+        files = export_zip(proj.path, target)
+    console.print(f"{len(files)} file(s) -> {target.expanduser().resolve()}", markup=False)
+
+
 @app.command("compile")
 def compile_cmd(
     project: str | None = typer.Option(None, "--project", "-p", help="Target project name."),
@@ -860,7 +934,10 @@ def compile_cmd(
 ) -> None:
     """Compile the active LaTeX project locally using TeX Live."""
     proj = _get_project(project)
-    res = LatexCompiler().compile(proj.path, main_tex=proj.main_tex, engine=engine or proj.engine)
+    with _cli_errors(ValueError):  # an unknown --engine
+        res = LatexCompiler().compile(
+            proj.path, main_tex=proj.main_tex, engine=engine or proj.engine
+        )
     EventBus().publish_sync(
         SyncEvent(
             event_type="compile_finished",
@@ -1078,13 +1155,14 @@ def remote_publish(
     reg = ProjectRegistry()
     proj = _get_project(project)
     dev = reg.get_node_config().get("device_name") or get_device_id()
-    entry = save_active_remote(
-        repo_path=proj.path,
-        provider=provider,
-        url=url,
-        device_id=dev,
-        model_name=model,
-    )
+    with _cli_errors(ValueError):
+        entry = save_active_remote(
+            repo_path=proj.path,
+            provider=provider,
+            url=url,
+            device_id=dev,
+            model_name=model,
+        )
     console.print(f"[green]Published {provider} remote URL ({dev}):[/green] {entry['url']}")
     if push:
         gm = GitManager(proj.path)
@@ -1354,6 +1432,9 @@ def nlm_ask_cmd(
     proj = _get_project(project)
     with _cli_errors(ValueError, NotebookLMError):
         res = NotebookLMBridge(proj.path).query(question=question, use_cache=not no_cache)
+    if res.degraded:
+        console.print(res.answer, markup=False)
+        return
     tag = "[cyan](cached)[/cyan]" if res.cached else "[green](live notebooklm-py)[/green]"
     console.print(f"{tag} {res.answer}")
 
@@ -1461,7 +1542,7 @@ def orca_send_cmd(
 
 @app.command("up")
 def up_cmd(
-    port: int | None = typer.Option(None, "--port", help="Port (default 8765)."),
+    port: int | None = typer.Option(None, "--port", min=1, max=65535, help="Port (default 8765)."),
 ) -> None:
     """Start the Web IDE and MCP server in the background, on localhost only."""
     from leafgit import server
@@ -1487,10 +1568,12 @@ def down_cmd() -> None:
 @app.command("info")
 def info_cmd() -> None:
     """Version and state of the background server."""
-    from leafgit import __version__, server
+    from leafgit import __version__, server, updates
 
     state = server.running()
     console.print(f"LeafGit {__version__}")
+    if year := updates.tex_year():
+        console.print(f"TeX Live {year}")
     where = server.url(state["port"]) if state else "stopped (`lgit up`)"
     console.print(f"Server: {where}", soft_wrap=True)
     console.print(f"Log:    {server.log_file()}", markup=False, soft_wrap=True)
@@ -1512,8 +1595,9 @@ def logs_cmd(
 @app.command("update")
 def update_cmd(
     check_only: bool = typer.Option(False, "--check", help="Only say whether one exists."),
+    tex: bool = typer.Option(True, "--tex/--no-tex", help="Also update the TeX Live packages."),
 ) -> None:
-    """Install the newest release with dnf (asks for the toolbox password)."""
+    """Install the newest release and TeX Live packages with dnf (asks for the password)."""
     from leafgit import __version__, updates
     from leafgit.server import ServiceError
 
@@ -1521,8 +1605,11 @@ def update_cmd(
         if check_only:
             version = updates.latest_release()[0]
             console.print(f"Installed {__version__}, newest release {version}.")
+            pending = updates.tex_pending(refresh=True) if tex else None
+            if pending is not None:
+                console.print(f"TeX Live {updates.tex_year()}: {pending} package update(s).")
         else:
-            updates.update(lambda text: console.print(text, markup=False, soft_wrap=True))
+            updates.update(lambda text: console.print(text, markup=False, soft_wrap=True), tex)
 
 
 @app.command("register")

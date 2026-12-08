@@ -19,9 +19,11 @@ from leafgit.compiler import LATEXMK_RC_NAMES, LatexCompiler
 from leafgit.event_bus import EventBus, SyncEvent
 from leafgit.fsutil import atomic_write_text
 from leafgit.git_ops import GitManager
-from leafgit.overleaf_wrapper import OverleafClient
+from leafgit.overleaf_wrapper import OverleafClient, source_files
 from leafgit.registry import ProjectConfig, ProjectRegistry
 
+# A Git hook or agent setting written by a tool call would run code later.
+_OFF_LIMITS = {".git", ".claude", ".leafgit"}
 _SENSITIVE_ARG_TOKENS = ("token", "secret", "password", "cookie", "api_key", "auth")
 
 
@@ -37,6 +39,8 @@ def _record_tool_action(
     from leafgit.agent_sessions import AgentSessionStore, current_agent_source
 
     project = result.get("project") if isinstance(result, dict) else None
+    if isinstance(project, dict):  # switch_project returns the whole project
+        project = project.get("name")
     AgentSessionStore().record_tool_action(
         project=project or arguments.get("project"),
         agent_source=current_agent_source.get(),
@@ -112,6 +116,9 @@ def _safe_project_path(root: Path, rel_path: str) -> Path:
     target = (resolved_root / rel_path).resolve()
     if not target.is_relative_to(resolved_root):
         raise ValueError(f"Path '{rel_path}' resolves outside project root.")
+    parts = {part.lower() for part in target.relative_to(resolved_root).parts}
+    if parts & _OFF_LIMITS:
+        raise ValueError(f"Path '{rel_path}' is inside .git, .claude or .leafgit.")
     return target
 
 
@@ -150,6 +157,31 @@ def switch_project(name: str) -> dict[str, Any]:
     registry = ProjectRegistry()
     proj = registry.set_active(name)
     return {"active_project": proj.name, "project": proj.model_dump()}
+
+
+@mcp.tool()
+def list_project_files(project: str | None = None) -> dict[str, Any]:
+    """List the paper's source files with sizes. Build outputs, .git, .paper_materials and
+    skills are left out (use orchestra_get_materials and list_paper_skills for those)."""
+    proj = _resolve_project(project)
+    files = [
+        {"path": rel, "size": (proj.path / rel).stat().st_size} for rel in source_files(proj.path)
+    ]
+    return {"project": proj.name, "main_tex": proj.main_tex, "files": files}
+
+
+@mcp.tool()
+def export_zip(project: str | None = None) -> dict[str, Any]:
+    """Zip the paper's sources and figures into ~/Downloads, to upload to Overleaf by hand.
+
+    The way out when Overleaf sync does not work; needs no sign-in."""
+    from leafgit.export import default_zip_path
+    from leafgit.export import export_zip as pack
+
+    proj = _resolve_project(project)
+    target = default_zip_path(proj.name)
+    files = pack(proj.path, target)
+    return {"project": proj.name, "zip": str(target), "files": files}
 
 
 @mcp.tool()
@@ -1049,7 +1081,10 @@ def notebooklm_query(
     use_cache: bool = True,
     project: str | None = None,
 ) -> dict[str, Any]:
-    """Ask the bound NotebookLM (notebooklm-py) a focused question for grounded, low-token facts."""
+    """Ask the bound NotebookLM (notebooklm-py) a focused question for grounded, low-token facts.
+
+    When NotebookLM cannot be used, `degraded` says why and `answer` quotes the paper's .bib files
+    and REFERENCES.md instead: read those and keep writing."""
     from leafgit.notebooklm_bridge import NotebookLMBridge
 
     proj = _resolve_project(project)
@@ -1182,6 +1217,8 @@ MCP_TOOL_FUNCTIONS: dict[str, Any] = {
     "check_repo_layout": check_repo_layout,
     "init_repo_layout": init_repo_layout,
     "list_projects": list_projects,
+    "list_project_files": list_project_files,
+    "export_zip": export_zip,
     "switch_project": switch_project,
     "git_worktrees_status": git_worktrees_status,
     "orca_pool_status": orca_pool_status,

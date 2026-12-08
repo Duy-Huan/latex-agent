@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import io
 import json
+import subprocess
 import time
 from pathlib import Path
 from typing import Any
@@ -21,6 +22,15 @@ from leafgit.web.app import create_app
 runner = CliRunner()
 RPM = b"not really an rpm"
 NEWER = "99.0.0"
+
+
+@pytest.fixture(autouse=True)
+def tex(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
+    """What dnf says about TeX Live."""
+    state: dict[str, Any] = {"pending": 0}
+    monkeypatch.setattr(updates, "tex_year", lambda: "2026")
+    monkeypatch.setattr(updates, "tex_pending", lambda refresh=False: state["pending"])
+    return state
 
 
 def _release(version: str, digest: str | None = None) -> bytes:
@@ -113,7 +123,7 @@ def test_update(github: dict[str, Any], monkeypatch: pytest.MonkeyPatch) -> None
     updates.update(said.append)
     assert calls[0][:3] == ["sudo", "dnf", "install"]
     assert calls[1] == ["/usr/bin/lgit", "up", "--port", "9000"]
-    assert said[-1] == f"Updated to {NEWER}."
+    assert said[-2] == f"Updated to {NEWER}."
 
     code["dnf"] = 1
     monkeypatch.setattr(server, "running", lambda: None)
@@ -122,12 +132,43 @@ def test_update(github: dict[str, Any], monkeypatch: pytest.MonkeyPatch) -> None
 
     github["api"] = _release(__version__)
     updates.update(said.append)
-    assert "newest version" in said[-1]
+    assert "newest version" in said[-2]
+    assert said[-1] == "TeX Live 2026 packages are up to date."
+
+
+def test_update_tex(monkeypatch: pytest.MonkeyPatch, tex: dict[str, Any]) -> None:
+    said: list[str] = []
+    calls: list[list[str]] = []
+    code = {"dnf": 0}
+
+    def run(cmd: list[str], check: bool) -> Any:
+        calls.append(cmd)
+        return subprocess.CompletedProcess(cmd, code["dnf"])
+
+    monkeypatch.setattr(updates.subprocess, "run", run)
+    tex["pending"] = None
+    updates.update_tex(said.append)
+    assert "Could not check" in said[-1]
+
+    tex["pending"] = 3
+    monkeypatch.setattr(updates.sys, "stdin", _Tty(False))
+    with pytest.raises(updates.UpdateError, match="in a terminal"):
+        updates.update_tex(said.append)
+    assert calls == []
+
+    monkeypatch.setattr(updates.sys, "stdin", _Tty(True))
+    updates.update_tex(said.append)
+    assert calls == [["sudo", "dnf", "upgrade", "--refresh", "texlive*"]]
+    assert said[-1] == "TeX Live 2026 packages updated."
+    code["dnf"] = 1
+    with pytest.raises(updates.UpdateError, match="did not update TeX Live"):
+        updates.update_tex(said.append)
 
 
 def test_cli_update(github: dict[str, Any]) -> None:
     res = runner.invoke(cli_app, ["update", "--check"])
     assert f"newest release {NEWER}" in res.output
+    assert "TeX Live 2026: 0 package update(s)." in res.output
     res = runner.invoke(cli_app, ["update"])
     assert res.exit_code == 1
     assert "development checkout" in res.output

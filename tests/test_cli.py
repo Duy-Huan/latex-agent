@@ -360,7 +360,11 @@ def test_materials_orchestra_and_bib_reader_cli(
 
     # Bib enrich, read, verify
     fake_reader = MagicMock()
-    fake_reader.enrich_bib.return_value = {"total": 1, "enriched": ["smith2025"]}
+    fake_reader.enrich_bib.return_value = {
+        "total": 2,
+        "enriched": ["smith2025"],
+        "failed": {"other": "Semantic Scholar rate limit (HTTP 429)."},
+    }
     fake_reader.read_paper.return_value = {
         "cite_key": "smith2025",
         "title": "Local First LaTeX",

@@ -7,6 +7,7 @@ import fcntl
 import json
 import os
 import signal
+import socket
 import subprocess
 import sys
 import time
@@ -75,6 +76,13 @@ def answers(address: str) -> bool:
         return False
 
 
+def listens(port: int) -> bool:
+    """Whether anything, web server or not, already holds the port."""
+    with socket.socket() as sock:
+        sock.settimeout(2)
+        return sock.connect_ex(("127.0.0.1", port)) == 0
+
+
 def _state_file() -> Path:
     return app_dir() / "server.json"
 
@@ -107,7 +115,7 @@ def up(port: int | None = None) -> int:
         port = int(state["port"])  # an upgrade: the running one still has the old code
         down()
     port = port or DEFAULT_PORT
-    if answers(url(port)):
+    if listens(port):
         hint = "an old LeafGit container? On the host: podman rm -f leafgit"
         raise ServiceError(
             f"Something else already listens on port {port} ({hint}). Or use --port."
