@@ -43,9 +43,12 @@ RUN dnf -y install --setopt=install_weak_deps=False \
     && dnf clean all \
     && rm -rf /var/cache/dnf
 
-# Install dylantmoore/overleaf-cli globally so `overleaf` is available in $PATH
-RUN npm install -g git+https://github.com/dylantmoore/overleaf-cli.git \
+# Install dylantmoore/overleaf-cli globally so `overleaf` is available in $PATH.
+# Pinned because container/patch_overleaf_cli.py edits its source.
+RUN npm install -g git+https://github.com/dylantmoore/overleaf-cli.git#3deb40f3b49ca4c80f41db95bd1cb216cafc6a4a \
     && npm cache clean --force
+COPY container/patch_overleaf_cli.py /tmp/patch_overleaf_cli.py
+RUN python3 /tmp/patch_overleaf_cli.py "$(npm root -g)/overleaf-cli" && rm /tmp/patch_overleaf_cli.py
 
 # Create non-root user for rootless Podman execution
 RUN useradd -m -u 1000 -s /bin/bash leafgit \

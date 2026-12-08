@@ -57,7 +57,7 @@ MCP tools construct `ProjectRegistry()` with no arguments, so they find config t
 
 ### Overleaf sync
 
-`overleaf_wrapper.py` shells out to the external `overleaf` binary (npm package `dylantmoore/overleaf-cli`). It also owns `IGNORED_DIRS`, `IGNORED_SUFFIXES` and `TEXT_SUFFIXES`, which other modules reuse. `is_ignored_path` is the single rule for what is never pushed, extracted or deleted remotely.
+`overleaf_wrapper.py` shells out to the external `overleaf` binary (npm package `dylantmoore/overleaf-cli`). The image pins it and patches its non-ASCII reading (`container/patch_overleaf_cli.py`); an unpatched install cannot edit documents containing accents. It also owns `IGNORED_DIRS`, `IGNORED_SUFFIXES` and `TEXT_SUFFIXES`, which other modules reuse. `is_ignored_path` is the single rule for what is never pushed, extracted or deleted remotely.
 
 `sync_engine.py` does the 3-way sync: auto-backup commit, mirror the Overleaf zip onto the `leafgit/overleaf-remote` branch, merge into the user's branch (abort on conflict), optionally push to GitHub, then push changed files to Overleaf by hash.
 
