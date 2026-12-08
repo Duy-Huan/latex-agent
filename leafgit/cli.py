@@ -1544,10 +1544,12 @@ def down_cmd() -> None:
 @app.command("info")
 def info_cmd() -> None:
     """Version and state of the background server."""
-    from leafgit import __version__, server
+    from leafgit import __version__, server, updates
 
     state = server.running()
     console.print(f"LeafGit {__version__}")
+    if year := updates.tex_year():
+        console.print(f"TeX Live {year}")
     where = server.url(state["port"]) if state else "stopped (`lgit up`)"
     console.print(f"Server: {where}", soft_wrap=True)
     console.print(f"Log:    {server.log_file()}", markup=False, soft_wrap=True)
@@ -1569,8 +1571,9 @@ def logs_cmd(
 @app.command("update")
 def update_cmd(
     check_only: bool = typer.Option(False, "--check", help="Only say whether one exists."),
+    tex: bool = typer.Option(True, "--tex/--no-tex", help="Also update the TeX Live packages."),
 ) -> None:
-    """Install the newest release with dnf (asks for the toolbox password)."""
+    """Install the newest release and TeX Live packages with dnf (asks for the password)."""
     from leafgit import __version__, updates
     from leafgit.server import ServiceError
 
@@ -1578,8 +1581,11 @@ def update_cmd(
         if check_only:
             version = updates.latest_release()[0]
             console.print(f"Installed {__version__}, newest release {version}.")
+            pending = updates.tex_pending(refresh=True) if tex else None
+            if pending is not None:
+                console.print(f"TeX Live {updates.tex_year()}: {pending} package update(s).")
         else:
-            updates.update(lambda text: console.print(text, markup=False, soft_wrap=True))
+            updates.update(lambda text: console.print(text, markup=False, soft_wrap=True), tex)
 
 
 @app.command("register")

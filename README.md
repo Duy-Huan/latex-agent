@@ -102,8 +102,12 @@ There is no autostart: run `lgit up` again after a reboot. The toolbox sees the 
 
 ```bash
 lgit update --check    # only report
-lgit update            # download, check sha256, sudo dnf install, restart the server
+lgit update            # download, check sha256, sudo dnf install, restart the server,
+                       # then sudo dnf upgrade 'texlive*'
+lgit update --no-tex   # LeafGit only
 ```
+
+**TeX Live is not pinned.** `lgit update` also brings the toolbox's `texlive*` packages to the newest build Fedora ships, and Settings → Updates says when some are waiting. `lgit info` shows the installed TeX Live year; a newer year comes with a newer Fedora toolbox, not with this command. A paper may therefore lay out differently after an update: recompile and check it before submitting.
 
 By hand it is the same as installing: download the newer RPM, `sudo dnf install ./leafgit-<version>-1.noarch.rpm`, then `lgit up`, which restarts a server still running the old version. To go back, download the older release and run `sudo dnf downgrade ./leafgit-<version>-1.noarch.rpm`. Settings, sign-ins and registered projects are kept.
 
