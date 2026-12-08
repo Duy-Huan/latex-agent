@@ -206,6 +206,31 @@ See [`docs/PROJECT_LAYOUT.md`](docs/PROJECT_LAYOUT.md) for the full paper/thesis
 
 ---
 
+## Work on Your Home PC From a Laptop (SSH)
+
+Install LeafGit the same way on both machines, inside the toolbox. Projects, TeX Live, Git, plugins and agents (claude, agy, codex) run on the PC; the laptop only shows the interface. The two reach each other over your own Tailscale or ZeroTier network, with SSH keys.
+
+On the PC (its host needs `sshd`; `lgit serve status` lists what is missing and changes nothing):
+
+```bash
+lgit serve on       # require a token; LeafGit still listens on 127.0.0.1 only
+lgit serve open     # open the PC's own Web UI, signed in
+```
+
+On the laptop:
+
+```bash
+ssh-copy-id you@the-pc
+lgit connect scan                # machines on Tailscale / ZeroTier
+lgit connect add home            # pick from the scan, or --address and --user
+lgit connect home                # tunnel and open http://127.0.0.1:8801
+lgit connect list | stop home | remove home
+```
+
+The project button in the header lists "This machine" and each server. On a server the header changes colour and names it. Terminals run in `tmux` on the PC, so closing the laptop or restarting the server leaves jobs running; a PC that sleeps or reboots does not. If the tunnel drops, the page shows an error and nothing is run on the laptop instead.
+
+Whoever can SSH into the PC can use it, and the Web UI has a terminal: treat that access as a shell. `lgit down` and uninstalling do not end running `tmux` sessions (`tmux -L leafgit ls`, `tmux -L leafgit kill-server`).
+
 ## When Overleaf or NotebookLM Breaks
 
 Both are reached through unofficial tools, so either can stop working at any time. Writing does not stop with them:

@@ -90,6 +90,8 @@ Ba giao diện dùng chung các module nghiệp vụ; logic không viết riêng
 | | `notebooklm_bridge.py` | Hỏi đáp có trích dẫn, đồng bộ nguồn |
 | | `plugins.py` | Chọn bản plugin đang dùng, cập nhật từ PyPI / GitHub |
 | | `sysinfo.py` | Thông tin phiên bản cho `lgit info` và `GET /api/system/info` |
+| | `remote.py` | Server từ xa: quét mạng, đường hầm SSH, token, `lgit serve`/`connect` |
+| | `relay.py`, `web/hosts.py` | Cổng trung chuyển trên laptop; API `/api/hosts` dùng chung với app |
 | | `export.py` | Đóng gói zip để tải tay lên Overleaf; đọc tài liệu tham khảo cục bộ khi NotebookLM hỏng |
 | Agent | `agent_sessions.py` | Nhật ký phiên làm việc |
 | | `remote_bridge.py`, `orca_pool.py`, `model_pool.py` | Kết nối phiên agent bên ngoài, danh sách model |
@@ -167,6 +169,16 @@ Danh sách lấy từ chính tài khoản đang đăng nhập. `link` chỉ nh�
 |---|---|---|
 | Liên kết Overleaf + khóa | `projects.yaml` của máy | Không |
 | Liên kết NotebookLM + khóa | `.paper_materials/notebooklm_config.json` | Có |
+
+### 4.5. Làm việc từ xa qua SSH
+
+Laptop: `trình duyệt → relay 127.0.0.1:880x → ssh -L → LeafGit trên PC`. Relay chỉ tự trả lời `/api/hosts/…`; mọi HTTP, SSE, WebSocket khác chuyển nguyên sang PC kèm token. Không có đường hầm thì trả 502, không bao giờ làm thay tại chỗ. Relay giữ cùng kiểm tra Host/Origin như `web/app.py` (có test so hai bản).
+
+- `lgit serve on` ghi `<config>/server_token` (0600); có file này thì `lgit up` bắt buộc token. `GET /?token=` đổi lấy cookie HttpOnly, SameSite=Strict, đặt tên theo cổng; token bị che trong log.
+- SSH: chỉ khóa (`BatchMode`, `StrictHostKeyChecking=yes`), lệnh chạy qua `toolbox run -c <toolbox> lgit …`; tên, địa chỉ, user, toolbox được kiểm chặt trước khi thành tham số.
+- Trạng thái trên laptop: `remotes.yaml`, `remotes/<tên>.*`.
+- Terminal web chạy trong tmux (`tmux -L leafgit`); chỉ thao tác Kill mới kết thúc phiên. Token không được đưa vào môi trường terminal.
+- Không có MCP tool nào thêm, nối hay xóa server.
 
 ## 5. MCP server
 
