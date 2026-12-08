@@ -171,6 +171,20 @@ def list_project_files(project: str | None = None) -> dict[str, Any]:
 
 
 @mcp.tool()
+def export_zip(project: str | None = None) -> dict[str, Any]:
+    """Zip the paper's sources and figures into ~/Downloads, to upload to Overleaf by hand.
+
+    The way out when Overleaf sync does not work; needs no sign-in."""
+    from leafgit.export import default_zip_path
+    from leafgit.export import export_zip as pack
+
+    proj = _resolve_project(project)
+    target = default_zip_path(proj.name)
+    files = pack(proj.path, target)
+    return {"project": proj.name, "zip": str(target), "files": files}
+
+
+@mcp.tool()
 def read_latex_file(rel_path: str, project: str | None = None) -> dict[str, Any]:
     """Read a LaTeX or BibTeX file from the active or specified project."""
     proj = _resolve_project(project)
@@ -1067,7 +1081,10 @@ def notebooklm_query(
     use_cache: bool = True,
     project: str | None = None,
 ) -> dict[str, Any]:
-    """Ask the bound NotebookLM (notebooklm-py) a focused question for grounded, low-token facts."""
+    """Ask the bound NotebookLM (notebooklm-py) a focused question for grounded, low-token facts.
+
+    When NotebookLM cannot be used, `degraded` says why and `answer` quotes the paper's .bib files
+    and REFERENCES.md instead: read those and keep writing."""
     from leafgit.notebooklm_bridge import NotebookLMBridge
 
     proj = _resolve_project(project)
@@ -1201,6 +1218,7 @@ MCP_TOOL_FUNCTIONS: dict[str, Any] = {
     "init_repo_layout": init_repo_layout,
     "list_projects": list_projects,
     "list_project_files": list_project_files,
+    "export_zip": export_zip,
     "switch_project": switch_project,
     "git_worktrees_status": git_worktrees_status,
     "orca_pool_status": orca_pool_status,

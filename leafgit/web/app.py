@@ -8,6 +8,7 @@ import ipaddress
 import os
 import re
 import shutil
+import tempfile
 import threading
 from collections.abc import AsyncIterator, Callable, Mapping
 from pathlib import Path
@@ -17,6 +18,7 @@ from urllib.parse import urlsplit
 from fastapi import FastAPI, File, HTTPException, Query, Request, UploadFile, WebSocket
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from pydantic import BaseModel, Field
+from starlette.background import BackgroundTask
 from starlette.routing import Route
 
 from leafgit.compiler import LATEXMK_RC_NAMES, LatexCompiler
@@ -750,6 +752,25 @@ def create_app(config_dir: Path | None = None, auth_token: str | None = None) ->
             )
         )
         return res.model_dump()
+
+    @fastapi_app.get("/api/export-zip")
+    def export_zip_api() -> FileResponse:
+        from leafgit.export import export_zip
+
+        proj = _active_project()
+        folder = Path(tempfile.mkdtemp(prefix="leafgit-export-"))
+        target = folder / f"{proj.name}.zip"
+        try:
+            export_zip(proj.path, target)
+        except Exception:
+            shutil.rmtree(folder, ignore_errors=True)
+            raise
+        return FileResponse(
+            target,
+            media_type="application/zip",
+            filename=target.name,
+            background=BackgroundTask(shutil.rmtree, folder, ignore_errors=True),
+        )
 
     @fastapi_app.get("/api/pdf")
     def get_pdf() -> FileResponse:

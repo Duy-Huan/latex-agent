@@ -12,6 +12,7 @@ from typing import Any
 
 from pydantic import BaseModel, Field
 
+from leafgit.export import local_references
 from leafgit.fsutil import atomic_write_text
 from leafgit.materials import MATERIALS_DIR_NAME
 
@@ -97,6 +98,7 @@ class NotebookLMQueryResult(BaseModel):
     notebook_id: str
     backend: str = "notebooklm-py"
     cached: bool = False
+    degraded: str = ""  # why NotebookLM was not asked; `answer` then quotes local files
     timestamp: str = Field(default_factory=lambda: datetime.now(UTC).isoformat())
 
 
@@ -590,6 +592,23 @@ class NotebookLMBridge:
             "total_synced": len(cfg.synced_sources),
         }
 
+    def _local_answer(self, question: str, reason: str) -> NotebookLMQueryResult:
+        """Writing goes on without NotebookLM: quote the repo's own references."""
+        text, files = local_references(self.repo_path, question)
+        found = text or "There is no .bib file or REFERENCES.md in this paper yet."
+        return NotebookLMQueryResult(
+            question=question,
+            answer=(
+                f"NotebookLM is unavailable: {reason[:300]}\n"
+                "These are excerpts of local files, not an answer. Check them yourself.\n\n"
+                f"{found}"
+            ),
+            citations=files,
+            notebook_id="",
+            backend="local-files",
+            degraded=reason[:300],
+        )
+
     def query(self, question: str, use_cache: bool = True) -> NotebookLMQueryResult:
         """Ask the bound NotebookLM notebook via `notebooklm ask --json` with local Q&A cache."""
         clean_q = question.strip()
@@ -597,7 +616,7 @@ class NotebookLMBridge:
             raise ValueError("Question cannot be empty.")
         cfg = self._load_config()
         if not cfg.notebook_id:
-            raise ValueError(NO_NOTEBOOK)
+            return self._local_answer(clean_q, NO_NOTEBOOK)
 
         norm_q = _normalize_question(clean_q)
         cache = self._load_cache()
@@ -614,7 +633,10 @@ class NotebookLMBridge:
             if clean_q.startswith("-")
             else ["ask", clean_q, "--notebook", cfg.notebook_id, "--json"]
         )
-        raw_out = self._run_cli(ask_args, timeout=_ASK_TIMEOUT)
+        try:
+            raw_out = self._run_cli(ask_args, timeout=_ASK_TIMEOUT)
+        except NotebookLMError as exc:
+            return self._local_answer(clean_q, str(exc))
         answer = raw_out
         citations: list[str] = []
         titles_by_id = {

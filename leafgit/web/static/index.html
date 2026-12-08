@@ -299,6 +299,9 @@
           <button id="btnPushOverleaf" onclick="document.getElementById('syncDropdownMenu').classList.add('hidden'); overleafPush()" class="w-full text-left px-2.5 py-1.5 rounded-lg hover:bg-zinc-800 text-xs text-zinc-200 flex items-center gap-2">
             <span class="text-amber-400">⬆</span><span>Push Overleaf</span>
           </button>
+          <a id="btnExportZip" href="/api/export-zip" onclick="document.getElementById('syncDropdownMenu').classList.add('hidden')" class="w-full text-left px-2.5 py-1.5 rounded-lg hover:bg-zinc-800 text-xs text-zinc-200 flex items-center gap-2" title="Sources and figures, to upload to Overleaf by hand">
+            <span class="text-emerald-400">📦</span><span>Download zip</span>
+          </a>
         </div>
       </div>
       <button id="btnOpenAuthModal" type="button" onclick="openAuthModal()" class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#1b1b21] hover:bg-[#24242c] border border-zinc-800 text-xs font-medium text-zinc-200 transition" title="Configure GitHub & Overleaf Accounts for Auto-Sync">

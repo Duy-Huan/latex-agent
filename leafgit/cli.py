@@ -861,6 +861,23 @@ def push(
         console.print("Could not verify what arrived on Overleaf; run sync later.")
 
 
+@app.command("export-zip")
+def export_zip_cmd(
+    output: Path | None = typer.Option(
+        None, "--output", "-o", help="Zip to write (default: ~/Downloads)."
+    ),
+    project: str | None = typer.Option(None, "--project", "-p", help="Target project name."),
+) -> None:
+    """Pack the paper's sources and figures to upload to Overleaf by hand (needs no sign-in)."""
+    from leafgit.export import default_zip_path, export_zip
+
+    proj = _get_project(project)
+    target = output or default_zip_path(proj.name)
+    with _cli_errors(OSError, ValueError, OverleafError):
+        files = export_zip(proj.path, target)
+    console.print(f"{len(files)} file(s) -> {target.expanduser().resolve()}", markup=False)
+
+
 @app.command("compile")
 def compile_cmd(
     project: str | None = typer.Option(None, "--project", "-p", help="Target project name."),
@@ -1089,13 +1106,14 @@ def remote_publish(
     reg = ProjectRegistry()
     proj = _get_project(project)
     dev = reg.get_node_config().get("device_name") or get_device_id()
-    entry = save_active_remote(
-        repo_path=proj.path,
-        provider=provider,
-        url=url,
-        device_id=dev,
-        model_name=model,
-    )
+    with _cli_errors(ValueError):
+        entry = save_active_remote(
+            repo_path=proj.path,
+            provider=provider,
+            url=url,
+            device_id=dev,
+            model_name=model,
+        )
     console.print(f"[green]Published {provider} remote URL ({dev}):[/green] {entry['url']}")
     if push:
         gm = GitManager(proj.path)
@@ -1365,6 +1383,9 @@ def nlm_ask_cmd(
     proj = _get_project(project)
     with _cli_errors(ValueError, NotebookLMError):
         res = NotebookLMBridge(proj.path).query(question=question, use_cache=not no_cache)
+    if res.degraded:
+        console.print(res.answer, markup=False)
+        return
     tag = "[cyan](cached)[/cyan]" if res.cached else "[green](live notebooklm-py)[/green]"
     console.print(f"{tag} {res.answer}")
 

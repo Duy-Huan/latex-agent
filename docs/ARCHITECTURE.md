@@ -165,7 +165,7 @@ Danh sách lấy từ chính tài khoản đang đăng nhập. `link` chỉ nh�
 
 ## 5. MCP server
 
-56 tool. Cấu hình client bằng `lgit mcp-config`; thêm `?agent=<tên>` để ghi nhật ký đúng agent.
+57 tool. Cấu hình client bằng `lgit mcp-config`; thêm `?agent=<tên>` để ghi nhật ký đúng agent.
 
 | Nhóm | Tool |
 |---|---|

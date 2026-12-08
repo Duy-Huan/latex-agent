@@ -128,6 +128,8 @@ def test_wrong_input_gets_a_clear_message(project: Path, monkeypatch: pytest.Mon
 
 def test_cli_mistakes(project: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     assert runner.invoke(cli_app, ["compile", "-e", "bad"]).exit_code == 1
+    res = runner.invoke(cli_app, ["remote", "publish", "claude", "javascript:x", "-p", "p"])
+    assert res.exit_code == 1 and "http" in res.output
     assert runner.invoke(cli_app, ["up", "--port", "0"]).exit_code == 2
     res = runner.invoke(cli_app, ["project", "add", "x", str(project / "nowhere")])
     assert res.exit_code == 1 and "No such folder" in res.output
