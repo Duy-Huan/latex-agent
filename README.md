@@ -56,7 +56,7 @@ dnf lists what it will add (TeX Live, git, gh, nodejs, zenity, the Python librar
 
 ```bash
 lgit up      # prints the Web UI and MCP addresses
-lgit info    # version and server state
+lgit info    # versions (TeX Live, plugins, tools, agents) and server state; also in Settings → Info
 ```
 
 Open <http://127.0.0.1:8765> in a browser on the host, then [sign in](#3-sign-in-github-overleaf-notebooklm).
@@ -81,7 +81,7 @@ The stdio form does not need `lgit up`; the HTTP form does.
 
 ```bash
 lgit up              # Web UI http://127.0.0.1:8765 and MCP /mcp, in the background, localhost only
-lgit info            # version and server state
+lgit info            # versions (TeX Live, plugins, tools, agents) and server state; also in Settings → Info
 lgit logs -f
 lgit down
 cd ~/papers/my-paper

@@ -2046,6 +2046,12 @@ def create_app(config_dir: Path | None = None, auth_token: str | None = None) ->
 
         return {"available": updates.check(config_dir)}
 
+    @fastapi_app.get("/api/system/info")
+    def system_info_api() -> dict[str, Any]:
+        from leafgit import sysinfo
+
+        return sysinfo.collect(config_dir)
+
     @fastapi_app.get("/api/system/node")
     def node_config_api() -> dict[str, str | None]:
         return _registry().get_node_config()

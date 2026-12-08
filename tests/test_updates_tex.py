@@ -47,4 +47,4 @@ def test_tex_year_and_missing_tools(monkeypatch: pytest.MonkeyPatch) -> None:
 def test_info_shows_tex_live_when_installed(monkeypatch: pytest.MonkeyPatch, year: str) -> None:
     monkeypatch.setattr(updates, "tex_year", lambda: year)
     output = CliRunner().invoke(app, ["info"]).output
-    assert ("TeX Live 2026" in output) == bool(year)
+    assert ("TeX Live     2026" in output) == bool(year)

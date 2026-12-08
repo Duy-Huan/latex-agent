@@ -89,6 +89,7 @@ Ba giao diện dùng chung các module nghiệp vụ; logic không viết riêng
 | | `orchestra.py`, `materials.py` | Quy trình PaperOrchestra, kho nguyên liệu |
 | | `notebooklm_bridge.py` | Hỏi đáp có trích dẫn, đồng bộ nguồn |
 | | `plugins.py` | Chọn bản plugin đang dùng, cập nhật từ PyPI / GitHub |
+| | `sysinfo.py` | Thông tin phiên bản cho `lgit info` và `GET /api/system/info` |
 | | `export.py` | Đóng gói zip để tải tay lên Overleaf; đọc tài liệu tham khảo cục bộ khi NotebookLM hỏng |
 | Agent | `agent_sessions.py` | Nhật ký phiên làm việc |
 | | `remote_bridge.py`, `orca_pool.py`, `model_pool.py` | Kết nối phiên agent bên ngoài, danh sách model |

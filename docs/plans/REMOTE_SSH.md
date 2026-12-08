@@ -1,6 +1,6 @@
 # Plan (bản 2): làm việc trên laptop, chạy trên PC ở nhà
 
-Trạng thái: **chờ duyệt**, chưa viết code.
+Trạng thái: **đã duyệt**, đang làm, phát hành chung ở **1.10.0**.
 
 ## 1. Mục tiêu
 
@@ -42,7 +42,7 @@ trình duyệt                                   sshd chạy trên host
 
 ```
 #  MẠNG       MÁY        ĐỊA CHỈ        SSH        LEAFGIT
-1  tailscale  home-pc    100.x.y.z      sẵn sàng   1.11.0 (server đang chạy)
+1  tailscale  home-pc    100.x.y.z      sẵn sàng   1.10.0 (server đang chạy)
 2  zerotier   (chưa rõ)  10.147.x.y     cần khóa   ?
 ```
 
@@ -95,7 +95,6 @@ Nút tên project trên header mở bảng chọn, có ở cả hai cổng:
 | `loginctl enable-linger` | đã bật |
 | Không tự ngủ | chưa kiểm |
 | Đăng nhập SSH bằng khóa | chưa kiểm |
-| Tự bật server sau reboot | chưa có (tùy chọn: user unit trên host) |
 
 `lgit serve status` kiểm tra và in lệnh cần chạy; LeafGit không tự sửa SSH, tường lửa hay quyền root.
 
@@ -110,7 +109,7 @@ Nút tên project trên header mở bảng chọn, có ở cả hai cổng:
 ## 8. An toàn
 
 - Ai SSH được vào PC mới dùng được; giao diện có terminal nên quyền đó tương đương shell.
-- Server sinh token cho mỗi lần `connect`, lấy qua SSH, cổng trung chuyển tự gắn vào yêu cầu. Chương trình khác trên PC không có token thì không gọi được.
+- `lgit serve on` sinh token (file chỉ chủ máy đọc được), `connect` lấy qua SSH, cổng trung chuyển tự gắn vào yêu cầu. Chương trình khác trên PC không có token thì không gọi được.
 - Cổng trung chuyển giữ kiểm tra Host/Origin như hiện nay, để trang web lạ không gọi được.
 
 ## 9. Giới hạn
@@ -129,11 +128,50 @@ Nút tên project trên header mở bảng chọn, có ở cả hai cổng:
 
 Nghiệm thu thật: laptop ở mạng khác, giao job dài cho agent, gập máy, mở lại thấy job đã xong. Cần một laptop đã cài LeafGit, cùng tailnet hoặc mạng ZeroTier.
 
-## 11. Cần bạn duyệt
+## 11. Đã chốt
 
-1. Cổng trung chuyển để có một bảng chọn chung (mục 2 và 4). Đề xuất: đồng ý.
-2. Quét ZeroTier bằng cách thử cổng 22 trong dải của bạn (mục 3), hay chỉ nhập địa chỉ tay? Đề xuất: quét.
-3. tmux (mục 5). Đề xuất: đồng ý.
-4. Chuyển cookie từ Firefox laptop sang PC (mục 7). Đề xuất: đồng ý, giai đoạn 4.
-5. Tự bật server sau reboot. Đề xuất: tùy chọn, mặc định tắt.
-6. Phát hành ở 1.11.0, sau 1.10.0 (plugin). Đề xuất: đồng ý.
+- Bảng chọn project chung, qua cổng trung chuyển.
+- ZeroTier: quét cổng 22, kèm nhập địa chỉ tay.
+- tmux.
+- Chuyển cookie Firefox từ laptop sang PC khi ở chế độ server.
+- Không tự bật server sau reboot.
+- Phát hành chung ở 1.10.0.
+
+## 12. Giao diện giữa các phần (để làm song song)
+
+`leafgit/remote.py` (không phụ thuộc web):
+
+```python
+@dataclass
+class Remote:
+    name: str; address: str; user: str; network: str  # tailscale | zerotier | manual
+    toolbox: str = "ai-agents"; port: int = 8801      # cổng trung chuyển trên laptop
+
+class RemoteError(RuntimeError): ...
+
+list_remotes(config_dir) -> list[Remote]
+add_remote(config_dir, name, address, user, network="manual", toolbox="ai-agents") -> Remote
+remove_remote(config_dir, name) -> None
+scan() -> list[dict]      # network, name, address, os, online, ssh ("ready"|"needs key"|"closed"), leafgit, running
+connect(config_dir, name) -> dict      # {"url": "http://127.0.0.1:8801"}
+disconnect(config_dir, name) -> None
+status(config_dir, name) -> dict       # connected, url, version, error
+remote_projects(config_dir, name) -> list[dict]  # name, path, branch, changes, active, cached
+```
+
+Cổng trung chuyển là tiến trình riêng, `remote.connect` khởi động nó:
+
+```
+python -P -m leafgit.relay --name N --listen 8801 --upstream <cổng đầu đường hầm> \
+    --token-file <file 0600> --config-dir <dir>
+```
+
+API cho giao diện (trả lời tại laptop, cả ở cổng 8765 lẫn cổng trung chuyển):
+
+| Đường dẫn | Việc |
+|---|---|
+| `GET /api/hosts` | `{"here": "local" hoặc tên server, "local": {url, projects}, "remotes": [Remote + status + projects]}` |
+| `POST /api/hosts/scan` | `{"found": [...]}` |
+| `POST /api/hosts` `{name,address,user,network,toolbox}` | thêm |
+| `POST /api/hosts/{name}/connect` / `disconnect` | nối / ngắt |
+| `DELETE /api/hosts/{name}` | xóa |

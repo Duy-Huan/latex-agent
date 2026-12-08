@@ -1573,16 +1573,11 @@ def down_cmd() -> None:
 
 @app.command("info")
 def info_cmd() -> None:
-    """Version and state of the background server."""
-    from leafgit import __version__, server, updates
+    """Versions of LeafGit, TeX Live, plugins, tools and agents, and the server state."""
+    from leafgit import sysinfo
 
-    state = server.running()
-    console.print(f"LeafGit {__version__}")
-    if year := updates.tex_year():
-        console.print(f"TeX Live {year}")
-    where = server.url(state["port"]) if state else "stopped (`lgit up`)"
-    console.print(f"Server: {where}", soft_wrap=True)
-    console.print(f"Log:    {server.log_file()}", markup=False, soft_wrap=True)
+    for line in sysinfo.lines(sysinfo.collect()):
+        _say(line)
 
 
 @app.command("logs")

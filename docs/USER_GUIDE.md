@@ -236,7 +236,7 @@ toolbox enter ai-agents
 sudo dnf install ./leafgit-*.noarch.rpm
 ```
 
-- **Server:** `lgit up [--port N]`, `lgit down` (chờ sync đang chạy), `lgit info`, `lgit logs [-f]`. Chỉ nghe trên `127.0.0.1`. Không tự bật khi khởi động máy.
+- **Server:** `lgit up [--port N]`, `lgit down` (chờ sync đang chạy), `lgit info` (phiên bản LeafGit, TeX Live, plugin, công cụ, agent; xem được cả ở **Settings → Info**), `lgit logs [-f]`. Chỉ nghe trên `127.0.0.1`. Không tự bật khi khởi động máy.
 - **Đường dẫn:** toolbox thấy `/home`, `/mnt`, `/run/media` giống host, nên không cần mount.
 - **Cách ly:** toolbox **không phải sandbox**. Web IDE, terminal và biên dịch LaTeX có mọi quyền của user bạn.
 - **Đăng nhập (`🔐 Accounts`):**
