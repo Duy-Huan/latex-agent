@@ -401,6 +401,7 @@ def create_app(config_dir: Path | None = None, auth_token: str | None = None) ->
     async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
         async with mcp_http.run():
             yield
+        pty_manager.detach_all()  # tmux sessions go on for the next server
 
     fastapi_app = FastAPI(
         title="LeafGit Web IDE & Sync Dashboard", version="1.10.0", lifespan=lifespan
@@ -1532,7 +1533,7 @@ def create_app(config_dir: Path | None = None, auth_token: str | None = None) ->
         )
         forwarded = False
         if req.pty_session_id:
-            sess = pty_manager._sessions.get(req.pty_session_id)
+            sess = pty_manager.get(req.pty_session_id)
             if sess is not None and sess.alive:
                 att_refs = " ".join(
                     f"@{a['rel_path']}" for a in req.attachments if a.get("rel_path")
@@ -1648,7 +1649,7 @@ def create_app(config_dir: Path | None = None, auth_token: str | None = None) ->
         active = _registry().get_active()
         cwd = active.path if active else Path.cwd()
         try:
-            session = pty_manager.get_or_create(session_id=session_id, command=cmd, cwd=cwd)
+            session = pty_manager.attach(session_id=session_id, command=cmd, cwd=cwd)
         except ValueError:
             await websocket.close(code=1008)
             return
@@ -1692,7 +1693,8 @@ def create_app(config_dir: Path | None = None, auth_token: str | None = None) ->
             reader_task.cancel()
             with contextlib.suppress(asyncio.CancelledError):
                 await reader_task
-            if not persist:
+            # Not when another browser has taken this terminal over in the meantime.
+            if not persist and pty_manager._sessions.get(session_id) in (session, None):
                 pty_manager.kill(session_id)
 
     @fastapi_app.post("/api/remote-sync/event")
@@ -1834,7 +1836,7 @@ def create_app(config_dir: Path | None = None, auth_token: str | None = None) ->
 
         forwarded_pty = False
         if req.pty_session_id:
-            pty_sess = pty_manager._sessions.get(req.pty_session_id)
+            pty_sess = pty_manager.get(req.pty_session_id)
             if pty_sess and pty_sess.alive:
                 pty_sess.write(scoped_prompt.replace("\n", " ") + "\n")
                 forwarded_pty = True
