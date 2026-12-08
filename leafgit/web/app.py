@@ -3,8 +3,11 @@
 from __future__ import annotations
 
 import codecs
+import ipaddress
+import os
 import re
 import shutil
+from collections.abc import Mapping
 from pathlib import Path
 from typing import Any, Literal
 from urllib.parse import urlsplit
@@ -16,7 +19,7 @@ from pydantic import BaseModel
 from leafgit.compiler import LatexCompiler
 from leafgit.event_bus import EventBus, SyncEvent
 from leafgit.git_ops import GitError, GitManager
-from leafgit.overleaf_wrapper import IGNORED_DIRS, OverleafAuthError, OverleafClient
+from leafgit.overleaf_wrapper import IGNORED_DIRS, OverleafAuthError, OverleafClient, OverleafError
 from leafgit.registry import (
     LatexEngine,
     ProjectAlreadyExistsError,
@@ -273,13 +276,36 @@ def _writable_path(root: Path, rel_path: str) -> Path:
     target = _safe_path(root, rel_path)
     if ".git" in target.relative_to(root.resolve()).parts:
         raise HTTPException(status_code=400, detail="Writing inside .git is not allowed.")
+    if target.name.lower() in _LATEXMK_RC_NAMES:
+        # latexmk executes these files as Perl on the next compile.
+        raise HTTPException(status_code=400, detail="latexmkrc files cannot be changed here.")
     return target
 
 
-def _same_origin(websocket: WebSocket) -> bool:
-    """Browsers do not apply CORS to WebSockets, so reject cross-site Origin headers."""
-    origin = websocket.headers.get("origin")
-    return origin is None or urlsplit(origin).netloc == websocket.headers.get("host")
+_SAFE_METHODS = {"GET", "HEAD", "OPTIONS"}
+_LOCAL_SUFFIXES = (".localhost", ".local", ".internal", ".ts.net")
+_LATEXMK_RC_NAMES = {".latexmkrc", "latexmkrc"}
+
+
+def _same_origin(headers: Mapping[str, str]) -> bool:
+    """True unless a browser says the request comes from another site (CLI/MCP send no Origin)."""
+    origin = headers.get("origin")
+    return origin is None or urlsplit(origin).netloc == headers.get("host")
+
+
+def _trusted_host(headers: Mapping[str, str]) -> bool:
+    """Reject public DNS names, which a hostile page can re-point at this server (rebinding)."""
+    host = urlsplit(f"//{headers.get('host', '')}").hostname
+    if not host or "." not in host or host.endswith(_LOCAL_SUFFIXES):
+        return True
+    allowed = os.environ.get("LEAFGIT_ALLOWED_HOSTS", "")
+    if host in {h.strip().lower() for h in allowed.split(",")}:
+        return True
+    try:
+        ipaddress.ip_address(host)
+    except ValueError:
+        return False
+    return True
 
 
 def _tree_path(root: Path, rel_path: str) -> Path:
@@ -337,8 +363,6 @@ def _iter_text_files(root: Path, file_path: str | None = None) -> list[Path]:
 
 def create_app(config_dir: Path | None = None, auth_token: str | None = None) -> FastAPI:
     """Application factory for the LeafGit FastAPI Web IDE server."""
-    import os
-
     from fastapi import Request
     from fastapi.responses import JSONResponse
 
@@ -360,6 +384,12 @@ def create_app(config_dir: Path | None = None, auth_token: str | None = None) ->
 
     @fastapi_app.middleware("http")
     async def auth_middleware(request: Request, call_next: Any) -> Any:
+        # With a token set, a rebinding page cannot authenticate, so any host name is fine.
+        if not resolved_token and not _trusted_host(request.headers):
+            detail = "Unknown host name. Add it to LEAFGIT_ALLOWED_HOSTS."
+            return JSONResponse(status_code=403, content={"detail": detail})
+        if request.method not in _SAFE_METHODS and not _same_origin(request.headers):
+            return JSONResponse(status_code=403, content={"detail": "Cross-origin request."})
         protected = request.url.path.startswith("/api/") or request.url.path.startswith("/mcp/")
         if resolved_token and protected:
             bearer = request.headers.get("authorization", "")
@@ -373,6 +403,15 @@ def create_app(config_dir: Path | None = None, auth_token: str | None = None) ->
             if not valid:
                 return JSONResponse(status_code=401, content={"detail": "Unauthorized"})
         return await call_next(request)
+
+    @fastapi_app.exception_handler(GitError)
+    async def _git_error(_request: Request, exc: GitError) -> JSONResponse:
+        return JSONResponse(status_code=400, content={"detail": str(exc)})
+
+    @fastapi_app.exception_handler(OverleafError)
+    async def _overleaf_error(_request: Request, exc: OverleafError) -> JSONResponse:
+        status = 401 if isinstance(exc, OverleafAuthError) else 502
+        return JSONResponse(status_code=status, content={"detail": str(exc)})
 
     # Dual-Mode MCP SSE/HTTP mount at /mcp/sse
     fastapi_app.mount("/mcp", create_mcp_sse_app())
@@ -1539,7 +1578,9 @@ def create_app(config_dir: Path | None = None, auth_token: str | None = None) ->
         import contextlib
         import json
 
-        if not _same_origin(websocket) or (resolved_token and token != resolved_token):
+        if not _same_origin(websocket.headers) or (
+            token != resolved_token if resolved_token else not _trusted_host(websocket.headers)
+        ):
             await websocket.close(code=1008)
             return
 
@@ -2230,7 +2271,9 @@ def create_app(config_dir: Path | None = None, auth_token: str | None = None) ->
         import asyncio
         import contextlib
 
-        if not _same_origin(websocket) or (resolved_token and token != resolved_token):
+        if not _same_origin(websocket.headers) or (
+            token != resolved_token if resolved_token else not _trusted_host(websocket.headers)
+        ):
             await websocket.close(code=1008)
             return
         await websocket.accept()

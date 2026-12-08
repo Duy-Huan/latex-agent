@@ -43,7 +43,7 @@ CI (Python 3.12, minimum 3.11) runs lint, mypy, pytest and E2E. A push to `main`
 `cli.py`, `mcp_server.py` and `web/app.py` are separate entry points over the same domain modules in `leafgit/`. Logic belongs in a domain module; a feature is often exposed in all three. Many domain imports are deliberately local to the function that uses them.
 
 - **MCP**: a tool needs both the `@mcp.tool()` decorator and an entry in `MCP_TOOL_FUNCTIONS`. The dict drives the Web UI manifest and `/api/mcp/call`, which goes through `invoke_mcp_tool` for audit logging. The same `mcp` object serves stdio and SSE (`/mcp/sse?agent=...`, mounted inside the web app).
-- **Web**: all routes are closures inside `create_app(config_dir, auth_token)`. `LEAFGIT_AUTH_TOKEN` protects `/api/*` and `/mcp/*` through HTTP middleware. That middleware does not cover WebSockets: `/ws/pty` and `/ws/events` check the token and the `Origin` header themselves.
+- **Web**: all routes are closures inside `create_app(config_dir, auth_token)`. `LEAFGIT_AUTH_TOKEN` protects `/api/*` and `/mcp/*` through HTTP middleware. That middleware does not cover WebSockets: `/ws/pty` and `/ws/events` check the token and the `Origin` header themselves. The middleware also rejects cross-origin state-changing requests and, without a token, unknown public host names (`LEAFGIT_ALLOWED_HOSTS`).
 - **Frontend**: one file, `web/static/index.html`, with no build step. Tailwind, CodeMirror, PDF.js and xterm load from CDNs.
 
 ### State lives in two places

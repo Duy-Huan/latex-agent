@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+import shutil
 import subprocess
 import time
 from pathlib import Path
@@ -17,6 +18,10 @@ _BANG_ERR_RE = re.compile(r"^!\s*(.+)$")
 _LINE_NUM_RE = re.compile(r"^l\.(\d+)\b")
 _WARNING_RE = re.compile(r"^(?:LaTeX|Package\s+\S+)\s+Warning:\s*(.+)$")
 _INPUT_LINE_RE = re.compile(r"on input line (\d+)")
+
+
+_BIBLIOGRAPHY_RE = re.compile(r"^[^%\n]*\\(?:bibliography|addbibresource)\s*\{", re.MULTILINE)
+_LATEXMK_ENGINE_FLAG = {"pdflatex": "-pdf", "xelatex": "-pdfxe", "lualatex": "-pdflua"}
 
 
 class CompileErrorItem(BaseModel):
@@ -140,10 +145,22 @@ class LatexCompiler:
             return _failure(f"File not found: {main_tex}", file=main_tex)
 
         cmd = self._build_command(engine, main_tex)
+        use_latexmk = engine == "latexmk"
+        source = tex_path.read_text(encoding="utf-8", errors="replace")
+        if not use_latexmk and _BIBLIOGRAPHY_RE.search(source) and shutil.which("latexmk"):
+            # One engine pass never runs bibtex/biber, leaving every citation undefined.
+            # -norc: choosing an engine must not start executing a project's latexmkrc.
+            cmd = [
+                "latexmk",
+                "-norc",
+                _LATEXMK_ENGINE_FLAG[engine],
+                *self._build_command("latexmk", main_tex)[2:],
+            ]
+            use_latexmk = True
         out_dir = Path(main_tex).parent
         if out_dir != Path("."):
             # Keep .pdf/.log/.synctex.gz beside a nested main file, where callers look for them.
-            flag = "-outdir" if engine == "latexmk" else "-output-directory"
+            flag = "-outdir" if use_latexmk else "-output-directory"
             cmd.insert(-1, f"{flag}={out_dir.as_posix()}")
         try:
             proc = subprocess.run(
@@ -168,7 +185,7 @@ class LatexCompiler:
         combined = f"{proc.stdout}\n{proc.stderr}\n{log_content}".strip()
         # latexmk's stdout holds every pass, including "undefined reference" warnings that a
         # later pass resolves; its .log describes the final pass only.
-        final_log = log_content if engine == "latexmk" else ""
+        final_log = log_content if use_latexmk else ""
         errors, warnings = parse_latex_log(final_log or combined)
         if proc.returncode != 0 and not errors:
             errors, _ = parse_latex_log(combined)

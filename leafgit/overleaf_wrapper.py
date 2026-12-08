@@ -93,6 +93,12 @@ def _redact_cmd(cmd: list[str]) -> list[str]:
     return redacted
 
 
+def _is_local_only(rel_posix: str) -> bool:
+    """Repository files Overleaf does not keep; mirroring a snapshot must not delete them."""
+    parts = Path(rel_posix).parts
+    return any(part.startswith(".") for part in parts) or rel_posix in {"README.md", "LICENSE"}
+
+
 def _validate_project_id(project_id: str) -> str:
     clean = project_id.strip()
     if not clean or clean.startswith("-") or any(ch.isspace() for ch in clean):
@@ -127,14 +133,16 @@ class OverleafClient:
     def __init__(self, binary: str = "overleaf", timeout: int = 120) -> None:
         self.binary = binary
         self.timeout = timeout
+        self.skipped: list[str] = []  # files the last push could not place
 
-    def _run(self, args: list[str]) -> str:
+    def _run(self, args: list[str], stdin: str | None = None) -> str:
         cmd = [self.binary, *args]
         try:
             proc = subprocess.run(
                 cmd,
                 capture_output=True,
                 text=True,
+                input=stdin,
                 timeout=self.timeout,
                 check=False,
             )
@@ -167,7 +175,9 @@ class OverleafClient:
             raise OverleafCommandError(f"Invalid JSON from overleaf-cli: {output[:200]}") from exc
 
     def _extract_list(self, data: Any, key: str) -> list[dict[str, Any]]:
-        items = data.get(key, []) if isinstance(data, dict) else data
+        if isinstance(data, dict) and key not in data:
+            raise OverleafCommandError(f"overleaf-cli response has no '{key}' list.")
+        items = data[key] if isinstance(data, dict) else data
         if not isinstance(items, list):
             raise OverleafCommandError(f"Unexpected JSON structure from overleaf-cli for '{key}'.")
         return [item for item in items if isinstance(item, dict)]
@@ -196,7 +206,10 @@ class OverleafClient:
     def list_files(self, project_id: str) -> list[dict[str, Any]]:
         """List remote files in an Overleaf project."""
         clean_id = _validate_project_id(project_id)
-        return self._extract_list(self._parse_json(self._run(["files", clean_id])), "files")
+        data = self._parse_json(self._run(["files", clean_id]))
+        # dylantmoore/overleaf-cli answers {"entities": [{"path", "type"}]} without ids.
+        key = "entities" if isinstance(data, dict) and "entities" in data else "files"
+        return self._extract_list(data, key)
 
     def _prune_empty_dirs(self, root: Path) -> None:
         for directory in sorted(
@@ -227,6 +240,8 @@ class OverleafClient:
                 raise OverleafCommandError(f"Invalid Overleaf archive: {exc}") from exc
 
             with zf_ctx as zf:
+                if mirror and not any(not info.is_dir() for info in zf.infolist()):
+                    raise OverleafCommandError("Overleaf archive is empty; nothing was changed.")
                 for info in zf.infolist():
                     if info.is_dir():
                         continue
@@ -244,7 +259,7 @@ class OverleafClient:
         if mirror:
             for existing in self._collect_local_files(dest_root):
                 rel_posix = existing.relative_to(dest_root).as_posix()
-                if rel_posix not in extracted:
+                if rel_posix not in extracted and not _is_local_only(rel_posix):
                     existing.unlink()
             self._prune_empty_dirs(dest_root)
 
@@ -309,13 +324,19 @@ class OverleafClient:
             str(item.get("path", "")).lstrip("/"): item for item in remote_files if item.get("path")
         }
 
+        self.skipped = []
         local_files = self._collect_local_files(src_root, files)
         local_rel_set: set[str] = set()
         pushed: list[str] = []
         for local_file in local_files:
             rel_posix = local_file.relative_to(src_root).as_posix()
             local_rel_set.add(rel_posix)
-            if local_file.suffix.lower() in TEXT_SUFFIXES:
+            is_text = local_file.suffix.lower() in TEXT_SUFFIXES
+            if "/" in rel_posix and not (is_text and rel_posix in remote_by_path):
+                # overleaf-cli can only create or upload into the project's root folder.
+                self.skipped.append(rel_posix)
+                continue
+            if is_text:
                 try:
                     content = local_file.read_text(encoding="utf-8")
                 except UnicodeDecodeError as exc:
@@ -324,7 +345,8 @@ class OverleafClient:
                     ) from exc
                 if rel_posix not in remote_by_path:
                     self._run(["create-doc", clean_id, rel_posix])
-                self._run(["edit", clean_id, rel_posix, "--content", content])
+                # stdin, because argv rejects arguments larger than 128 KiB
+                self._run(["edit", clean_id, rel_posix], stdin=content)
             else:
                 self._run(["upload", clean_id, str(local_file)])
             pushed.append(rel_posix)

@@ -156,16 +156,26 @@ class SyncEngine:
     def _pull_snapshot(self, user_branch: str) -> list[str]:
         """Commit the Overleaf snapshot on the tracking branch, then always return home."""
         exists = self._branch_exists(OVERLEAF_BRANCH)
-        self.git._run(["checkout", *([] if exists else ["-b"]), OVERLEAF_BRANCH])
+        # A first snapshot shares no history with the user branch: differing files then
+        # conflict instead of silently replacing newer local work with Overleaf's copy.
+        self.git._run(["checkout", *([] if exists else ["--orphan"]), OVERLEAF_BRANCH])
+        discard = False
         try:
             pulled = self.overleaf.pull(self.overleaf_id, self.repo_path, mirror=True)
             self.git.commit("sync(overleaf): pull snapshot from Overleaf", add_all=True)
         except BaseException:
-            # Keep the half-written snapshot recoverable and off the user's branch.
-            self.git.run_raw(["stash", "push", "-u", "-m", "leafgit: failed Overleaf pull"])
+            if exists:
+                # Keep the half-written snapshot recoverable and off the user's branch.
+                self.git.run_raw(["stash", "push", "-u", "-m", "leafgit: failed Overleaf pull"])
+            else:
+                # An unborn branch cannot stash: commit the leftovers there and drop it.
+                self.git.commit("sync(overleaf): failed first pull", add_all=True)
+                discard = True
             raise
         finally:
             self.git._run(["checkout", user_branch])
+            if discard:
+                self.git._run(["branch", "-D", OVERLEAF_BRANCH])
         return pulled
 
     def _abort_conflicted_merge(self, pulled: list[str]) -> SyncReport:
@@ -177,13 +187,17 @@ class SyncEngine:
             project=self.project_name,
             pulled_files=pulled,
             conflicts=conflicts,
-            message=f"Merge conflict in: {', '.join(conflicts)}. Local changes preserved.",
+            message=(
+                f"Merge conflict in: {', '.join(conflicts)}. Local changes preserved. "
+                f"Resolve with `git merge --allow-unrelated-histories {OVERLEAF_BRANCH}`, "
+                "commit, then sync again."
+            ),
         )
         self._publish("sync_conflict", report.message, {"conflicts": conflicts})
         return report
 
-    def _push_to_overleaf(self) -> tuple[list[str], list[str], dict[str, str]]:
-        """Push changed files and mirror deletions; return (pushed, deleted, hashes)."""
+    def _push_to_overleaf(self) -> tuple[list[str], list[str], dict[str, str], list[str]]:
+        """Push changes and mirror deletions; return (pushed, deleted, hashes, unsynced)."""
         prev_hashes = self.load_sync_state().file_hashes
         curr_hashes = compute_file_hashes(self.repo_path)
         remote = _remote_index(self.overleaf.list_files(self.overleaf_id))
@@ -195,14 +209,24 @@ class SyncEngine:
             else []
         )
 
+        unsynced: list[str] = list(getattr(self.overleaf, "skipped", []))
+        for rel in unsynced:
+            curr_hashes.pop(rel, None)  # retry on the next sync
+
         deleted: list[str] = []
         for remote_path, item in remote.items():
             doc_id = item.get("id")
             # Ignored files are never hashed locally, so their absence is not a deletion.
-            if remote_path not in curr_hashes and doc_id and not is_ignored_path(remote_path):
-                self.overleaf._run(["delete-doc", self.overleaf_id, str(doc_id)])
-                deleted.append(remote_path)
-        return pushed, sorted(deleted), curr_hashes
+            if remote_path in curr_hashes or is_ignored_path(remote_path):
+                continue
+            if remote_path in unsynced:
+                continue
+            if not doc_id:
+                unsynced.append(remote_path)  # no id from the CLI, so it cannot be deleted
+                continue
+            self.overleaf._run(["delete-doc", self.overleaf_id, str(doc_id)])
+            deleted.append(remote_path)
+        return pushed, sorted(deleted), curr_hashes, sorted(unsynced)
 
     def sync_bidirectional(self, push_github: bool = True) -> SyncReport:
         """Perform 3-way Git merge between local branch and Overleaf, then incremental push."""
@@ -219,14 +243,18 @@ class SyncEngine:
         self.git.auto_backup("pre-3way-sync")
 
         pulled = self._pull_snapshot(user_branch)
-        if self.git.run_raw(["merge", "--no-edit", OVERLEAF_BRANCH]).returncode != 0:
+        merge = ["merge", "--no-edit", "--allow-unrelated-histories", OVERLEAF_BRANCH]
+        if self.git.run_raw(merge).returncode != 0:
             return self._abort_conflicted_merge(pulled)
 
         if push_github:
             self.git.push(branch=user_branch)
 
-        pushed, deleted, hashes = self._push_to_overleaf()
+        pushed, deleted, hashes, unsynced = self._push_to_overleaf()
         self.save_sync_state(hashes)
+        if not unsynced:
+            # Overleaf now matches HEAD: make it the base of the next 3-way merge.
+            self.git._run(["branch", "-f", OVERLEAF_BRANCH, "HEAD"])
         report = SyncReport(
             status="synced",
             project=self.project_name,
@@ -236,6 +264,7 @@ class SyncEngine:
             message=(
                 f"3-way synced: pulled={len(pulled)}, pushed={len(pushed)}, "
                 f"deleted_remote={len(deleted)}"
+                + (f"; not synced (do it on Overleaf): {', '.join(unsynced)}" if unsynced else "")
             ),
         )
         self._publish("sync_completed", report.message, report.model_dump())

@@ -170,6 +170,7 @@ def test_push_edits_creates_and_uploads_files(
     (src / "main.tex").write_text("\\section{Updated}\n", encoding="utf-8")
     (src / "sections").mkdir()
     (src / "sections" / "new.tex").write_text("\\section{New}\n", encoding="utf-8")
+    (src / "intro.tex").write_text("\\section{Intro}\n", encoding="utf-8")
     (src / "fig.png").write_bytes(b"\x89PNG\r\n\x1a\n")
     (src / "main.aux").write_text("ignored build artifact", encoding="utf-8")
 
@@ -185,12 +186,15 @@ def test_push_edits_creates_and_uploads_files(
     client = OverleafClient()
     pushed = client.push("proj123", src)
 
-    assert sorted(pushed) == ["fig.png", "main.tex", "sections/new.tex"]
+    assert sorted(pushed) == ["fig.png", "intro.tex", "main.tex"]
     # main.tex already exists -> edit directly
     assert any(c[:4] == ["overleaf", "edit", "proj123", "main.tex"] for c in calls)
-    # sections/new.tex is new text doc -> create-doc then edit
-    assert any(c[:4] == ["overleaf", "create-doc", "proj123", "sections/new.tex"] for c in calls)
-    assert any(c[:4] == ["overleaf", "edit", "proj123", "sections/new.tex"] for c in calls)
+    # intro.tex is a new text doc -> create-doc then edit
+    assert any(c[:4] == ["overleaf", "create-doc", "proj123", "intro.tex"] for c in calls)
+    assert any(c[:4] == ["overleaf", "edit", "proj123", "intro.tex"] for c in calls)
+    # the CLI cannot place a new file inside a folder -> reported, not sent
+    assert client.skipped == ["sections/new.tex"]
+    assert not any("sections/new.tex" in c for c in calls)
     # fig.png is binary -> upload
     assert any(
         c[:3] == ["overleaf", "upload", "proj123"] and c[3].endswith("fig.png") for c in calls

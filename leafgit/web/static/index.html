@@ -2722,7 +2722,7 @@
       const data = await res.json();
       bibEntriesCache = data.entries || [];
       sel.innerHTML = (data.bib_files || ['refs.bib'])
-        .map(f => `<option value="${f}" ${f === data.bib_file ? 'selected' : ''}>${f}</option>`)
+        .map(f => `<option value="${escHtml(f)}" ${f === data.bib_file ? 'selected' : ''}>${escHtml(f)}</option>`)
         .join('');
       document.getElementById('bibCountBadge').textContent = `${bibEntriesCache.length} entries`;
       renderBibCards();
@@ -2731,6 +2731,10 @@
         selectBibEntry(keep || bibEntriesCache[0]);
       }
     }
+
+    // Links from .bib files and external APIs: escape, and never allow javascript: URLs.
+    const safeUrl = url => /^https?:\/\//i.test(url || '') ? escHtml(url) : '#';
+    const jsArg = value => escHtml(JSON.stringify(String(value || '')));
 
     function renderBibCards() {
       const q = (document.getElementById('bibFilterInput').value || '').toLowerCase();
@@ -2745,25 +2749,25 @@
       box.innerHTML = filtered.map(e => {
         const active = selectedBibEntry && selectedBibEntry.cite_key === e.cite_key;
         const cleanTitle = (e.title || e.cite_key).replace(/[{}]/g, '');
-        return `<div data-bib-key="${e.cite_key}" onclick="selectBibByKey('${e.cite_key.replace(/'/g, "\\'")}')" class="p-3 rounded-lg border cursor-pointer transition ${
+        return `<div data-bib-key="${escHtml(e.cite_key)}" onclick="selectBibByKey(${jsArg(e.cite_key)})" class="p-3 rounded-lg border cursor-pointer transition ${
           active
             ? 'bg-slate-800/90 border-emerald-500/70'
             : 'bg-slate-950 border-slate-800 hover:border-slate-700'
         }">
           <div class="flex items-center justify-between gap-2 flex-wrap">
             <div class="flex items-center gap-1.5">
-              <span class="px-1.5 py-0.5 rounded bg-emerald-950 border border-emerald-700/60 text-emerald-300 font-mono text-[11px] font-semibold">\\cite{${e.cite_key}}</span>
-              <span class="px-1.5 py-0.5 rounded bg-slate-800 text-slate-300 text-[10px]">@${e.entry_type}</span>
-              ${e.year ? `<span class="px-1.5 py-0.5 rounded bg-amber-950/70 text-amber-300 text-[10px]">${e.year}</span>` : ''}
+              <span class="px-1.5 py-0.5 rounded bg-emerald-950 border border-emerald-700/60 text-emerald-300 font-mono text-[11px] font-semibold">\\cite{${escHtml(e.cite_key)}}</span>
+              <span class="px-1.5 py-0.5 rounded bg-slate-800 text-slate-300 text-[10px]">@${escHtml(e.entry_type)}</span>
+              ${e.year ? `<span class="px-1.5 py-0.5 rounded bg-amber-950/70 text-amber-300 text-[10px]">${escHtml(e.year)}</span>` : ''}
             </div>
             <div class="flex items-center gap-1.5" onclick="event.stopPropagation()">
-              <button onclick="copyCiteKey('${e.cite_key.replace(/'/g, "\\'")}')" class="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-[11px] text-slate-200">📋 Copy</button>
-              <a href="${e.scholar_url}" target="_blank" rel="noopener" class="px-2 py-0.5 rounded bg-sky-900/60 hover:bg-sky-800 border border-sky-700/50 text-[11px] text-sky-200">🎓 Scholar ↗</a>
-              ${e.url ? `<a href="${e.url}" target="_blank" rel="noopener" class="px-2 py-0.5 rounded bg-indigo-900/60 hover:bg-indigo-800 border border-indigo-700/50 text-[11px] text-indigo-200">🔗 Paper ↗</a>` : ''}
+              <button onclick="copyCiteKey(${jsArg(e.cite_key)})" class="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-[11px] text-slate-200">📋 Copy</button>
+              <a href="${safeUrl(e.scholar_url)}" target="_blank" rel="noopener" class="px-2 py-0.5 rounded bg-sky-900/60 hover:bg-sky-800 border border-sky-700/50 text-[11px] text-sky-200">🎓 Scholar ↗</a>
+              ${e.url ? `<a href="${safeUrl(e.url)}" target="_blank" rel="noopener" class="px-2 py-0.5 rounded bg-indigo-900/60 hover:bg-indigo-800 border border-indigo-700/50 text-[11px] text-indigo-200">🔗 Paper ↗</a>` : ''}
             </div>
           </div>
-          <div class="text-sm font-semibold text-slate-100 mt-1.5">${cleanTitle}</div>
-          <div class="text-xs text-slate-400 mt-0.5">${e.author || 'Unknown author'}${e.venue ? ` • <span class="text-slate-300 italic">${e.venue}</span>` : ''}</div>
+          <div class="text-sm font-semibold text-slate-100 mt-1.5">${escHtml(cleanTitle)}</div>
+          <div class="text-xs text-slate-400 mt-0.5">${escHtml(e.author || 'Unknown author')}${e.venue ? ` • <span class="text-slate-300 italic">${escHtml(e.venue)}</span>` : ''}</div>
         </div>`;
       }).join('');
     }
@@ -2779,14 +2783,14 @@
       document.getElementById('bibDetailTitle').textContent = cleanTitle;
       document.getElementById('bibDetailMeta').textContent = `${entry.author || 'Unknown author'} (${entry.year || 'n.d.'}) • ${entry.venue || entry.entry_type}`;
       const links = [
-        `<a href="${entry.scholar_url}" target="_blank" rel="noopener" class="px-2.5 py-1 rounded bg-sky-800 hover:bg-sky-700 text-xs font-semibold text-white">🎓 Open on Google Scholar ↗</a>`,
-        `<button onclick="copyCiteKey('${entry.cite_key.replace(/'/g, "\\'")}')" class="px-2.5 py-1 rounded bg-slate-800 hover:bg-slate-700 text-xs text-slate-200">📋 Copy \\cite{${entry.cite_key}}</button>`,
+        `<a href="${safeUrl(entry.scholar_url)}" target="_blank" rel="noopener" class="px-2.5 py-1 rounded bg-sky-800 hover:bg-sky-700 text-xs font-semibold text-white">🎓 Open on Google Scholar ↗</a>`,
+        `<button onclick="copyCiteKey(${jsArg(entry.cite_key)})" class="px-2.5 py-1 rounded bg-slate-800 hover:bg-slate-700 text-xs text-slate-200">📋 Copy \\cite{${escHtml(entry.cite_key)}}</button>`,
       ];
       if (entry.url) {
-        links.push(`<a href="${entry.url}" target="_blank" rel="noopener" class="px-2.5 py-1 rounded bg-indigo-800 hover:bg-indigo-700 text-xs font-semibold text-white">🔗 Open Paper Link ↗</a>`);
+        links.push(`<a href="${safeUrl(entry.url)}" target="_blank" rel="noopener" class="px-2.5 py-1 rounded bg-indigo-800 hover:bg-indigo-700 text-xs font-semibold text-white">🔗 Open Paper Link ↗</a>`);
       }
       if (entry.doi) {
-        links.push(`<a href="https://doi.org/${entry.doi}" target="_blank" rel="noopener" class="px-2.5 py-1 rounded bg-slate-800 hover:bg-slate-700 text-xs text-emerald-300">DOI ↗</a>`);
+        links.push(`<a href="https://doi.org/${escHtml(entry.doi)}" target="_blank" rel="noopener" class="px-2.5 py-1 rounded bg-slate-800 hover:bg-slate-700 text-xs text-emerald-300">DOI ↗</a>`);
       }
       document.getElementById('bibDetailLinks').innerHTML = links.join('');
       document.getElementById('bibRawEditor').value = entry.raw_bibtex || '';
@@ -2814,8 +2818,8 @@
       document.getElementById('bibDetailTitle').textContent = data.title || query;
       document.getElementById('bibDetailMeta').textContent = 'Fetched from Google Scholar — click Save / Add Entry to store in .bib';
       document.getElementById('bibDetailLinks').innerHTML =
-        `<a href="${data.scholar_url}" target="_blank" rel="noopener" class="px-2.5 py-1 rounded bg-sky-800 hover:bg-sky-700 text-xs font-semibold text-white">🎓 Open on Google Scholar ↗</a>` +
-        (data.paper_url ? `<a href="${data.paper_url}" target="_blank" rel="noopener" class="px-2.5 py-1 rounded bg-indigo-800 hover:bg-indigo-700 text-xs font-semibold text-white">🔗 Open Paper ↗</a>` : '');
+        `<a href="${safeUrl(data.scholar_url)}" target="_blank" rel="noopener" class="px-2.5 py-1 rounded bg-sky-800 hover:bg-sky-700 text-xs font-semibold text-white">🎓 Open on Google Scholar ↗</a>` +
+        (data.paper_url ? `<a href="${safeUrl(data.paper_url)}" target="_blank" rel="noopener" class="px-2.5 py-1 rounded bg-indigo-800 hover:bg-indigo-700 text-xs font-semibold text-white">🔗 Open Paper ↗</a>` : '');
       document.getElementById('bibRawEditor').value = data.bibtex;
       showToast('Fetched official Google Scholar BibTeX!');
     }
@@ -2900,12 +2904,12 @@
       const d = await res.json();
       box.innerHTML = `
         <div class="flex items-center justify-between text-indigo-300 font-semibold">
-          <span>📖 ${d.title || d.cite_key}</span>
+          <span>📖 ${escHtml(d.title || d.cite_key)}</span>
           <span>Citations: ${d.citation_count || 0} ${d.pdf_cached ? '• PDF Cached ✓' : ''}</span>
         </div>
-        ${d.tldr ? `<div class="text-emerald-300"><strong>TLDR:</strong> ${d.tldr}</div>` : ''}
-        ${d.abstract ? `<div class="text-slate-300"><strong>Abstract:</strong> ${d.abstract}</div>` : '<div class="text-slate-500">No abstract cached yet — click Enrich (Semantic Scholar).</div>'}
-        ${d.pdf_text_excerpt ? `<pre class="text-[10px] text-slate-400 whitespace-pre-wrap mt-1">${d.pdf_text_excerpt.slice(0, 800)}</pre>` : ''}
+        ${d.tldr ? `<div class="text-emerald-300"><strong>TLDR:</strong> ${escHtml(d.tldr)}</div>` : ''}
+        ${d.abstract ? `<div class="text-slate-300"><strong>Abstract:</strong> ${escHtml(d.abstract)}</div>` : '<div class="text-slate-500">No abstract cached yet — click Enrich (Semantic Scholar).</div>'}
+        ${d.pdf_text_excerpt ? `<pre class="text-[10px] text-slate-400 whitespace-pre-wrap mt-1">${escHtml(d.pdf_text_excerpt.slice(0, 800))}</pre>` : ''}
       `;
     }
 

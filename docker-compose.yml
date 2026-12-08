@@ -23,6 +23,8 @@ services:
       - LEAFGIT_PORT=8765
       # Set a token when exposing Web IDE over Tailscale / remote network:
       - LEAFGIT_AUTH_TOKEN=${LEAFGIT_AUTH_TOKEN:-}
+      # Extra public DNS names allowed to reach the server when no token is set:
+      - LEAFGIT_ALLOWED_HOSTS=${LEAFGIT_ALLOWED_HOSTS:-}
       # Optional official Semantic Scholar API key & Google Scholar proxy:
       - SEMANTIC_SCHOLAR_API_KEY=${SEMANTIC_SCHOLAR_API_KEY:-}
       - LEAFGIT_SCHOLAR_PROXY=${LEAFGIT_SCHOLAR_PROXY:-}
