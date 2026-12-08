@@ -203,30 +203,47 @@ def test_auth_manager_scoping_control_chars_and_git_errors(
     home_dir.mkdir()
     mgr = AuthManager(config_dir=cfg_dir, home_dir=home_dir)
 
-    # Control characters rejected
-    with pytest.raises(ValueError, match="Invalid control character"):
-        mgr.save_github_auth("ghp_abc\nEvil")
+    # Control characters rejected on Overleaf cookie
     with pytest.raises(ValueError, match="Invalid control character"):
         mgr.save_overleaf_auth("cookie\r\nInject")
 
+    # Seed legacy .git-credentials to verify 0600 permissions are preserved on cleanup
+    git_creds = home_dir / ".git-credentials"
+    git_creds.write_text("https://alice:ghp_1234567890abcd@github.com\n", encoding="utf-8")
+    git_creds.chmod(0o600)
+
     # git config --global receives HOME=home_dir and -- separator; handles OSError gracefully
-    seen_calls: list[tuple[list[str], dict[str, Any]]] = []
+    git_set_calls: list[tuple[list[str], dict[str, Any]]] = []
 
     def fake_run(cmd: list[str], **kwargs: Any) -> Any:
-        seen_calls.append((cmd, kwargs))
-        if cmd[:3] == ["git", "config", "--global"] and cmd[-2] == "user.email":
-            raise FileNotFoundError("git missing")
-        return _completed(0, "")
+        if cmd[:3] == ["gh", "api", "user"]:
+            return _completed(0, json.dumps({"login": "alice", "id": 7, "name": "Alice"}))
+        if cmd[:3] == ["gh", "auth", "setup-git"]:
+            return _completed(0, "")
+        if cmd[:3] == ["gh", "auth", "logout"]:
+            return _completed(0, "")
+        if cmd[:4] == ["git", "config", "--global", "--get"]:
+            return _completed(1, "")
+        if cmd[:3] == ["git", "config", "--global"]:
+            git_set_calls.append((cmd, kwargs))
+            if cmd[-2] == "user.email":
+                raise FileNotFoundError("git missing")
+            return _completed(0, "")
+        raise AssertionError(f"Unexpected subprocess.run: {cmd}")
 
     monkeypatch.setattr(subprocess, "run", fake_run)
-    mgr.save_github_auth("ghp_1234567890abcd", username="alice", email="alice@example.com")
-    assert all(kw["env"]["HOME"] == str(home_dir.resolve()) for _, kw in seen_calls)
-    assert all("--" in cmd for cmd, _ in seen_calls)
-    assert ((home_dir / ".git-credentials").stat().st_mode & 0o777) == 0o600
+    assert mgr.adopt_gh_login() == "alice"
+    assert len(git_set_calls) == 2
+    assert all(kw["env"]["HOME"] == str(home_dir.resolve()) for _, kw in git_set_calls)
+    assert all("--" in cmd for cmd, _ in git_set_calls)
+    assert (git_creds.stat().st_mode & 0o777) == 0o600
+    assert git_creds.read_text(encoding="utf-8") == ""
 
     # clear_github_auth preserves 0600 permissions atomically
+    git_creds.write_text("https://alice:old@github.com\nhttps://u:p@gitlab.com\n", encoding="utf-8")
     mgr.clear_github_auth()
-    assert ((home_dir / ".git-credentials").stat().st_mode & 0o777) == 0o600
+    assert (git_creds.stat().st_mode & 0o777) == 0o600
+    assert git_creds.read_text(encoding="utf-8") == "https://u:p@gitlab.com\n"
 
 
 def test_orchestra_model_pool_reviews_and_skills_edge_cases(

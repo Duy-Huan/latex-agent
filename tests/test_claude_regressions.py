@@ -749,14 +749,19 @@ def test_github_token_can_be_kept_on_a_volume(
 ) -> None:
     creds = tmp_path / "volume" / "git-credentials"
     creds.parent.mkdir()
+    creds.write_text("https://u:tok123@github.com\nhttps://u:other@gitlab.com\n", encoding="utf-8")
+    creds.chmod(0o600)
     monkeypatch.setenv("LEAFGIT_GIT_CREDENTIALS", str(creds))
     manager = AuthManager(config_dir=config_dir, home_dir=tmp_path)
-    manager.save_github_auth("tok123", username="u")
-    assert "tok123" in creds.read_text(encoding="utf-8")
-    assert creds.stat().st_mode & 0o777 == 0o600
-    assert f"store --file={creds}" in (tmp_path / ".gitconfig").read_text(encoding="utf-8")
+    (config_dir / "credentials.json").write_text(
+        json.dumps({"github": {"token": "tok123", "username": "u"}}), encoding="utf-8"
+    )
+    assert manager.get_status()["github"]["source"] == "pat"
     manager.clear_github_auth()
+    assert creds.stat().st_mode & 0o777 == 0o600
     assert "tok123" not in creds.read_text(encoding="utf-8")
+    assert "other@gitlab.com" in creds.read_text(encoding="utf-8")
+    assert manager.get_status()["github"]["connected"] is False
 
 
 @pytest.mark.parametrize("on_remote", [False, True])
@@ -1522,3 +1527,179 @@ def test_pull_keeps_documents_too_large_for_overleaf(
     assert "huge.tex" in engine.git._run(["ls-files"])
     assert engine.sync_bidirectional(push_github=False).status == "synced"
     assert huge.is_file()
+
+
+@pytest.mark.parametrize("operation", ["push", "force_push", "pull", "pull_no_backup", "3way"])
+def test_the_data_folder_is_never_sent_deleted_or_overwritten(
+    sample_git_repo: Path, config_dir: Path, operation: str
+) -> None:
+    local = {"others/data/results.csv": b"mine\n", "others/raw/model.bin": b"\x00\x01"}
+    local["sections/others/part.tex"] = b"a normal folder that happens to be called others\n"
+    for rel, data in local.items():
+        (sample_git_repo / rel).parent.mkdir(parents=True, exist_ok=True)
+        (sample_git_repo / rel).write_bytes(data)
+    (sample_git_repo / "others" / "empty").mkdir()
+    # Overleaf already has its own files there, from before others/ became local-only.
+    there = {"others/data/results.csv": b"theirs\n", "others/only_there.csv": b"x\n"}
+    remote = {"main.tex": (sample_git_repo / "main.tex").read_bytes(), **there}
+    remote["sections/others/part.tex"] = local["sections/others/part.tex"]
+    engine = _engine(sample_git_repo, config_dir, _remote_server(remote, set()))
+
+    run = {
+        "push": engine.mirror_push,
+        "force_push": lambda: engine.mirror_push(force=True),
+        "pull": engine.mirror_pull,
+        "pull_no_backup": lambda: engine.mirror_pull(backup=False),
+        "3way": lambda: engine.sync_bidirectional(push_github=False),
+    }[operation]
+    for _ in range(2):  # the second run has a recorded state and a merge base
+        run()
+        engine.sync_bidirectional(push_github=False)
+
+    for rel, data in local.items():
+        assert (sample_git_repo / rel).read_bytes() == data, rel
+    assert (sample_git_repo / "others" / "empty").is_dir()
+    assert not (sample_git_repo / "others" / "only_there.csv").exists()
+    assert {k: v for k, v in remote.items() if k.startswith("others/")} == there
+    assert "sections/others/part.tex" in remote  # only the top-level others/ is special
+
+
+def _remote_server_with_uploads(repo: Path, remote: dict[str, bytes]) -> OverleafClient:
+    """Real OverleafClient over a fake CLI supporting edit, upload, create-folder, zip, delete."""
+    client = _remote_server(remote, set())
+    base_run = client._run
+
+    def run(args: list[str], stdin: str | None = None) -> str:
+        if args[0] == "create-folder":
+            return json.dumps({"_id": args[2]})
+        if args[0] == "upload":
+            local = Path(args[2])
+            remote[local.relative_to(repo).as_posix()] = local.read_bytes()
+            return json.dumps({"success": True})
+        return base_run(args, stdin)
+
+    client._run = run  # type: ignore[method-assign]
+    return client
+
+
+@pytest.mark.parametrize("operation", ["push", "force_push", "pull", "pull_no_backup", "3way"])
+def test_git_ignored_files_never_sent_or_deleted_while_tracked_and_figures_sync(
+    sample_git_repo: Path, config_dir: Path, operation: str
+) -> None:
+    (sample_git_repo / "main.tex").write_text(
+        "\\documentclass{article}\n\\begin{document}\n"
+        "\\includegraphics{images/fig}\n\\end{document}\n",
+        encoding="utf-8",
+    )
+    (sample_git_repo / ".gitignore").write_text(
+        ".leafgit/\n.env\n.env.*\n*.pdf\ntracked.txt\n", encoding="utf-8"
+    )
+    (sample_git_repo / "tracked.txt").write_text("tracked v1\n", encoding="utf-8")
+    (sample_git_repo / "images").mkdir()
+    (sample_git_repo / "images" / "fig.pdf").write_bytes(b"%PDF-referenced")
+    (sample_git_repo / "images" / "unused.pdf").write_bytes(b"%PDF-unused")
+    _git(sample_git_repo, "add", "main.tex", ".gitignore")
+    _git(sample_git_repo, "add", "-f", "tracked.txt")
+    _git(sample_git_repo, "commit", "-m", "setup gitignore and tracked file")
+
+    # Local-only gitignored .env and a gitignored .env.shared also present on Overleaf.
+    (sample_git_repo / ".env").write_text("LOCAL_SECRET=1\n", encoding="utf-8")
+    (sample_git_repo / ".env.shared").write_text("LOCAL_SHARED=1\n", encoding="utf-8")
+    remote: dict[str, bytes] = {
+        "main.tex": (sample_git_repo / "main.tex").read_bytes(),
+        "refs.bib": (sample_git_repo / "refs.bib").read_bytes(),
+        ".env.shared": b"REMOTE_SHARED=1\n",
+        "tracked.txt": b"tracked v1\n",
+    }
+    engine = _engine(
+        sample_git_repo, config_dir, _remote_server_with_uploads(sample_git_repo, remote)
+    )
+
+    run = {
+        "push": engine.mirror_push,
+        "force_push": lambda: engine.mirror_push(force=True),
+        "pull": engine.mirror_pull,
+        "pull_no_backup": lambda: engine.mirror_pull(backup=False),
+        "3way": lambda: engine.sync_bidirectional(push_github=False),
+    }[operation]
+
+    for _ in range(2):
+        run()
+        assert engine.sync_bidirectional(push_github=False).status == "synced"
+
+    # Git-ignored .env files are never sent, overwritten, deleted, or committed.
+    assert (sample_git_repo / ".env").read_text(encoding="utf-8") == "LOCAL_SECRET=1\n"
+    assert (sample_git_repo / ".env.shared").read_text(encoding="utf-8") == "LOCAL_SHARED=1\n"
+    assert ".env" not in remote
+    assert remote[".env.shared"] == b"REMOTE_SHARED=1\n"
+    tracked_ls = set(engine.git._run(["ls-files"]).splitlines())
+    assert ".env" not in tracked_ls and ".env.shared" not in tracked_ls
+
+    # Referenced PDF figure IS synced despite *.pdf in .gitignore; unused PDF is untouched.
+    assert remote["images/fig.pdf"] == b"%PDF-referenced"
+    assert "images/unused.pdf" not in remote
+    assert (sample_git_repo / "images" / "unused.pdf").read_bytes() == b"%PDF-unused"
+
+    # Tracked file matching .gitignore IS still synced in both directions.
+    if operation in ("push", "force_push", "3way"):
+        (sample_git_repo / "tracked.txt").write_text("tracked v2\n", encoding="utf-8")
+        run()
+        assert remote["tracked.txt"] == b"tracked v2\n"
+    else:
+        remote["tracked.txt"] = b"tracked remote\n"
+        run()
+        assert (sample_git_repo / "tracked.txt").read_bytes() == b"tracked remote\n"
+
+
+@pytest.mark.parametrize("operation", ["push", "force_push", "pull", "pull_no_backup", "3way"])
+def test_top_level_agent_notes_are_never_sent_overwritten_or_deleted(
+    sample_git_repo: Path, config_dir: Path, operation: str
+) -> None:
+    (sample_git_repo / "AGENT.md").write_text("local agent\n", encoding="utf-8")
+    (sample_git_repo / "AGENTS.md").write_text("local agents\n", encoding="utf-8")
+    (sample_git_repo / "sections").mkdir()
+    (sample_git_repo / "sections" / "CLAUDE.md").write_text("nested note\n", encoding="utf-8")
+    _git(sample_git_repo, "add", "-A")
+    _git(sample_git_repo, "commit", "-m", "add agent notes")
+
+    remote: dict[str, bytes] = {
+        "main.tex": (sample_git_repo / "main.tex").read_bytes(),
+        "refs.bib": (sample_git_repo / "refs.bib").read_bytes(),
+        "AGENT.md": b"remote agent\n",
+        "CLAUDE.md": b"remote claude\n",
+        "sections/CLAUDE.md": b"nested note\n",
+    }
+    engine = _engine(
+        sample_git_repo, config_dir, _remote_server_with_uploads(sample_git_repo, remote)
+    )
+
+    run = {
+        "push": engine.mirror_push,
+        "force_push": lambda: engine.mirror_push(force=True),
+        "pull": engine.mirror_pull,
+        "pull_no_backup": lambda: engine.mirror_pull(backup=False),
+        "3way": lambda: engine.sync_bidirectional(push_github=False),
+    }[operation]
+
+    for _ in range(2):
+        run()
+        assert engine.sync_bidirectional(push_github=False).status == "synced"
+
+    # Local top-level notes survive untouched; remote-only CLAUDE.md is never pulled locally.
+    assert (sample_git_repo / "AGENT.md").read_text(encoding="utf-8") == "local agent\n"
+    assert (sample_git_repo / "AGENTS.md").read_text(encoding="utf-8") == "local agents\n"
+    assert not (sample_git_repo / "CLAUDE.md").exists()
+
+    # Remote top-level notes survive untouched; local-only AGENTS.md is never sent remotely.
+    assert remote["AGENT.md"] == b"remote agent\n"
+    assert remote["CLAUDE.md"] == b"remote claude\n"
+    assert "AGENTS.md" not in remote
+
+    # Only top-level AGENT.md/AGENTS.md/CLAUDE.md are excluded; nested ones sync normally.
+    assert remote["sections/CLAUDE.md"] == b"nested note\n"
+
+    # Also verify a local top-level CLAUDE.md is never sent, overwritten, or deleted.
+    (sample_git_repo / "CLAUDE.md").write_text("local claude\n", encoding="utf-8")
+    run()
+    assert (sample_git_repo / "CLAUDE.md").read_text(encoding="utf-8") == "local claude\n"
+    assert remote["CLAUDE.md"] == b"remote claude\n"

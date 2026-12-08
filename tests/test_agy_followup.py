@@ -87,6 +87,11 @@ def test_auth_manager_explicit_git_credentials_path_and_env_isolation(
 
     env_creds = tmp_path / "env_creds"
     explicit_creds = tmp_path / "explicit_creds"
+    env_creds.write_text("https://env_u:tok_env@github.com\n", encoding="utf-8")
+    explicit_creds.write_text(
+        "https://exp_u:tok_exp@github.com\nhttps://keep:tok@gitlab.com\n",
+        encoding="utf-8",
+    )
     monkeypatch.setenv("LEAFGIT_GIT_CREDENTIALS", str(env_creds))
 
     mgr = AuthManager(
@@ -95,9 +100,9 @@ def test_auth_manager_explicit_git_credentials_path_and_env_isolation(
         git_credentials_path=explicit_creds,
     )
     (tmp_path / "home").mkdir()
-    mgr.save_github_auth("ghp_explicit123456", username="u")
-    assert explicit_creds.is_file()
-    assert not env_creds.exists()
+    mgr.clear_github_auth()
+    assert explicit_creds.read_text(encoding="utf-8") == "https://keep:tok@gitlab.com\n"
+    assert env_creds.read_text(encoding="utf-8") == "https://env_u:tok_env@github.com\n"
 
 
 def test_notebooklm_yes_flag_dedup_citations_prune_and_timeouts(

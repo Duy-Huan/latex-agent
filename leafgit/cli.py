@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import contextlib
+import json
 import logging
 import re
+import sys
 from collections.abc import Iterator
 from pathlib import Path
 from typing import cast
@@ -501,18 +503,21 @@ def auth_status_cmd() -> None:
 
 @auth_app.command("github")
 def auth_github_cmd(
-    token: str = typer.Option(..., "--token", "-t", help="GitHub Personal Access Token (PAT)."),
-    username: str = typer.Option("", "--user", "-u", help="GitHub username."),
-    email: str = typer.Option("", "--email", "-e", help="Git commit email."),
+    logout: bool = typer.Option(False, "--logout", help="Sign out instead."),
 ) -> None:
-    """Save GitHub PAT securely (0600) and configure git credential-store for auto-sync."""
+    """Sign in to GitHub with `gh auth login` (or out); LeafGit's Git then uses it."""
     from leafgit.auth_manager import AuthManager
+    from leafgit.host_bridge import HostBridge, HostBridgeError
 
-    with _cli_errors(ValueError):
-        res = AuthManager().save_github_auth(token=token, username=username, email=email)
-    console.print(
-        f"[green]GitHub credentials saved[/green] ({res['username']} / {res['token_masked']})"
-    )
+    if logout:
+        AuthManager().clear_github_auth()
+        console.print("Signed out of GitHub.")
+        return
+    with _cli_errors(HostBridgeError):
+        user = HostBridge().github_login(
+            lambda text: console.print(text, markup=False, soft_wrap=True)
+        )
+    console.print(f"[green]Signed in to GitHub as {user}.[/green]")
 
 
 @auth_app.command("overleaf")
@@ -525,6 +530,18 @@ def auth_overleaf_cmd(
     with _cli_errors(ValueError, OverleafError):
         res = AuthManager().save_overleaf_auth(cookie=cookie)
     console.print(f"[green]Overleaf cookie saved[/green] ({res['cookie_masked']})")
+
+
+@auth_app.command("import-browser", hidden=True)
+def auth_import_browser_cmd(
+    provider: str = typer.Argument(..., help="overleaf|notebooklm"),
+) -> None:
+    """Save a session from browser cookies (JSON on stdin); used by the host's Firefox sign-in."""
+    from leafgit.host_bridge import HostBridge, HostBridgeError
+
+    with _cli_errors(HostBridgeError):
+        HostBridge().import_cookies(provider, sys.stdin.read())
+    console.print(f"[green]Signed in to {provider}.[/green]")
 
 
 @review_app.command("import")
@@ -575,6 +592,59 @@ def login(
         console.print(f"[red]Login failed:[/red] {exc}")
         raise typer.Exit(code=1) from exc
     console.print("[green]Overleaf session saved successfully.[/green]")
+
+
+def _project_row(proj: ProjectConfig, active: bool) -> dict[str, object]:
+    """One line of `lgit ps`: where a project is and whether it can be worked on."""
+    row: dict[str, object] = {
+        "name": proj.name,
+        "active": active,
+        "path": proj.local_path,
+        "main_tex": proj.main_tex,
+        "overleaf_id": None if proj.overleaf_id in ("", "none", "local_only") else proj.overleaf_id,
+        "state": "missing",  # not mounted into the container, or deleted
+        "branch": None,
+        "changes": None,
+    }
+    if proj.path.is_dir():
+        try:
+            status = GitManager(proj.path).status()
+        except (GitError, OSError):
+            row["state"] = "no git"
+        else:
+            changed = {*status.modified, *status.untracked, *status.staged}
+            row.update(state="ok", branch=status.branch, changes=len(changed))
+    return row
+
+
+@app.command("ps")
+def ps_cmd(
+    as_json: bool = typer.Option(False, "--json", help="Machine-readable output for agents."),
+) -> None:
+    """List registered projects and their state, like `podman ps`."""
+    reg = ProjectRegistry()
+    active = reg.get_active()
+    current = active.name if active else None
+    rows = [_project_row(p, p.name == current) for p in reg.list_projects()]
+    if as_json:
+        typer.echo(json.dumps(rows, ensure_ascii=False, indent=2))
+        return
+    if not rows:
+        console.print("No projects registered. Run `lgit register` inside a paper repo.")
+        return
+    table = Table(box=None, pad_edge=False)
+    for title in ("NAME", "STATE", "BRANCH", "CHANGES", "OVERLEAF", "PATH"):
+        table.add_column(title, overflow="fold")
+    for row in rows:
+        table.add_row(
+            f"{row['name']}{' *' if row['active'] else ''}",
+            str(row["state"]),
+            str(row["branch"] or "-"),
+            "-" if row["changes"] is None else str(row["changes"]),
+            "linked" if row["overleaf_id"] else "-",
+            str(row["path"]),
+        )
+    console.print(table)
 
 
 @app.command("status")
@@ -996,7 +1066,7 @@ def bootstrap_cmd(
 def repo_init_lfs(
     project: str | None = typer.Option(None, "--project", "-p", help="Target project name."),
 ) -> None:
-    """Configure .gitattributes for Git LFS on large attachments & logs in .paper_materials/."""
+    """Configure Git LFS for large files in .paper_materials/ and others/."""
     proj = _get_project(project)
     attrs = proj.path / ".gitattributes"
     rules = [
@@ -1005,12 +1075,90 @@ def repo_init_lfs(
         ".paper_materials/**/*.webp filter=lfs diff=lfs merge=lfs -text",
         ".paper_materials/**/*.csv filter=lfs diff=lfs merge=lfs -text",
     ]
+    rules += [
+        f"others/**/*.{suffix} filter=lfs diff=lfs merge=lfs -text"
+        for suffix in [
+            "bin",
+            "csv",
+            "gz",
+            "h5",
+            "mat",
+            "npy",
+            "npz",
+            "parquet",
+            "pdf",
+            "pkl",
+            "png",
+            "tar",
+            "zip",
+        ]
+    ]
     existing = attrs.read_text(encoding="utf-8", errors="replace") if attrs.is_file() else ""
     to_add = [r for r in rules if r not in existing]
     if to_add:
         prefix = existing + ("\n" if existing and not existing.endswith("\n") else "")
         atomic_write_text(attrs, prefix + "\n".join(to_add) + "\n")
     console.print(f"[green]Git LFS rules ready in {attrs} ({len(to_add)} added).[/green]")
+
+
+def _layout_targets(path: Path | None, project: str | None, every: bool) -> list[tuple[Path, str]]:
+    """(repo folder, main file) pairs: all projects, one project, or the repo around `path`."""
+    if every:
+        return [(p.path, p.main_tex) for p in ProjectRegistry().list_projects()]
+    if project:
+        proj = _get_project(project)
+        return [(proj.path, proj.main_tex)]
+    here = (path or Path.cwd()).expanduser().resolve()
+    root = next((f for f in (here, *here.parents) if (f / ".git").exists()), here)
+    known = {p.path: p.main_tex for p in ProjectRegistry().list_projects()}
+    return [(root, known.get(root, "main.tex"))]
+
+
+@repo_app.command("init")
+def repo_init_cmd(
+    path: Path | None = typer.Argument(None, help="Repo folder (default: here)."),
+    project: str | None = typer.Option(None, "--project", "-p", help="Target project name."),
+    title: str = typer.Option("", "--title", help="Title for a new main.tex."),
+    kind: str = typer.Option("paper", "--type", help="paper|thesis, for a new project."),
+) -> None:
+    """Add what the standard paper tree lacks; existing files are never changed or moved."""
+    from leafgit.repo_layout import ProjectKind, RepoLayoutError, init_layout
+
+    root, main_tex = _layout_targets(path, project, False)[0]
+    with _cli_errors(RepoLayoutError, OSError, UnicodeDecodeError):
+        created = init_layout(root, title, main_tex, cast(ProjectKind, kind))
+    for rel in created:
+        console.print(f"  + {rel}", markup=False)
+    console.print(f"[green]Standard layout ready[/green] ({len(created)} added or extended).")
+
+
+@repo_app.command("check")
+def repo_check_cmd(
+    path: Path | None = typer.Argument(None, help="Repo folder (default: here)."),
+    project: str | None = typer.Option(None, "--project", "-p", help="Target project name."),
+    every: bool = typer.Option(False, "--all", help="Check every registered project."),
+    strict: bool = typer.Option(False, "--strict", help="Fail on warnings too."),
+) -> None:
+    """Report where a paper repo differs from the standard tree (exit code 1 on errors)."""
+    from leafgit.repo_layout import RepoLayoutError, check_layout
+
+    failed = False
+    for root, main_tex in _layout_targets(path, project, every):
+        console.print(f"{root}", markup=False, soft_wrap=True)
+        try:
+            found = check_layout(root, main_tex)
+        except (RepoLayoutError, OSError) as exc:
+            console.print(f"  error: {exc}", markup=False, soft_wrap=True)
+            failed = True
+            continue
+        for item in found:
+            line = f"  {item.level}: {item.path}: {item.message}"
+            console.print(line, markup=False, soft_wrap=True)
+        if not found:
+            console.print("  matches the standard layout")
+        failed = failed or any(strict or item.level == "error" for item in found)
+    if failed:
+        raise typer.Exit(code=1)
 
 
 @nlm_app.command("status")

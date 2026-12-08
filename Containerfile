@@ -55,11 +55,21 @@ RUN useradd -m -u 1000 -s /bin/bash leafgit \
     && mkdir -p /app /workspace/papers /home/leafgit/.config/leafgit /home/leafgit/.config/overleaf-cli \
     && chown -R leafgit:leafgit /app /workspace /home/leafgit
 
+# Install GitHub CLI and OpenSSH client in a separate layer to keep TeX Live cached
+RUN dnf -y install --setopt=install_weak_deps=False \
+        gh \
+        git-lfs \
+        openssh-clients \
+    && git lfs install --system \
+    && dnf clean all \
+    && rm -rf /var/cache/dnf
+
 WORKDIR /app
 
 # Sign-in locations on the config volume (declared late to keep the TeX Live layer cached)
 ENV NOTEBOOKLM_HOME=/home/leafgit/.config/leafgit/notebooklm \
-    LEAFGIT_GIT_CREDENTIALS=/home/leafgit/.config/leafgit/git-credentials
+    LEAFGIT_GIT_CREDENTIALS=/home/leafgit/.config/leafgit/git-credentials \
+    GH_CONFIG_DIR=/home/leafgit/.config/leafgit/gh
 
 # Install LeafGit Python package
 COPY --chown=leafgit:leafgit pyproject.toml README.md ./
@@ -74,6 +84,9 @@ RUN git config --system credential.helper "store --file=$LEAFGIT_GIT_CREDENTIALS
 USER leafgit
 
 EXPOSE 8765
+
+LABEL org.opencontainers.image.source="https://github.com/Duy-Huan/leafgit" \
+      org.opencontainers.image.licenses="MIT"
 
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
     CMD curl -fsS -o /dev/null http://127.0.0.1:${LEAFGIT_PORT}/ || exit 1

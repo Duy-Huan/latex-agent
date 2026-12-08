@@ -33,7 +33,8 @@ DEFAULT_SKILLS: dict[str, str] = {
     "thesis_monograph": (
         "# Thesis / Dissertation Monograph Skill\n\n"
         "## Mandatory Rules\n"
-        "- Organize chapters under `sections/` with consistent mathematical notation.\n"
+        "- One file per chapter in `chapters/`, each imported from `main.tex` with "
+        "`\\include{chapters/<name>}`; keep the mathematical notation consistent.\n"
         "- ALL figures (TikZ diagrams, plots, photos) MUST live in `images/`, compiled "
         "standalone to PDF, and imported with `width=0.85\\linewidth`.\n"
         "- Maintain Nomenclature / Acronyms and verify all `\\ref` & `\\eqref` links.\n"

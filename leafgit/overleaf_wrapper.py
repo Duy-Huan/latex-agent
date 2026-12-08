@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import re
 import stat
 import subprocess
@@ -74,6 +75,16 @@ _READ_ONLY = {"projects", "files", "tree", "read", "zip"}
 
 # Overleaf refuses longer documents, leaving an empty one behind.
 MAX_DOC_CHARS = 2 * 1024 * 1024
+DATA_DIR = "others"  # data of a project, at its top level: kept in Git, never on Overleaf
+AGENT_NOTES = {"AGENT.md", "AGENTS.md", "CLAUDE.md"}  # for agents, not for co-authors
+
+
+def _is_private(parts: tuple[str, ...]) -> bool:
+    """Whether sync never reads or writes this repo path."""
+    if len(parts) == 1 and parts[0] in AGENT_NOTES:
+        return True
+    return bool(parts) and (parts[0] == DATA_DIR or any(part in IGNORED_DIRS for part in parts))
+
 
 _GRAPHICS_RE = re.compile(r"\\includegraphics\*?\s*(?:\[[^\]]*\])?\s*\{([^}]+)\}")
 _GRAPHICSPATH_RE = re.compile(r"\\graphicspath\s*\{((?:\s*\{[^}]*\})+)\s*\}")
@@ -86,7 +97,7 @@ def is_ignored_path(rel_posix: str) -> bool:
     """Return True for paths intentionally excluded from Overleaf sync."""
     rel = Path(rel_posix)
     return (
-        any(part in IGNORED_DIRS for part in rel.parts)
+        _is_private(rel.parts)
         or rel.name.endswith(".synctex.gz")
         or rel.suffix.lower() in IGNORED_SUFFIXES
     )
@@ -98,7 +109,7 @@ def referenced_pdfs(root: Path) -> set[str]:
     sources = [
         (path, _COMMENT_RE.sub("", path.read_text(encoding="utf-8", errors="replace")))
         for path in root.rglob("*.tex")
-        if path.is_file() and not any(p in IGNORED_DIRS for p in path.relative_to(root).parts)
+        if path.is_file() and not _is_private(path.relative_to(root).parts)
     ]
     prefixes = [""]
     for _, text in sources:
@@ -115,7 +126,7 @@ def referenced_pdfs(root: Path) -> set[str]:
                     target = (base / prefix / wanted).resolve()
                     if target.is_relative_to(root) and target.is_file():
                         rel = target.relative_to(root)
-                        if not any(part in IGNORED_DIRS for part in rel.parts):
+                        if not _is_private(rel.parts):
                             found.add(rel.as_posix())
     return found
 
@@ -138,7 +149,26 @@ def _redact_cmd(cmd: list[str]) -> list[str]:
 def is_local_only(rel_posix: str) -> bool:
     """Repository files Overleaf does not keep; mirroring a snapshot must not delete them."""
     parts = Path(rel_posix).parts
-    return any(part.startswith(".") for part in parts) or rel_posix in {"README.md", "LICENSE"}
+    if any(part.startswith(".") for part in parts) or parts[:1] == (DATA_DIR,):
+        return True
+    return rel_posix in {"README.md", "LICENSE", *AGENT_NOTES}
+
+
+def git_ignored(root: Path, rel_paths: list[str]) -> set[str]:
+    """Which of these untracked files Git ignores: secrets and scratch files stay here."""
+    dot_git = root / ".git"
+    if not rel_paths or not (dot_git.is_file() or (dot_git / "HEAD").is_file()):
+        return set()
+    proc = subprocess.run(
+        ["git", "-c", f"safe.directory={root}", "-C", str(root), "check-ignore", "-z", "--stdin"],
+        input="\0".join(rel_paths).encode(),
+        capture_output=True,
+        timeout=60,
+        check=False,
+    )
+    if proc.returncode > 1:  # 1 only means that nothing is ignored
+        raise OverleafCommandError(f"git check-ignore failed: {proc.stderr.decode()[:200]}")
+    return set(proc.stdout.decode("utf-8", errors="surrogateescape").split("\0")) - {""}
 
 
 def _validate_project_id(project_id: str) -> str:
@@ -174,8 +204,11 @@ class OverleafCommandError(OverleafError):
 class OverleafClient:
     """Subprocess wrapper for the `overleaf` CLI (dylantmoore/overleaf-cli)."""
 
-    def __init__(self, binary: str = "overleaf", timeout: int = 120) -> None:
+    def __init__(
+        self, binary: str = "overleaf", timeout: int = 120, home: Path | None = None
+    ) -> None:
         self.binary = binary
+        self.home = home  # where overleaf-cli keeps its session, when not the real home
         self.timeout = timeout
         self.skipped: list[str] = []  # files the last push could not place
         self.folders: dict[str, str] = {}  # folder path -> id, from the last list_files()
@@ -201,6 +234,7 @@ class OverleafClient:
                 input=stdin,
                 timeout=self.timeout,
                 check=False,
+                env={**os.environ, "HOME": str(self.home)} if self.home else None,
             )
         except FileNotFoundError as exc:
             raise OverleafCommandError(
@@ -314,7 +348,7 @@ class OverleafClient:
             reverse=True,
         ):
             rel_parts = directory.relative_to(root).parts
-            if any(part in IGNORED_DIRS for part in rel_parts):
+            if _is_private(rel_parts):
                 continue
             if not any(directory.iterdir()):
                 directory.rmdir()
@@ -344,7 +378,7 @@ class OverleafClient:
                     if stat.S_ISLNK(info.external_attr >> 16):
                         raise OverleafCommandError(f"Unsafe symlink in archive: {info.filename}")
                     rel_parts = Path(info.filename).parts
-                    if any(part in IGNORED_DIRS for part in rel_parts):
+                    if _is_private(rel_parts):
                         continue
                     target = (dest_root / info.filename).resolve()
                     if not target.is_relative_to(dest_root):
@@ -385,7 +419,8 @@ class OverleafClient:
             if is_ignored_path(rel_path.as_posix()):
                 continue
             collected.append(path)
-        return collected
+        ignored = git_ignored(src_root, [p.relative_to(src_root).as_posix() for p in collected])
+        return [p for p in collected if p.relative_to(src_root).as_posix() not in ignored]
 
     def check_parity(self, project_id: str, local_dir: Path) -> WorktreeParity:
         """Compare local Git worktree files against remote Overleaf files."""
@@ -475,8 +510,10 @@ class OverleafClient:
             pushed.append(rel_posix)
 
         if mirror and files is None:
+            # A file Git ignores here was not sent, which is no reason to delete it there.
+            kept = git_ignored(src_root, [p for p in remote_by_path if p not in local_rel_set])
             for remote_path, item in remote_by_path.items():
-                if remote_path in local_rel_set or is_ignored_path(remote_path):
+                if remote_path in local_rel_set | kept or is_ignored_path(remote_path):
                     continue
                 if args := self.delete_args(clean_id, item):
                     self._run(args)

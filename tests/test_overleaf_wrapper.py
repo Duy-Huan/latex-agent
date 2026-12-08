@@ -6,6 +6,7 @@ import json
 import subprocess
 import zipfile
 from pathlib import Path
+from typing import Any
 from unittest.mock import MagicMock
 
 import pytest
@@ -14,6 +15,7 @@ from leafgit.overleaf_wrapper import (
     OverleafAuthError,
     OverleafClient,
     OverleafCommandError,
+    git_ignored,
 )
 
 
@@ -129,7 +131,10 @@ def test_pull_extracts_zip_and_preserves_git(
     (dest / ".git").mkdir()
     (dest / ".git" / "HEAD").write_text("ref: refs/heads/main\n", encoding="utf-8")
 
-    def fake_run(cmd: list[str], **kwargs: object) -> subprocess.CompletedProcess[str]:
+    def fake_run(cmd: list[str], **kwargs: object) -> subprocess.CompletedProcess[Any]:
+        if cmd[0] == "git":
+            assert "check-ignore" in cmd
+            return subprocess.CompletedProcess(args=cmd, returncode=1, stdout=b"", stderr=b"")
         assert cmd[1] == "zip"
         out_zip = Path(cmd[cmd.index("-o") + 1])
         with zipfile.ZipFile(out_zip, "w") as zf:
@@ -234,7 +239,10 @@ def test_pull_mirror_deletes_stale_local_files_for_exact_parity(
     (dest / "obsolete_dir" / "old.tex").write_text("gone", encoding="utf-8")
     (dest / "main.pdf").write_bytes(b"%PDF-1.4")  # build artifact preserved
 
-    def fake_run(cmd: list[str], **kwargs: object) -> subprocess.CompletedProcess[str]:
+    def fake_run(cmd: list[str], **kwargs: object) -> subprocess.CompletedProcess[Any]:
+        if cmd[0] == "git":
+            assert "check-ignore" in cmd
+            return subprocess.CompletedProcess(args=cmd, returncode=1, stdout=b"", stderr=b"")
         out_zip = Path(cmd[cmd.index("-o") + 1])
         with zipfile.ZipFile(out_zip, "w") as zf:
             zf.writestr("main.tex", "\\documentclass{article}\n")
@@ -306,3 +314,87 @@ def test_check_parity_reports_in_sync_and_divergence(
     assert parity.matched == ["main.tex"]
     assert parity.only_local == ["local_only.tex"]
     assert parity.only_remote == ["remote_only.tex"]
+
+
+def test_git_ignored_tracks_untracked_vs_tracked_and_errors(
+    sample_git_repo: Path, tmp_path: Path
+) -> None:
+    # Non-git directory and empty input return empty set without invoking git.
+    plain = tmp_path / "plain"
+    plain.mkdir()
+    assert git_ignored(plain, [".env"]) == set()
+    assert git_ignored(sample_git_repo, []) == set()
+
+    (sample_git_repo / ".gitignore").write_text(".env\n*.secret\n", encoding="utf-8")
+    (sample_git_repo / ".env").write_text("SECRET=1\n", encoding="utf-8")
+    (sample_git_repo / "tracked.secret").write_text("tracked\n", encoding="utf-8")
+    subprocess.run(
+        ["git", "add", "-f", "tracked.secret"], cwd=sample_git_repo, check=True, capture_output=True
+    )
+
+    ignored = git_ignored(
+        sample_git_repo, [".env", "remote_only.secret", "tracked.secret", "main.tex"]
+    )
+    assert ignored == {".env", "remote_only.secret"}
+
+    # Broken .git causes git check-ignore to exit > 1 and raise OverleafCommandError.
+    broken = tmp_path / "broken_repo"
+    broken.mkdir()
+    (broken / ".git").write_text("gitdir: /nonexistent/git/dir\n", encoding="utf-8")
+    with pytest.raises(OverleafCommandError, match="git check-ignore failed"):
+        git_ignored(broken, ["main.tex"])
+
+
+def test_overleaf_client_push_and_pull_respect_git_ignored_and_tracked(
+    sample_git_repo: Path,
+) -> None:
+    (sample_git_repo / ".gitignore").write_text("*.env\nscratch.txt\n", encoding="utf-8")
+    (sample_git_repo / "local.env").write_text("LOCAL_ONLY=1\n", encoding="utf-8")
+    (sample_git_repo / "scratch.txt").write_text("scratch\n", encoding="utf-8")
+    (sample_git_repo / "tracked.env").write_text("TRACKED=1\n", encoding="utf-8")
+    subprocess.run(
+        ["git", "add", "-f", "tracked.env"], cwd=sample_git_repo, check=True, capture_output=True
+    )
+    subprocess.run(
+        ["git", "commit", "-m", "track env"], cwd=sample_git_repo, check=True, capture_output=True
+    )
+
+    remote: dict[str, bytes] = {
+        "main.tex": (sample_git_repo / "main.tex").read_bytes(),
+        "remote.env": b"REMOTE_SECRET=1\n",
+        "stale.tex": b"delete me\n",
+    }
+    client = OverleafClient()
+
+    def fake_run(args: list[str], stdin: str | None = None) -> str:
+        cmd = args[0]
+        if cmd == "tree":
+            entries = [{"path": p, "type": "doc", "id": f"id:{p}"} for p in remote]
+            return json.dumps({"rootFolderId": "root", "entries": entries})
+        if cmd == "edit":
+            remote[args[2]] = str(stdin).encode("utf-8")
+        if cmd == "zip":
+            with zipfile.ZipFile(args[-1], "w") as zf:
+                for name, data in remote.items():
+                    zf.writestr(name, data)
+        if cmd.startswith("delete-"):
+            del remote[args[2].removeprefix("id:")]
+        return "{}"
+
+    client._run = fake_run  # type: ignore[method-assign]
+
+    pushed = client.push("proj123", sample_git_repo, mirror=True)
+    assert "tracked.env" in pushed
+    assert "local.env" not in pushed
+    assert "scratch.txt" not in pushed
+    assert "local.env" not in remote
+    assert "scratch.txt" not in remote
+    assert remote["tracked.env"] == b"TRACKED=1\n"
+    # Git-ignored remote file is NOT deleted by push(mirror=True), whereas stale.tex IS deleted.
+    assert remote["remote.env"] == b"REMOTE_SECRET=1\n"
+    assert "stale.tex" not in remote
+
+    # pull(mirror=True) must NOT delete gitignored local files.
+    client.pull("proj123", sample_git_repo, mirror=True)
+    assert (sample_git_repo / "local.env").read_text(encoding="utf-8") == "LOCAL_ONLY=1\n"
+    assert (sample_git_repo / "scratch.txt").read_text(encoding="utf-8") == "scratch\n"

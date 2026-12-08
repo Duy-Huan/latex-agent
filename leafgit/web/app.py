@@ -16,6 +16,7 @@ from urllib.parse import urlsplit
 from fastapi import FastAPI, File, HTTPException, Query, UploadFile, WebSocket
 from fastapi.responses import FileResponse, HTMLResponse
 from pydantic import BaseModel
+from starlette.routing import Route
 
 from leafgit.compiler import LATEXMK_RC_NAMES, LatexCompiler
 from leafgit.event_bus import EventBus, SyncEvent
@@ -195,10 +196,17 @@ class RevertHunkRequest(BaseModel):
     hunk_id: str
 
 
-class GithubAuthRequest(BaseModel):
-    token: str
-    username: str = ""
-    email: str = ""
+LoginProvider = Literal["github", "overleaf", "notebooklm"]
+
+
+class BrowserLoginRequest(BaseModel):
+    provider: LoginProvider
+
+
+class OpenProjectRequest(BaseModel):
+    path: str | None = None
+    name: str | None = None
+    overleaf_id: str | None = None
 
 
 class ReviewAutoFixRequest(BaseModel):
@@ -404,7 +412,8 @@ def create_app(config_dir: Path | None = None, auth_token: str | None = None) ->
             return JSONResponse(status_code=403, content={"detail": detail})
         if request.method not in _SAFE_METHODS and not _same_origin(request.headers):
             return JSONResponse(status_code=403, content={"detail": "Cross-origin request."})
-        protected = request.url.path.startswith("/api/") or request.url.path.startswith("/mcp/")
+        path = request.url.path
+        protected = path == "/mcp" or path.startswith(("/api/", "/mcp/"))
         if resolved_token and protected:
             bearer = request.headers.get("authorization", "")
             header_tok = request.headers.get("x-leafgit-token", "")
@@ -427,8 +436,11 @@ def create_app(config_dir: Path | None = None, auth_token: str | None = None) ->
         status = 401 if isinstance(exc, OverleafAuthError) else 502
         return JSONResponse(status_code=status, content={"detail": str(exc)})
 
-    # MCP over SSE at /mcp/sse and Streamable HTTP at /mcp/http
-    fastapi_app.mount("/mcp", create_mcp_sse_app(mcp_http))
+    # MCP over SSE at /mcp/sse and Streamable HTTP at /mcp and /mcp/http
+    mcp_app = create_mcp_sse_app(mcp_http)
+    # A mount does not match its bare prefix
+    fastapi_app.router.routes.append(Route("/mcp", mcp_app))
+    fastapi_app.mount("/mcp", mcp_app)
 
     def _registry() -> ProjectRegistry:
         return ProjectRegistry(config_dir=config_dir)
@@ -1258,8 +1270,8 @@ def create_app(config_dir: Path | None = None, auth_token: str | None = None) ->
         sse_claude_cfg = {
             "mcpServers": {
                 "leafgit": {
-                    "type": "sse",
-                    "url": "http://localhost:8765/mcp/sse?agent=claude",
+                    "type": "http",
+                    "url": "http://127.0.0.1:8090/mcp?agent=claude",
                 }
             }
         }
@@ -1267,15 +1279,15 @@ def create_app(config_dir: Path | None = None, auth_token: str | None = None) ->
             "mcpServers": {
                 "leafgit": {
                     "type": "http",
-                    "url": "http://localhost:8765/mcp/http?agent=agy",
+                    "url": "http://127.0.0.1:8090/mcp?agent=agy",
                 }
             }
         }
         sse_codex_cfg = {
             "mcpServers": {
                 "leafgit": {
-                    "type": "sse",
-                    "url": "http://localhost:8765/mcp/sse?agent=codex",
+                    "type": "http",
+                    "url": "http://127.0.0.1:8090/mcp?agent=codex",
                 }
             }
         }
@@ -1927,18 +1939,6 @@ def create_app(config_dir: Path | None = None, auth_token: str | None = None) ->
 
         return AuthManager(config_dir=config_dir).get_status()
 
-    @fastapi_app.post("/api/auth/github")
-    def auth_github_save_api(req: GithubAuthRequest) -> dict[str, Any]:
-        from leafgit.auth_manager import AuthManager
-
-        try:
-            res = AuthManager(config_dir=config_dir).save_github_auth(
-                token=req.token, username=req.username, email=req.email
-            )
-        except ValueError as exc:
-            raise HTTPException(status_code=400, detail=str(exc)) from exc
-        return {"github": res}
-
     @fastapi_app.delete("/api/auth/github")
     def auth_github_clear_api() -> dict[str, Any]:
         from leafgit.auth_manager import AuthManager
@@ -1954,6 +1954,44 @@ def create_app(config_dir: Path | None = None, auth_token: str | None = None) ->
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
         return {"overleaf": res}
+
+    @fastapi_app.get("/api/host/status")
+    def host_status_api() -> dict[str, bool]:
+        from leafgit.host_bridge import HostBridge
+
+        return {"bridge": HostBridge(config_dir).available}
+
+    @fastapi_app.post("/api/auth/browser-login", status_code=202)
+    def browser_login_api(req: BrowserLoginRequest) -> dict[str, Any]:
+        from leafgit.host_bridge import HostBridge, HostBridgeError
+
+        try:
+            HostBridge(config_dir).start_login(req.provider)
+        except HostBridgeError as exc:
+            raise HTTPException(status_code=503, detail=str(exc)) from exc
+        return {"provider": req.provider, "state": "pending"}
+
+    @fastapi_app.get("/api/auth/browser-login/{provider}")
+    def browser_login_status_api(provider: LoginProvider) -> dict[str, Any]:
+        from leafgit.host_bridge import HostBridge
+
+        return {"provider": provider, **HostBridge(config_dir).status(f"login-{provider}")}
+
+    @fastapi_app.post("/api/host/open-project", status_code=202)
+    def open_project_api(req: OpenProjectRequest) -> dict[str, str]:
+        from leafgit.host_bridge import HostBridge, HostBridgeError
+
+        try:
+            HostBridge(config_dir).open_project(req.path, req.name, req.overleaf_id)
+        except HostBridgeError as exc:
+            raise HTTPException(status_code=503, detail=str(exc)) from exc
+        return {"state": "pending"}
+
+    @fastapi_app.get("/api/host/open-project")
+    def open_project_status_api() -> dict[str, Any]:
+        from leafgit.host_bridge import HostBridge
+
+        return HostBridge(config_dir).status("open-project")
 
     @fastapi_app.post("/api/auth/test")
     def auth_test_api() -> dict[str, Any]:

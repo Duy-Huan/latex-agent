@@ -25,6 +25,7 @@ from leafgit.overleaf_wrapper import (
     OverleafAuthError,
     OverleafClient,
     OverleafError,
+    git_ignored,
     is_ignored_path,
     is_local_only,
     referenced_pdfs,
@@ -97,6 +98,8 @@ def compute_file_hashes(repo_root: Path) -> dict[str, str]:
         rel = path.relative_to(root).as_posix()
         if not is_ignored_path(rel) or rel in figures:
             hashes[rel] = _file_hash(path, path.read_bytes())
+    for rel in git_ignored(root, list(hashes)) - figures:
+        del hashes[rel]
     return hashes
 
 

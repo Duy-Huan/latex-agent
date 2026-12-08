@@ -1,0 +1,10 @@
+[Unit]
+Description=Watch LeafGit host bridge request directory
+
+[Path]
+DirectoryNotEmpty=%h/.config/leafgit/bridge/requests
+MakeDirectory=yes
+Unit=leafgit-bridge.service
+
+[Install]
+WantedBy=default.target

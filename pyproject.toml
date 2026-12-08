@@ -49,10 +49,10 @@ packages = ["leafgit"]
 testpaths = ["tests"]
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
-addopts = "--strict-markers --cov=leafgit --cov-report=term-missing --cov-fail-under=100"
+addopts = "--strict-markers --cov=leafgit --cov=packaging --cov-report=term-missing --cov-fail-under=100"
 
 [tool.coverage.run]
-source = ["leafgit"]
+source = ["leafgit", "packaging"]
 omit = ["tests/*"]
 
 [tool.coverage.report]
