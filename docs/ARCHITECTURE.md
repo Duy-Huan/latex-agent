@@ -108,7 +108,7 @@ Ba giao diện dùng chung các module nghiệp vụ; logic không viết riêng
 
 | Nơi | Nội dung |
 |---|---|
-| `~/.config/leafgit` trên host (`/config` trong container) | `projects.yaml` (project, liên kết Overleaf, khóa), `projects.json` (danh sách mount), `bridge/`, `gh/`, `notebooklm/`, `git-credentials`, `gitconfig`, `agent_sessions.db`, `events.jsonl`, `sync-*.lock` |
+| `~/.config/leafgit` trên host (`/config` trong container) | `projects.yaml` (project, liên kết Overleaf, khóa), `bridge/`, `gh/`, `notebooklm/`, `git-credentials`, `gitconfig`, `agent_sessions.db`, `events.jsonl`, `sync-*.lock` |
 | `~/.config/overleaf-cli` | Phiên đăng nhập Overleaf |
 | `~/.local/share/leafgit/firefox` | Profile Firefox riêng để đăng nhập. Container không thấy. |
 | Trong repo: `.leafgit/sync_state.json` | Băm SHA-256 của lần đồng bộ trước (không đưa vào Git) |
@@ -122,7 +122,7 @@ Image không chứa token, cookie hay khóa SSH.
 ### 4.1. Khởi động và đăng ký repo
 
 1. `leafgit up` kiểm tra lại mọi đường dẫn đã đăng ký, sinh `mounts.conf`, `daemon-reload`, khởi động container.
-2. `lgit register` thêm đường dẫn vào `projects.json`, sinh lại mount và **khởi động lại container**. Trước khi dừng, wrapper chờ các khóa `sync-*.lock` để không cắt ngang một lần đẩy.
+2. `lgit register` thêm đường dẫn vào `~/.local/share/leafgit/mounts.json` (container không thấy), sinh lại mount và **khởi động lại container**. Trước khi dừng, wrapper chờ các khóa `sync-*.lock` để không cắt ngang một lần đẩy.
 3. Git worktree được mount kèm thư mục `.git` của repo gốc.
 
 ### 4.2. Đồng bộ 3 chiều (`lgit sync`)
@@ -214,6 +214,9 @@ Không tool nào tạo, liên kết hay mở khóa project Overleaf và notebook
 Container ghi được `~/.config/leafgit`, nên host **không tin** bất cứ thứ gì đọc từ đó:
 
 - Mỗi đường dẫn được kiểm tra lại mỗi lần sinh mount: phải là Git repo dưới `$HOME` hoặc `/mnt`, không nằm trong thư mục ẩn, không chứa khoảng trắng hay ký tự đặc biệt, và trên hệ tệp gán nhãn SELinux được.
+- Danh sách repo được mount nằm ở `~/.local/share/leafgit/mounts.json`, ngoài tầm ghi của container. Đường dẫn đã đăng ký mà nay trỏ sang nơi khác (bị thay bằng symlink) thì bị bỏ qua.
+- File `.git` của worktree chỉ được chấp nhận khi repo gốc cũng trỏ ngược về đúng worktree đó.
+- Đường dẫn do container (hoặc Web UI) đưa ra chỉ được mount sau khi bạn đồng ý trong hộp thoại `zenity` trên host. Không hiện được hộp thoại thì từ chối.
 - Đọc file yêu cầu với `O_NOFOLLOW`, ghi bằng file tạm rồi `os.replace`.
 - Yêu cầu từ container chỉ gọi được hai việc cố định (đăng nhập, mở project) qua `systemd-run`.
 
