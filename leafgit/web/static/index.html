@@ -2194,6 +2194,7 @@
         [data.changed_on_overleaf, 'changed on Overleaf, not overwritten (use Sync)'],
         [data.not_synced, 'did not arrive'],
         [data.kept_remote, 'only on Overleaf, left there'],
+        [data.ignored_on_overleaf, 'git-ignored but on Overleaf (delete there)'],
       ].filter(([paths]) => paths && paths.length).map(([paths, what]) => `${paths.length} ${what}`);
       if (data.verified === false) notes.push('could not verify the upload');
       const problem = notes.length > 0 && (data.verified === false || (data.not_synced || []).length > 0 || (data.changed_on_overleaf || []).length > 0);

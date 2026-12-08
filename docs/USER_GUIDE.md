@@ -210,6 +210,13 @@ sudo ln -s /run/host/usr/bin/lgit /usr/local/bin/lgit
 | `lgit daemon [-i <giây>] [--once] [--no-github]` | Chạy nền Auto-Sync Daemon (mặc định 300 giây/lần). |
 | `lgit monitor [-p <project>] [-n <số_sự_kiện>]` | Hiển thị dashboard trạng thái đồng bộ, đối chiếu Worktree Parity và đồ thị GitTree ngay trên terminal. |
 
+#### Những gì không được gửi lên Overleaf
+
+- **File bị Git bỏ qua** (`.gitignore`, `.git/info/exclude`) và chưa được track thì không bao giờ được `push`/`sync` lên Overleaf. File đã track (kể cả thêm bằng `git add -f`) vẫn được gửi.
+- **Ngoại lệ:** hình PDF được `\includegraphics` vẫn được gửi dù bị ignore, vì Overleaf cần nó để biên dịch. File `.tex`/dữ liệu bị ignore mà bài báo cần thì hãy track nó (`git add -f`).
+- **File đã lỡ lên Overleaf:** LeafGit không tự xóa, chỉ nêu tên (`git-ignored here but on Overleaf`). Hãy xóa tay trên Overleaf và đổi mật khẩu/token nếu file chứa bí mật.
+- **Hình PDF bị ignore mà người khác thay trên Overleaf:** Git không merge được, nên mỗi lần `sync` đều báo `CONFLICT` và không bên nào bị ghi đè. Lấy bản của họ: xóa file ở máy rồi `lgit sync`. Giữ bản của bạn: `lgit push --force` (ghi đè mọi file đang bị chặn).
+
 ### 3.3. Khởi chạy Web UI & MCP Server
 
 | Lệnh CLI | Chức năng & Tùy chọn |

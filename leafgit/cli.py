@@ -728,6 +728,7 @@ def push(
         ("Changed on Overleaf, not overwritten (run sync, or --force)", engine.changed_on_overleaf),
         ("Did not arrive", engine.not_synced),
         ("Too large for Overleaf (2 MB)", engine.too_large),
+        ("Git-ignored here but on Overleaf (delete there)", engine.ignored_on_overleaf),
     ):
         if paths:
             console.print(f"{label}: {', '.join(paths)}", soft_wrap=True, markup=False)

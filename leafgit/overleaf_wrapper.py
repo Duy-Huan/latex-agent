@@ -131,6 +131,34 @@ def referenced_pdfs(root: Path) -> set[str]:
     return found
 
 
+def withheld_files(root: Path) -> set[str]:
+    """Files Git ignores and does not track: they never go to Overleaf.
+
+    PDF figures the sources include are the exception, as Overleaf needs them to compile.
+    """
+    proc = subprocess.run(
+        ["git", "-C", str(root), "ls-files", "-z", "--others", "--ignored", "--exclude-standard"],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="surrogateescape",
+        check=False,
+    )
+    if proc.returncode != 0:
+        dot_git = root / ".git"
+        if dot_git.is_file() or (dot_git / "HEAD").is_file():
+            # A repository Git cannot read: sending anything could send a secret.
+            raise OverleafCommandError(f"git ls-files failed: {proc.stderr[:200]}")
+        return set()  # not a Git repository
+    found: set[str] = set()
+    for entry in filter(None, proc.stdout.split("\0")):
+        if entry.endswith("/"):  # a nested repository is listed as a whole
+            found.update(p.relative_to(root).as_posix() for p in (root / entry).rglob("*"))
+        else:
+            found.add(entry)
+    return found - referenced_pdfs(root)
+
+
 def _redact_cmd(cmd: list[str]) -> list[str]:
     """Mask sensitive flag values (e.g. cookies, document bodies) before formatting error text."""
     redacted: list[str] = []
@@ -152,23 +180,6 @@ def is_local_only(rel_posix: str) -> bool:
     if any(part.startswith(".") for part in parts) or parts[:1] == (DATA_DIR,):
         return True
     return rel_posix in {"README.md", "LICENSE", *AGENT_NOTES}
-
-
-def git_ignored(root: Path, rel_paths: list[str]) -> set[str]:
-    """Which of these untracked files Git ignores: secrets and scratch files stay here."""
-    dot_git = root / ".git"
-    if not rel_paths or not (dot_git.is_file() or (dot_git / "HEAD").is_file()):
-        return set()
-    proc = subprocess.run(
-        ["git", "-c", f"safe.directory={root}", "-C", str(root), "check-ignore", "-z", "--stdin"],
-        input="\0".join(rel_paths).encode(),
-        capture_output=True,
-        timeout=60,
-        check=False,
-    )
-    if proc.returncode > 1:  # 1 only means that nothing is ignored
-        raise OverleafCommandError(f"git check-ignore failed: {proc.stderr.decode()[:200]}")
-    return set(proc.stdout.decode("utf-8", errors="surrogateescape").split("\0")) - {""}
 
 
 def _validate_project_id(project_id: str) -> str:
@@ -419,8 +430,7 @@ class OverleafClient:
             if is_ignored_path(rel_path.as_posix()):
                 continue
             collected.append(path)
-        ignored = git_ignored(src_root, [p.relative_to(src_root).as_posix() for p in collected])
-        return [p for p in collected if p.relative_to(src_root).as_posix() not in ignored]
+        return collected
 
     def check_parity(self, project_id: str, local_dir: Path) -> WorktreeParity:
         """Compare local Git worktree files against remote Overleaf files."""
@@ -428,7 +438,7 @@ class OverleafClient:
         src_root = local_dir.resolve()
         local_set = {
             p.relative_to(src_root).as_posix() for p in self._collect_local_files(src_root)
-        }
+        } - withheld_files(src_root)
         remote_files = self.list_files(clean_id)
         remote_set = {
             path
@@ -493,9 +503,14 @@ class OverleafClient:
         self.skipped = []
         self.too_large = []
         local_files = self._collect_local_files(src_root, files)
+        withheld: set[str] = set()
         if files is None:
             local_files += [src_root / rel for rel in sorted(referenced_pdfs(src_root))]
-        local_rel_set: set[str] = set()
+            withheld = withheld_files(src_root)
+            local_files = [
+                p for p in local_files if p.relative_to(src_root).as_posix() not in withheld
+            ]
+        local_rel_set = set(withheld)  # an ignored file is not deleted on Overleaf either
         pushed: list[str] = []
         for local_file in local_files:
             rel_posix = local_file.relative_to(src_root).as_posix()
@@ -510,10 +525,8 @@ class OverleafClient:
             pushed.append(rel_posix)
 
         if mirror and files is None:
-            # A file Git ignores here was not sent, which is no reason to delete it there.
-            kept = git_ignored(src_root, [p for p in remote_by_path if p not in local_rel_set])
             for remote_path, item in remote_by_path.items():
-                if remote_path in local_rel_set | kept or is_ignored_path(remote_path):
+                if remote_path in local_rel_set or is_ignored_path(remote_path):
                     continue
                 if args := self.delete_args(clean_id, item):
                     self._run(args)

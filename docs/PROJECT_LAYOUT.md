@@ -170,7 +170,7 @@ Cả hai thư mục đều **chỉ lưu trên GitHub, không bao giờ đẩy l�
 
 ## 2. Bảng đồng bộ GitHub / Overleaf
 
-Bảng dưới đây đối chiếu trực tiếp với `_is_private()`, `is_ignored_path()`, `is_local_only()`, `referenced_pdfs()`, `git_ignored()` trong `leafgit/overleaf_wrapper.py` và `compute_file_hashes()`, `mirror_pull()`, `mirror_push()`, `sync_bidirectional()` trong `leafgit/sync_engine.py`.
+Bảng dưới đây đối chiếu trực tiếp với `_is_private()`, `is_ignored_path()`, `is_local_only()`, `referenced_pdfs()`, `withheld_files()` trong `leafgit/overleaf_wrapper.py` và `compute_file_hashes()`, `mirror_pull()`, `mirror_push()`, `sync_bidirectional()` trong `leafgit/sync_engine.py`.
 
 | Loại tệp / thư mục (ví dụ) | Lên GitHub? | Lên Overleaf? | `sync` / `mirror` có thể xóa? |
 |---|---|---|---|
@@ -180,7 +180,7 @@ Bảng dưới đây đối chiếu trực tiếp với `_is_private()`, `is_ign
 | **Hình PDF chưa được `\includegraphics`** (`images/unused.pdf`) | **Có** | **Không** (`is_ignored_path=True` và không nằm trong `referenced_pdfs()`) | **Không** |
 | **PDF biên dịch ở gốc** (`main.pdf`) | **Không** (chặn bởi `/*.pdf`) | **Không** (`is_ignored_path=True`) | **Không** |
 | **Sản phẩm build LaTeX** (`*.aux`, `*.bbl`, `*.blg`, `*.fdb_latexmk`, `*.fls`, `*.log`, `*.out`, `*.synctex.gz`, `*.toc`, `*.lof`, `*.lot`, `*.nav`, `*.snm`) | **Không** (chặn bởi `.gitignore`, trừ các tệp bên trong `others/` và `.paper_materials/`) | **Không** (`is_ignored_path=True`) | **Không** |
-| **Mọi tệp khác bị Git bỏ qua (`.gitignore`)** (vd. `*.bcf`, `*.run.xml`, tệp nháp đã ghi vào `.gitignore`) | **Không** | **Không** (chặn bởi `git_ignored()`, **trừ** hình PDF được `\includegraphics`) | **Không** — được giữ nguyên khi `pull` và không bị xóa trên Overleaf khi `push`/`sync` |
+| **Mọi tệp khác bị Git bỏ qua (`.gitignore`)** (vd. `*.bcf`, `*.run.xml`, tệp nháp đã ghi vào `.gitignore`) | **Không** | **Không** (chặn bởi `withheld_files()`, **trừ** hình PDF được `\includegraphics`) | **Không** — được giữ nguyên khi `pull` và không bị xóa trên Overleaf khi `push`/`sync` |
 | **`others/`** (`DATA_DIR`, vd. `others/data/`, `others/scripts/`) | **Có** (trừ tệp bị Git bỏ qua) | **Không** (`_is_private=True`, `is_local_only=True`) | **Không** |
 | **`.paper_materials/`, `skills/`, `.claude/`** | **Có** (trừ tệp bị Git bỏ qua như `orca_pool.json`) | **Không** (`IGNORED_DIRS`, `_is_private=True`) | **Không** |
 | **`AGENT.md`, `AGENTS.md`, `CLAUDE.md`** ở thư mục gốc (`AGENT_NOTES`) | **Có** | **Không** (`_is_private=True`, `is_local_only=True`) | **Không** |
