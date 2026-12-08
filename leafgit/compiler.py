@@ -58,6 +58,13 @@ class CompileResult(BaseModel):
     raw_log_excerpt: str = ""
 
 
+# Vietnamese letters (precomposed) that the default font encoding cannot print.
+_VIETNAMESE_ERR_RE = re.compile(
+    r"Unicode character .*\(U\+(010[23]|011[01]|01A[01F]|01B0|1E[A-F][0-9A-F])\)"
+)
+_VIETNAMESE_HINT = " [Vietnamese text: add \\usepackage[T5]{fontenc} to the preamble]"
+
+
 def parse_latex_log(log_text: str) -> tuple[list[CompileErrorItem], list[CompileErrorItem]]:
     """Parse TeX/LaTeX stdout or .log text into compact structured errors and warnings."""
     errors: list[CompileErrorItem] = []
@@ -125,6 +132,9 @@ def parse_latex_log(log_text: str) -> tuple[list[CompileErrorItem], list[Compile
 
         idx += 1
 
+    for item in errors:
+        if _VIETNAMESE_ERR_RE.search(item.message):
+            item.message += _VIETNAMESE_HINT
     return errors, warnings
 
 

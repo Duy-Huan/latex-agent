@@ -273,6 +273,8 @@ def bib_enrich(
     console.print(
         f"[green]Enriched {len(report['enriched'])}/{report['total']} entry(ies).[/green]"
     )
+    for key, reason in report["failed"].items():
+        console.print(f"{key}: {reason}", style="yellow", markup=False)
 
 
 @bib_app.command("read")

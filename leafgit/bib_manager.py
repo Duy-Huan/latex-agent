@@ -398,6 +398,7 @@ class SemanticScholarClient:
             api_key if api_key is not None else os.environ.get("SEMANTIC_SCHOLAR_API_KEY")
         )
         self.timeout = timeout
+        self.last_error = ""  # why the last search returned nothing
 
     def search_paper(self, query: str) -> PaperMetadata | None:
         """Query Semantic Scholar Graph API and return rich verified paper metadata."""
@@ -405,16 +406,26 @@ class SemanticScholarClient:
         if self.api_key:
             headers["x-api-key"] = self.api_key
         params = {"query": query, "limit": "1", "fields": self.FIELDS}
+        self.last_error = ""
         try:
             with httpx.Client(timeout=self.timeout) as client:
                 resp = client.get(self.BASE_URL, params=params, headers=headers)
+            if resp.status_code == 429:
+                self.last_error = (
+                    "Semantic Scholar rate limit (HTTP 429); retry later or set "
+                    "SEMANTIC_SCHOLAR_API_KEY."
+                )
+                return None
             if resp.status_code != 200:
+                self.last_error = f"Semantic Scholar answered HTTP {resp.status_code}."
                 return None
             payload = resp.json()
-        except (httpx.HTTPError, ValueError):
+        except (httpx.HTTPError, ValueError) as exc:
+            self.last_error = f"Semantic Scholar could not be reached: {exc}"
             return None
         items = payload.get("data") if isinstance(payload, dict) else None
         if not isinstance(items, list) or not items or not isinstance(items[0], dict):
+            self.last_error = "Semantic Scholar has no paper with this title."
             return None
         item = items[0]
         ext = item.get("externalIds") or {}
@@ -511,6 +522,7 @@ class PaperReader:
         entries = BibManager().list_entries(bib_path)
         knowledge = self.load_knowledge()
         enriched: list[str] = []
+        failed: dict[str, str] = {}
 
         for entry in entries:
             if cite_key is not None and entry.cite_key != cite_key:
@@ -520,15 +532,22 @@ class PaperReader:
             if meta is not None:
                 knowledge[entry.cite_key] = meta.model_dump()
                 enriched.append(entry.cite_key)
+            else:
+                failed[entry.cite_key] = getattr(self.s2, "last_error", "") or "No metadata found."
 
-        self.save_knowledge(knowledge)
-        return {"total": len(entries), "enriched": enriched}
+        if enriched:
+            self.save_knowledge(knowledge)
+        return {"total": len(entries), "enriched": enriched, "failed": failed}
 
     def read_paper(self, cite_key: str, bib_path: Path, max_chars: int = 8000) -> dict[str, Any]:
         """Return verified abstract, TLDR, and extracted open-access PDF text for a cited paper."""
         knowledge = self.load_knowledge()
+        error = ""
         if cite_key not in knowledge:
-            self.enrich_bib(bib_path, cite_key=cite_key)
+            report = self.enrich_bib(bib_path, cite_key=cite_key)
+            error = report["failed"].get(cite_key, "")
+            if not report["total"] or (not error and cite_key not in report["enriched"]):
+                error = f"'{cite_key}' is not in {bib_path.name}."
             knowledge = self.load_knowledge()
 
         meta = knowledge.get(cite_key, {})
@@ -572,6 +591,7 @@ class PaperReader:
             "pdf_url": pdf_url,
             "pdf_cached": pdf_cached,
             "pdf_text_excerpt": pdf_text,
+            "error": error,
         }
 
 

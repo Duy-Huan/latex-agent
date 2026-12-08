@@ -21,6 +21,7 @@ AUTH_ERROR_MARKERS = (
     "unauthorized",
     "session expired",
     "not logged in",
+    "not authenticated",
     "invalid cookie",
     "login required",
 )
@@ -35,6 +36,11 @@ IGNORED_DIRS = {
     ".venv",
     "node_modules",
 }
+# overleaf-cli says "Run: overleaf login", a command LeafGit does not put on PATH.
+OVERLEAF_SIGN_IN = (
+    "Overleaf is not signed in, or the session expired. Sign in under Settings > Accounts "
+    "in the Web UI, or run `lgit auth overleaf --cookie ...`."
+)
 IGNORED_SUFFIXES = {
     ".aux",
     ".bbl",
@@ -50,6 +56,7 @@ IGNORED_SUFFIXES = {
     ".lot",
     ".nav",
     ".snm",
+    ".xdv",
 }
 TEXT_SUFFIXES = {
     ".tex",
@@ -101,6 +108,24 @@ def is_ignored_path(rel_posix: str) -> bool:
         or rel.name.endswith(".synctex.gz")
         or rel.suffix.lower() in IGNORED_SUFFIXES
     )
+
+
+def source_files(root: Path) -> list[str]:
+    """Relative paths of the files a person or agent writes: no build outputs or hidden folders."""
+    found = []
+    for path in sorted(root.rglob("*")):
+        rel = path.relative_to(root)
+        if any(part in IGNORED_DIRS for part in rel.parts) or path.is_symlink():
+            continue
+        if not path.is_file():
+            continue
+        if path.suffix.lower() == ".pdf":
+            if path.with_suffix(".tex").is_file():
+                continue  # the compiled paper; other PDFs are figures
+        elif path.name.lower().endswith(tuple(IGNORED_SUFFIXES)):
+            continue
+        found.append(rel.as_posix())
+    return found
 
 
 def referenced_pdfs(root: Path) -> set[str]:
@@ -262,9 +287,7 @@ class OverleafClient:
         combined = f"{proc.stdout}\n{proc.stderr}".lower()
         if proc.returncode != 0:
             if any(marker in combined for marker in AUTH_ERROR_MARKERS):
-                raise OverleafAuthError(
-                    proc.stderr.strip() or proc.stdout.strip() or "Overleaf session expired."
-                )
+                raise OverleafAuthError(OVERLEAF_SIGN_IN)
             raise OverleafCommandError(
                 proc.stderr.strip() or proc.stdout.strip() or f"Command failed: {_redact_cmd(cmd)}"
             )

@@ -61,6 +61,17 @@ def _format_citation(item: Any, titles_by_id: dict[str, str]) -> str:
     return str(item)
 
 
+# notebooklm-py says "run notebooklm login", a command LeafGit does not put on PATH.
+NOTEBOOKLM_SIGN_IN = (
+    "NotebookLM is not signed in, or the session expired. "
+    "Sign in under Settings > Accounts in the Web UI."
+)
+NO_NOTEBOOK = (
+    "No NotebookLM notebook is linked. The author picks it under Settings > Active paper "
+    "in the Web UI, or with `lgit link notebooklm`."
+)
+
+
 class NotebookLMError(Exception):
     """Raised when notebooklm-py CLI is missing, unauthenticated, or fails."""
 
@@ -209,8 +220,8 @@ class NotebookLMBridge:
         bin_path = self._cli_path()
         if not bin_path:
             raise NotebookLMError(
-                f"'{self.cli_binary}' CLI not found. Install via `pip install notebooklm-py` "
-                "and run `notebooklm login`."
+                f"'{self.cli_binary}' CLI not found. It comes with the LeafGit RPM; "
+                "from a source checkout run `pip install -e '.[notebooklm]'`."
             )
         try:
             proc = subprocess.run(
@@ -229,6 +240,9 @@ class NotebookLMBridge:
             raise NotebookLMError(f"Failed to execute '{self.cli_binary}': {exc}") from exc
         if proc.returncode != 0:
             err = (proc.stderr or proc.stdout or f"{self.cli_binary} failed").strip()
+            said = f"{proc.stdout}\n{proc.stderr}"
+            if "AUTH_REQUIRED" in said or "notebooklm login" in said:
+                err = NOTEBOOKLM_SIGN_IN
             raise NotebookLMError(err)
         return proc.stdout.strip()
 
@@ -505,7 +519,7 @@ class NotebookLMBridge:
             raise ValueError("direction must be one of: both, pull, push.")
         cfg = self._load_config()
         if not cfg.notebook_id:
-            raise ValueError("No NotebookLM notebook bound. Call notebooklm_bind first.")
+            raise ValueError(NO_NOTEBOOK)
 
         pulled: list[dict[str, str]] = []
         removed_remote: list[str] = []
@@ -583,7 +597,7 @@ class NotebookLMBridge:
             raise ValueError("Question cannot be empty.")
         cfg = self._load_config()
         if not cfg.notebook_id:
-            raise ValueError("No NotebookLM notebook bound. Call notebooklm_bind first.")
+            raise ValueError(NO_NOTEBOOK)
 
         norm_q = _normalize_question(clean_q)
         cache = self._load_cache()

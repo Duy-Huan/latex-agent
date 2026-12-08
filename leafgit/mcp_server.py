@@ -19,7 +19,7 @@ from leafgit.compiler import LATEXMK_RC_NAMES, LatexCompiler
 from leafgit.event_bus import EventBus, SyncEvent
 from leafgit.fsutil import atomic_write_text
 from leafgit.git_ops import GitManager
-from leafgit.overleaf_wrapper import OverleafClient
+from leafgit.overleaf_wrapper import OverleafClient, source_files
 from leafgit.registry import ProjectConfig, ProjectRegistry
 
 _SENSITIVE_ARG_TOKENS = ("token", "secret", "password", "cookie", "api_key", "auth")
@@ -150,6 +150,17 @@ def switch_project(name: str) -> dict[str, Any]:
     registry = ProjectRegistry()
     proj = registry.set_active(name)
     return {"active_project": proj.name, "project": proj.model_dump()}
+
+
+@mcp.tool()
+def list_project_files(project: str | None = None) -> dict[str, Any]:
+    """List the paper's source files with sizes. Build outputs, .git, .paper_materials and
+    skills are left out (use orchestra_get_materials and list_paper_skills for those)."""
+    proj = _resolve_project(project)
+    files = [
+        {"path": rel, "size": (proj.path / rel).stat().st_size} for rel in source_files(proj.path)
+    ]
+    return {"project": proj.name, "main_tex": proj.main_tex, "files": files}
 
 
 @mcp.tool()
@@ -1182,6 +1193,7 @@ MCP_TOOL_FUNCTIONS: dict[str, Any] = {
     "check_repo_layout": check_repo_layout,
     "init_repo_layout": init_repo_layout,
     "list_projects": list_projects,
+    "list_project_files": list_project_files,
     "switch_project": switch_project,
     "git_worktrees_status": git_worktrees_status,
     "orca_pool_status": orca_pool_status,

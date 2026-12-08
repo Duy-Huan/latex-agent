@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import re
 import subprocess
+import unicodedata
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any, Literal
@@ -34,6 +35,7 @@ _BUILD_LINES = (
     "*.synctex.gz",
     "*.nav",
     "*.snm",
+    "*.xdv",
 )
 _DATA_FOLDERS = (DATA_DIR, ".paper_materials")
 # A training log or a program's output in these folders is data, not a LaTeX leftover.
@@ -138,6 +140,17 @@ _THESIS_TEMPLATE = r"""\documentclass[12pt,a4paper]{report}
 ProjectKind = Literal["paper", "thesis"]
 
 
+# Letters that need the Vietnamese font encoding: pdflatex rejects them otherwise.
+_VIETNAMESE = re.compile("[\u0102\u0103\u0110\u0111\u01a0\u01a1\u01af\u01b0\u1ea0-\u1ef9]")
+
+
+def _preamble(template: str, title: str) -> str:
+    if not _VIETNAMESE.search(unicodedata.normalize("NFC", title)):
+        return template
+    inputenc = "\\usepackage[utf8]{inputenc}"
+    return template.replace(inputenc, f"\\usepackage[T5]{{fontenc}}\n{inputenc}")
+
+
 def _skeleton(kind: ProjectKind, title: str) -> dict[str, str]:
     """The main document of a new project (first) and the parts it imports."""
     if kind == "paper":
@@ -145,7 +158,9 @@ def _skeleton(kind: ProjectKind, title: str) -> dict[str, str]:
             f"\\input{{sections/{name}}}" for name in ("abstract", *_PAPER_SECTIONS)
         )
         parts = {
-            "": _MAIN_TEMPLATE.replace("@TITLE@", title).replace("@SECTIONS@", imports),
+            "": _preamble(_MAIN_TEMPLATE, title)
+            .replace("@TITLE@", title)
+            .replace("@SECTIONS@", imports),
             "sections/abstract.tex": "\\begin{abstract}\n\\end{abstract}\n",
         }
         for name in _PAPER_SECTIONS:
@@ -154,7 +169,9 @@ def _skeleton(kind: ProjectKind, title: str) -> dict[str, str]:
         return parts
     imports = "\n".join(f"\\include{{chapters/{name}}}" for name in _THESIS_CHAPTERS)
     parts = {
-        "": _THESIS_TEMPLATE.replace("@TITLE@", title).replace("@CHAPTERS@", imports),
+        "": _preamble(_THESIS_TEMPLATE, title)
+        .replace("@TITLE@", title)
+        .replace("@CHAPTERS@", imports),
         "frontmatter/abstract.tex": "\\begin{abstract}\n\\end{abstract}\n",
     }
     for name in _THESIS_CHAPTERS:
