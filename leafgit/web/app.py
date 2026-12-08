@@ -323,7 +323,7 @@ def create_app(config_dir: Path | None = None, auth_token: str | None = None) ->
         return await call_next(request)
 
     # Dual-Mode MCP SSE/HTTP mount at /mcp/sse
-    fastapi_app.mount("/mcp", create_mcp_sse_app(mount_path="/mcp"))
+    fastapi_app.mount("/mcp", create_mcp_sse_app())
 
     def _registry() -> ProjectRegistry:
         return ProjectRegistry(config_dir=config_dir)
@@ -2051,13 +2051,27 @@ def create_app(config_dir: Path | None = None, auth_token: str | None = None) ->
 
     @fastapi_app.websocket("/ws/events")
     async def ws_events(websocket: WebSocket) -> None:
+        import asyncio
+        import contextlib
+
         await websocket.accept()
         queue = bus.subscribe()
-        try:
+
+        async def _forward() -> None:
             while True:
                 event = await queue.get()
                 await websocket.send_json(event.model_dump())
+
+        sender = asyncio.create_task(_forward())
+        try:
+            # Clients send nothing; receiving is how a disconnect gets noticed. Without it
+            # the handler waits on the queue forever and blocks server shutdown.
+            while (await websocket.receive())["type"] != "websocket.disconnect":
+                pass
         finally:
+            sender.cancel()
+            with contextlib.suppress(asyncio.CancelledError, Exception):
+                await sender
             bus.unsubscribe(queue)
 
     return fastapi_app

@@ -1197,13 +1197,15 @@ def invoke_mcp_tool(tool_name: str, arguments: dict[str, Any]) -> Any:
     return result
 
 
-def create_mcp_sse_app(mount_path: str = "/mcp") -> Any:
+def create_mcp_sse_app() -> Any:
     """Create a Dual-Mode Starlette SSE ASGI app capturing agent_source from headers/query."""
     from urllib.parse import parse_qs
 
     from leafgit.agent_sessions import current_agent_source
 
-    inner = mcp.sse_app(mount_path=mount_path)
+    # The parent app's mount already supplies the prefix through scope["root_path"];
+    # passing it here as well would advertise /mcp/mcp/messages/.
+    inner = mcp.sse_app(mount_path="/")
 
     async def asgi_wrapper(scope: dict[str, Any], receive: Any, send: Any) -> None:
         source = "sse"
