@@ -206,10 +206,9 @@ class LatexCompiler:
             log_path.read_text(encoding="utf-8", errors="replace") if log_path.exists() else ""
         )
         combined = f"{proc.stdout}\n{proc.stderr}\n{log_content}".strip()
-        # latexmk's stdout holds every pass, including "undefined reference" warnings that a
-        # later pass resolves; its .log describes the final pass only.
-        final_log = log_content if use_latexmk else ""
-        errors, warnings = parse_latex_log(final_log or combined)
+        # The .log describes the final pass only. stdout repeats it, and latexmk's also holds
+        # "undefined reference" warnings that a later pass resolves.
+        errors, warnings = parse_latex_log(log_content or combined)
         if proc.returncode != 0 and not errors:
             errors, _ = parse_latex_log(combined)
 
