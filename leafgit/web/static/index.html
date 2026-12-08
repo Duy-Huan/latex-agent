@@ -298,7 +298,7 @@
           </div>
           <div class="p-3.5 rounded-xl bg-[#101014] border border-zinc-800 space-y-2.5">
             <div class="flex items-center justify-between">
-              <span class="font-semibold text-zinc-200">MCP over HTTP (RPM install)</span>
+              <span class="font-semibold text-zinc-200">MCP over HTTP (while lgit up runs)</span>
               <button type="button" onclick="copyTextToClipboard(document.getElementById('mcpConfigHttp').textContent, 'Copied MCP config')" class="px-3 py-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 disabled:opacity-50 disabled:cursor-not-allowed">Copy</button>
             </div>
             <pre id="mcpConfigHttp" class="bg-slate-950 p-3 rounded border border-slate-800 text-xs font-mono text-amber-300 overflow-x-auto"></pre>
@@ -307,18 +307,11 @@
     <div class="grid grid-cols-1 gap-4">
       <div class="bg-slate-900 border border-slate-800 rounded-xl p-4 space-y-2">
         <div class="flex items-center justify-between">
-          <h2 class="text-sm font-semibold text-emerald-400">FastMCP Server — Podman Container Config</h2>
-          <span id="mcpServerBadge" class="text-xs px-2 py-0.5 rounded bg-emerald-900/50 text-emerald-300 border border-emerald-700/50">stdio • ready</span>
-        </div>
-        <p class="text-xs text-slate-400">Paste into Claude Code / Antigravity <code class="text-slate-200">.mcp.json</code>:</p>
-        <pre id="mcpConfigPodman" class="bg-slate-950 p-3 rounded border border-slate-800 text-xs font-mono text-emerald-300 overflow-x-auto"></pre>
-      </div>
-      <div class="bg-slate-900 border border-slate-800 rounded-xl p-4 space-y-2">
-        <div class="flex items-center justify-between">
           <h2 class="text-sm font-semibold text-sky-400">FastMCP Server — Local CLI Config</h2>
-          <button onclick="copyMcpConfig('podman')" class="px-2.5 py-1 rounded bg-slate-800 hover:bg-slate-700 text-xs text-slate-200">Copy Podman JSON</button>
+          <span id="mcpServerBadge" class="text-xs px-2 py-0.5 rounded bg-emerald-900/50 text-emerald-300 border border-emerald-700/50">stdio • ready</span>
+          <button onclick="copyMcpConfig()" class="px-2.5 py-1 rounded bg-slate-800 hover:bg-slate-700 text-xs text-slate-200">Copy JSON</button>
         </div>
-        <p class="text-xs text-slate-400">Use when running <code class="text-slate-200">lgit mcp</code> directly on the host:</p>
+        <p class="text-xs text-slate-400">Paste into Claude Code / Antigravity <code class="text-slate-200">.mcp.json</code> (runs <code class="text-slate-200">lgit mcp</code>):</p>
         <pre id="mcpConfigLocal" class="bg-slate-950 p-3 rounded border border-slate-800 text-xs font-mono text-sky-300 overflow-x-auto"></pre>
       </div>
     </div>
@@ -340,9 +333,15 @@
               <a id="updNotes" class="hidden text-sky-400 hover:underline" target="_blank" rel="noopener">release notes ↗</a></p>
             <div class="flex items-center gap-2">
               <button id="btnCheckUpdate" type="button" onclick="checkForUpdate()" class="px-3 py-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 disabled:opacity-50 disabled:cursor-not-allowed">Check now</button>
-              <button id="btnApplyUpdate" type="button" onclick="applyUpdate()" class="hidden px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-semibold disabled:opacity-50">Update</button>
             </div>
             <p id="updMessage" class="text-[11px] text-zinc-300"></p>
+            <div id="updHow" class="hidden space-y-1">
+              <p class="text-zinc-400">In a terminal of the toolbox (dnf asks for its password):</p>
+              <div class="flex items-center gap-2">
+                <code id="updCommand" class="bg-slate-950 px-2 py-1 rounded border border-slate-800 text-emerald-300">lgit update</code>
+                <button type="button" onclick="copyTextToClipboard('lgit update', 'Copied')" class="px-3 py-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 border border-zinc-700">Copy</button>
+              </div>
+            </div>
           </div>
           </section>
         </div>
@@ -928,7 +927,7 @@
               <button id="btnOrcaBridgeConfig" type="button" onclick="toggleOrcaBridgePanel()" class="px-2 py-0.5 rounded-lg bg-[#24262e] hover:bg-[#2f323d] border border-zinc-700/70 text-[10px] text-zinc-200 transition">⚙ Orca Bridge</button>
             </div>
 
-            <!-- Collapsible Orca Bridge Config Panel (for external ai-agents container) -->
+            <!-- Collapsible Orca Bridge Config Panel (for an external Orca bridge) -->
             <div id="orcaBridgeConfigPanel" class="hidden px-3.5 py-2.5 bg-[#121318] border-b border-zinc-800/80 space-y-2 text-[11px]">
               <div class="flex items-center justify-between gap-2">
                 <span class="font-semibold text-sky-300">External <code class="font-mono">ai-agents</code> Orca Sidecar Connection</span>
@@ -2483,7 +2482,6 @@
       if (!res.ok) return;
       const data = await res.json();
       mcpToolsCache = data.tools || [];
-      document.getElementById('mcpConfigPodman').textContent = data.configs.podman;
       document.getElementById('mcpConfigLocal').textContent = data.configs.local;
       document.getElementById('mcpConfigHttp').textContent = data.configs.sse_claude;
       document.getElementById('mcpToolCount').textContent = `${mcpToolsCache.length} tools`;
@@ -2551,8 +2549,8 @@
       showToast(`Executed MCP tool: ${selectedMcpTool.name}`);
     }
 
-    function copyMcpConfig(kind) {
-      const text = document.getElementById(kind === 'podman' ? 'mcpConfigPodman' : 'mcpConfigLocal').textContent;
+    function copyMcpConfig() {
+      const text = document.getElementById('mcpConfigLocal').textContent;
       if (navigator.clipboard) navigator.clipboard.writeText(text);
       showToast('Copied MCP JSON config');
     }
@@ -3897,7 +3895,7 @@
       if (!res.ok) return showToast('Failed to send message', true);
       const saved = await res.json();
 
-      // Dispatch to 2-way native CLI bridge (ai-agents container) when PTY is not attached
+      // Dispatch to 2-way native CLI bridge (agent CLI) when PTY is not attached
       if (!saved.forwarded_to_pty && content) {
         await fetch('/api/remote-sync/dispatch', {
           method: 'POST',
@@ -4593,8 +4591,6 @@
       showToast(res.ok ? 'Saved this machine' : 'Could not save', !res.ok);
     }
 
-    let updating = false;
-
     function renderUpdate(data) {
       const release = data.release || {};
       const available = Boolean(data.managed && release.available);
@@ -4605,14 +4601,11 @@
       notes.classList.toggle('hidden', !link.startsWith('https://github.com/'));
       if (link.startsWith('https://github.com/')) notes.href = link;
       document.getElementById('settingsDot').classList.toggle('hidden', !available);
-      const apply = document.getElementById('btnApplyUpdate');
-      apply.classList.toggle('hidden', !available);
-      apply.disabled = updating;
-      apply.textContent = `Update to ${release.latest || ''}`;
-      document.getElementById('btnCheckUpdate').disabled = !data.managed || updating;
-      let message = 'This install is not managed by the RPM; update it by hand.';
+      document.getElementById('updHow').classList.toggle('hidden', !available);
+      document.getElementById('btnCheckUpdate').disabled = !data.managed;
+      let message = 'This is a development checkout; update it with git.';
       if (data.managed) {
-        message = (data.update || {}).message || release.message || (available ? '' : release.latest ? 'You have the newest version.' : '');
+        message = release.message || (available || !release.latest ? '' : 'You have the newest version.');
       }
       document.getElementById('updMessage').textContent = message;
     }
@@ -4630,35 +4623,10 @@
     }
 
     async function checkForUpdate() {
-      const res = await fetch('/api/system/update/check', { method: 'POST' });
-      if (!res.ok) return showToast('Could not ask the host', true);
       document.getElementById('updMessage').textContent = 'Asking GitHub…';
-      setTimeout(loadUpdateStatus, 4000);
-    }
-
-    async function applyUpdate() {
-      if (!confirm('LeafGit downloads the new version, asks for your password on the host and restarts. Running terminals, compiles and MCP connections are interrupted. Continue?')) return;
-      const before = document.getElementById('updVersion').textContent;
-      const res = await fetch('/api/system/update/apply', { method: 'POST' });
-      if (!res.ok) return showToast('Could not start the update', true);
-      updating = true;
-      const deadline = Date.now() + 60 * 60 * 1000;
-      const poll = async () => {
-        const data = await loadUpdateStatus();
-        if (data === null) {
-          document.getElementById('updMessage').textContent = 'Restarting LeafGit…';
-        } else {
-          const state = (data.update || {}).state;
-          if (data.version !== before && state === 'success') return location.reload();
-          if (state === 'error' || state === 'success') {
-            updating = false;
-            return renderUpdate(data);
-          }
-        }
-        if (Date.now() < deadline) setTimeout(poll, 3000);
-        else updating = false;
-      };
-      setTimeout(poll, 3000);
+      const res = await fetch('/api/system/update/check', { method: 'POST' });
+      if (!res.ok) showToast('Could not check for updates', true);
+      await loadUpdateStatus();
     }
 
     loadUpdateStatus();
@@ -4699,14 +4667,14 @@
     loadAuthStatus();
 
     // ------------------------------------------------------------------
-    // Host Bridge: Browser Sign-In (Firefox) & Open Project from Host
+    // Desktop: Browser Sign-In (Firefox) & Open Project
     // ------------------------------------------------------------------
     const BROWSER_LOGIN_POLL_MS = 2000;
     const BROWSER_LOGIN_TIMEOUT_MS = 6 * 60 * 1000;
     const OPEN_PROJECT_POLL_MS = 2000;
     const OPEN_PROJECT_TIMEOUT_MS = 3 * 60 * 1000;
-    const HOST_BRIDGE_LOGIN_TOOLTIP = 'Install the LeafGit RPM on the host to sign in with Firefox';
-    const HOST_BRIDGE_PROJECT_TOOLTIP = 'Install the LeafGit RPM on the host to open projects from the host';
+    const HOST_BRIDGE_LOGIN_TOOLTIP = 'No desktop session: start LeafGit with lgit up from one';
+    const HOST_BRIDGE_PROJECT_TOOLTIP = 'No desktop session: use lgit register in a terminal';
     const BROWSER_LOGIN_CONFIG = {
       github: { btnId: 'btnLoginGithub', statusId: 'loginStatusGithub', label: 'GitHub' },
       overleaf: { btnId: 'btnLoginOverleaf', statusId: 'loginStatusOverleaf', label: 'Overleaf' },
@@ -4721,7 +4689,7 @@
       for (const [provider, cfg] of Object.entries(BROWSER_LOGIN_CONFIG)) {
         const btn = document.getElementById(cfg.btnId);
         if (!btn) continue;
-        // GitHub also works without the host helper: type the code in any browser.
+        // GitHub also works without a desktop: type the code in any browser.
         if (!hostBridgeAvailable && provider !== 'github') {
           btn.disabled = true;
           btn.title = HOST_BRIDGE_LOGIN_TOOLTIP;
@@ -4820,7 +4788,7 @@
         ? `${cfg.label} signed in`
         : stateText === 'error'
         ? 'Sign-in failed'
-        : 'Waiting for host helper…';
+        : 'Waiting…';
       const msgSpan = document.createElement('span');
       msgSpan.className = msgClass;
       msgSpan.textContent = (typeof message === 'string' && message) ? message : defaultMsg;

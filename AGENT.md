@@ -4,34 +4,29 @@ This repository is managed by **LeafGit (`lgit`)** with Dual-Mode MCP (Streamabl
 
 ## 1. Connect via MCP & Register the Repository
 
-Run `leafgit mcp-config` on the host to print the exact client configuration. With the Fedora RPM install, LeafGit serves MCP over Streamable HTTP at **`http://127.0.0.1:8090/mcp`** (Web UI at `http://127.0.0.1:8080`; development `docker-compose.yml` uses `http://localhost:8765/mcp`):
+LeafGit is installed in the same Fedora Toolbx as you. `lgit mcp-config` prints the client configuration:
 
 - **Claude Code (`claude` CLI):**
   ```bash
-  claude mcp add --transport http leafgit "http://127.0.0.1:8090/mcp?agent=claude"
+  claude mcp add leafgit -- lgit mcp
   ```
 - **Antigravity (`agy` CLI):** add to `mcp_config.json`:
   ```json
-  {
-    "mcpServers": {
-      "leafgit": {
-        "type": "http",
-        "url": "http://127.0.0.1:8090/mcp?agent=agy"
-      }
-    }
-  }
+  {"mcpServers": {"leafgit": {"command": "lgit", "args": ["mcp"]}}}
   ```
+
+While the author's server runs (`lgit up`), HTTP also works: `http://127.0.0.1:8765/mcp?agent=<name>`.
 
 **Discover & select the project first:** Before running project-scoped commands or edits, inspect the registered projects with **`lgit ps --json`** (CLI) or **`list_projects()`** (MCP). `lgit ps [--json]` lists every registered project with its state (`ok`, `missing`, `no git`), Git branch, number of changed files, Overleaf link status, path, and active marker (`*`). Pick the target project name and pass **`-p <name>`** on `lgit` CLI calls (or `project="<name>"` on MCP tool calls) so you never accidentally operate on the wrong paper.
 
-**Register before use:** Only explicitly registered Git repositories are mounted inside the LeafGit container. If the repository is missing from `lgit ps --json` (or shows `state: "missing"`), register it on the host first:
+**Register before use:** if the repository is missing from `lgit ps --json`, register it first:
 
 ```bash
 cd /path/to/paper-repo
 lgit register --name <project> --overleaf-id <OVERLEAF_ID>
 ```
 
-Note that `lgit register` **restarts the LeafGit container** to apply the updated mount drop-in (waiting for any running sync to finish). If a repository is missing the standard folders/files, call `init_repo_layout(project=..., title=..., kind="paper")` (or `kind="thesis"`) — it only adds what is missing and never moves, renames, or overwrites existing files.
+If a repository is missing the standard folders/files, call `init_repo_layout(project=..., title=..., kind="paper")` (or `kind="thesis"`) — it only adds what is missing and never moves, renames, or overwrites existing files.
 
 **The author owns the links — never create or choose one:** which Overleaf project and which NotebookLM notebook a paper uses is the author's decision. **Never create** an Overleaf project or a notebook (not through LeafGit, `overleaf`, `notebooklm` or any other tool), and never link, unlock or relink one. `lgit ps --json` shows what each paper is linked to (`overleaf_name`, `notebook_title`, `*_locked`). If a link is missing or looks wrong, stop and ask the author to run `lgit link overleaf|notebooklm -p <name>` or to use the Accounts dialog.
 

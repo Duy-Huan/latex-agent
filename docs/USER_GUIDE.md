@@ -1,21 +1,22 @@
 # LeafGit v1.4.2 — Tài Liệu Hướng Dẫn Sử Dụng Toàn Tập (Web UI & CLI)
 
-Tài liệu này hướng dẫn chi tiết cách sử dụng **LeafGit** — nền tảng viết & phản biện bài báo khoa học LaTeX local-first tích hợp trọn bộ: **gói cài Fedora RPM + Podman Quadlet** (`leafgit` / `lgit`), **Google NotebookLM (`notebooklm-py`) Grounded Research Bridge** (gắn 1-1 mỗi paper với 1 NotebookLM riêng, đồng bộ tự động URL arXiv/DOI từ `refs.bib` & `.paper_materials/`, truy cứu kiến thức có trích dẫn + Local Q&A Cache), **Real-Time Minor-Segment Git Diff & Per-Hunk Revert**, **Unified Auth Manager (`🔐 Accounts`)**, **Overleaf AI-Mode (Pinpoint Selection Edit + PDF.js TextLayer + Reverse SyncTeX + Hard Scope Lock)**, **Two-Tier Skills (`🔒 Core MCP Skills` + `🧩 Repo Custom Skills`)**, **Deep `/leafgit-revise` Multi-Reviewer Revision & Experiment-Gap Engine**, **Dual-Mode MCP Server (55 công cụ)** qua Streamable HTTP / SSE / `stdio`, giao diện **Thin CLI Chatbot Shell** + bảng **⚡ Live Agent Processes**, kiểm tra cấu trúc chuẩn (`lgit repo init` / `lgit repo check`), và quy trình chuẩn **Google Research PaperOrchestra**.
+Tài liệu này hướng dẫn chi tiết cách sử dụng **LeafGit** — nền tảng viết & phản biện bài báo khoa học LaTeX local-first tích hợp trọn bộ: **gói RPM cài trong Fedora Toolbx** (`lgit` / `leafgit`), **Google NotebookLM (`notebooklm-py`) Grounded Research Bridge** (gắn 1-1 mỗi paper với 1 NotebookLM riêng, đồng bộ tự động URL arXiv/DOI từ `refs.bib` & `.paper_materials/`, truy cứu kiến thức có trích dẫn + Local Q&A Cache), **Real-Time Minor-Segment Git Diff & Per-Hunk Revert**, **Unified Auth Manager (`🔐 Accounts`)**, **Overleaf AI-Mode (Pinpoint Selection Edit + PDF.js TextLayer + Reverse SyncTeX + Hard Scope Lock)**, **Two-Tier Skills (`🔒 Core MCP Skills` + `🧩 Repo Custom Skills`)**, **Deep `/leafgit-revise` Multi-Reviewer Revision & Experiment-Gap Engine**, **Dual-Mode MCP Server (55 công cụ)** qua Streamable HTTP / SSE / `stdio`, giao diện **Thin CLI Chatbot Shell** + bảng **⚡ Live Agent Processes**, kiểm tra cấu trúc chuẩn (`lgit repo init` / `lgit repo check`), và quy trình chuẩn **Google Research PaperOrchestra**.
 
 ---
 
 ## Bắt đầu nhanh
 
-> Kiến trúc hệ thống đầy đủ: [`ARCHITECTURE.md`](ARCHITECTURE.md). Cây thư mục chuẩn: [`PROJECT_LAYOUT.md`](PROJECT_LAYOUT.md). Cài đặt chi tiết: [mục 3](#cài-đặt-bằng-rpm-fedora).
+> Kiến trúc hệ thống đầy đủ: [`ARCHITECTURE.md`](ARCHITECTURE.md). Cây thư mục chuẩn: [`PROJECT_LAYOUT.md`](PROJECT_LAYOUT.md). Cài đặt chi tiết: [mục 3](#cài-đặt-trong-toolbx).
 
 ### Một lần trên mỗi máy
 
 ```bash
+toolbox enter ai-agents                   # toolbox chứa claude, agy
 sudo dnf install ./leafgit-*.noarch.rpm
-leafgit up                    # Web UI: http://127.0.0.1:8080
+lgit up                                   # Web UI: http://127.0.0.1:8765
 ```
 
-Mở Web UI → **Accounts** → **Sign in with Firefox** cho GitHub, Overleaf và NotebookLM. Kết nối agent bằng cấu hình mà `leafgit mcp-config` in ra.
+Mở Web UI → **Accounts** → **Sign in with Firefox** cho GitHub, Overleaf và NotebookLM. Kết nối agent bằng cấu hình mà `lgit mcp-config` in ra. Sau khi khởi động lại máy, chạy lại `lgit up`.
 
 ### Một lần cho mỗi bài
 
@@ -24,7 +25,7 @@ Tạo sẵn project Overleaf (và notebook nếu dùng) bằng tay, rồi:
 ```bash
 cd ~/papers/ten-bai
 lgit repo init --title "Tên bài"     # luận văn: thêm --type thesis
-lgit register --name ten-bai         # khởi động lại container
+lgit register --name ten-bai
 lgit link overleaf -p ten-bai        # chọn từ danh sách, tự khóa
 lgit link notebooklm -p ten-bai      # tùy chọn
 lgit ps                              # kiểm tra: ok, đúng tên project, (locked)
@@ -109,26 +110,20 @@ Nút **⚙** trên thanh trên cùng gom mọi cấu hình:
 | Auto-sync | Chu kỳ và bật/tắt daemon |
 | Agents | Tên máy, vai trò, cấu hình MCP để copy |
 | Appearance | Sáng / tối |
-| Updates | Version đang chạy, release mới nhất, **Check now**, **Update** |
+| Updates | Version đang chạy, release mới nhất, **Check now** |
 
-**Cập nhật (chỉ bản cài RPM):** LeafGit kiểm tra GitHub mỗi ngày; có bản mới thì nút ⚙ hiện chấm vàng. Bấm **Update**: tải image mới (vài GB), host hỏi mật khẩu, cài RPM rồi khởi động lại. Terminal, biên dịch và MCP đang chạy bị ngắt. Bấm hủy mật khẩu thì không có gì thay đổi. Trong terminal dùng `leafgit update`.
-
-Cài tay (lần đầu, hoặc từ bản trước 1.7.0): `sudo dnf install ./leafgit-<version>.noarch.rpm`, rồi `leafgit up` (từ 1.7.1, lệnh này tự khởi động lại container đang chạy bản cũ; ở 1.7.0 dùng `leafgit down && leafgit up`).
+**Cập nhật:** Web UI hỏi GitHub tối đa một lần mỗi ngày; có bản mới thì nút ⚙ hiện chấm vàng. Trong terminal của toolbox chạy `lgit update`: tải RPM, kiểm sha256, gọi `sudo dnf install` (hỏi mật khẩu toolbox) rồi khởi động lại server. `lgit update --check` chỉ xem.
 
 ## 2. Hướng dẫn chi tiết Giao diện Web UI (7 Tab)
 
-- **Bản cài RPM (khuyến nghị):** khởi động bằng `leafgit up`, sau đó mở trình duyệt tại **`http://127.0.0.1:8080`** (MCP chạy tại **`http://127.0.0.1:8090/mcp`**).
-- **Môi trường phát triển (Python cục bộ hoặc `docker-compose.yml`):**
-  ```bash
-  lgit ui --host 0.0.0.0 --port 8765
-  ```
-  Sau đó mở trình duyệt tại `http://localhost:8765`.
+- Khởi động bằng `lgit up`, mở **`http://127.0.0.1:8765`** (MCP HTTP tại `/mcp`). Dừng bằng `lgit down`, xem log bằng `lgit logs -f`.
+- Chạy ở tiền cảnh (khi phát triển): `lgit ui`.
 
 ---
 
 ### Tab 1: LaTeX IDE & Live PDF Viewer (`1. LaTeX IDE`)
 
-Cho phép soạn thảo trực tiếp các file `.tex`, `.bib`, biên dịch tức thì bằng `pdflatex` / `xelatex` / `lualatex` ngay trên máy cục bộ (`Ctrl+S`), xem PDF trực tiếp bằng PDF.js, tìm kiếm/thay thế toàn dự án kiểu Overleaf và hiển thị chẩn đoán lỗi biên dịch theo từng dòng. Trên bản RPM, nút **Open Project…** cho phép chọn thư mục repo trên máy host để đăng ký và mount vào container.
+Cho phép soạn thảo trực tiếp các file `.tex`, `.bib`, biên dịch tức thì bằng `pdflatex` / `xelatex` / `lualatex` ngay trên máy cục bộ (`Ctrl+S`), xem PDF trực tiếp bằng PDF.js, tìm kiếm/thay thế toàn dự án kiểu Overleaf và hiển thị chẩn đoán lỗi biên dịch theo từng dòng. Nút **Open Project…** mở hộp chọn thư mục để đăng ký repo.
 
 #### 1.1. Trình soạn thảo CodeMirror & Live PDF
 ![Tab 1: LaTeX IDE và trình xem PDF trực tiếp](screenshots/leafgit_ide_pdf.png)
@@ -228,43 +223,43 @@ Giao diện mô phỏng trực tiếp **Google NotebookLM Web UI (3 cột Source
 
 ## 3. Sổ tay đầy đủ các dòng lệnh CLI (`leafgit` & `lgit`)
 
-Toàn bộ chức năng trên Web UI đều có lệnh CLI tương ứng thông qua `lgit` (và lệnh điều khiển container `leafgit` khi cài bằng RPM).
+Toàn bộ chức năng trên Web UI đều có lệnh CLI tương ứng thông qua `lgit` (`leafgit` là tên khác của cùng lệnh đó).
 
-### Cài đặt bằng RPM (Fedora)
+### Cài đặt trong Toolbx
 
-Tải tệp `.noarch.rpm` từ trang **GitHub Releases** và cài đặt trên máy host Fedora (yêu cầu `podman` và `python3`):
+Tải `leafgit-<version>-1.noarch.rpm` từ **GitHub Releases** và cài **bên trong** toolbox của agent. Không cài gì lên host.
 
 ```bash
+toolbox enter ai-agents
 sudo dnf install ./leafgit-*.noarch.rpm
 ```
 
-Nếu chạy AI CLI bên trong Toolbx `ai-agents`, chạy một lần duy nhất trong container `ai-agents` để liên kết hai lệnh sang máy host:
-
-```bash
-sudo ln -s /run/host/usr/bin/leafgit /usr/local/bin/leafgit
-sudo ln -s /run/host/usr/bin/lgit /usr/local/bin/lgit
-```
-
-- **Điều khiển container (`leafgit`):** `leafgit up`, `leafgit down`, `leafgit status`, `leafgit logs [-f]`, `leafgit update` (cài release mới nhất, hỏi mật khẩu), `leafgit mcp-config`. Web UI chạy tại `http://127.0.0.1:8080`, MCP tại `http://127.0.0.1:8090/mcp`.
-- **Phân biệt lệnh & đăng ký repo:** `leafgit status` kiểm tra trạng thái **container**, còn `lgit status` kiểm tra trạng thái **bài báo** (`lgit ps [--json]` liệt kê mọi dự án đã đăng ký kèm trạng thái). Chạy `lgit register` / `lgit unregister` ngay trong thư mục repo; chỉ những repo đã đăng ký mới được mount vào container, và việc đăng ký/hủy đăng ký sẽ khởi động lại container.
-- **Giới hạn thư mục repo:** phải là một Git repo (hoặc Git worktree thật) nằm dưới `$HOME` hoặc `/mnt`, không có khoảng trắng/ký tự đặc biệt, không nằm trong thư mục ẩn (bắt đầu bằng `.`), và nằm trên hệ thống tệp `btrfs`/`ext2`/`ext3`/`ext4`/`xfs` khi bật SELinux (không hỗ trợ `rclone`, `NTFS`, `exFAT`).
-- **Đăng nhập (hộp thoại `🔐 Accounts` trên Web UI):**
-  - **GitHub:** **chỉ** đăng nhập qua `gh auth login` — bấm **Sign in with Firefox** trong Accounts (mở `https://github.com/login/device` và hiển thị mã dùng một lần) hoặc chạy `lgit auth github` (`lgit auth github --logout` để đăng xuất). Không dùng Personal Access Token (PAT).
-  - **Overleaf & NotebookLM:** bấm **Sign in with Firefox** trong Accounts; LeafGit mở Firefox với một profile riêng (`~/.local/share/leafgit/firefox`) và tự kiểm tra/nhập cookie. Với Overleaf, bạn vẫn có thể dán cookie `overleaf_session2` thủ công trên Web UI hoặc qua `lgit auth overleaf --cookie "..."`.
-- **Gỡ cài đặt:** chạy `leafgit uninstall` (dừng LeafGit, gỡ mount, unit, image, skill; giữ cấu hình và phiên đăng nhập, thêm `--purge` để xóa cả), sau đó `sudo dnf remove leafgit`; trong Toolbx xóa thêm hai symlink `/usr/local/bin/{leafgit,lgit}`. Repo bài báo không bao giờ bị đụng đến. Nhãn SELinux của repo đã đăng ký không tự trả lại (`restorecon -R <repo>` nếu cần).
+- **Server:** `lgit up [--port N]`, `lgit down` (chờ sync đang chạy), `lgit info`, `lgit logs [-f]`. Chỉ nghe trên `127.0.0.1`. Không tự bật khi khởi động máy.
+- **Đường dẫn:** toolbox thấy `/home`, `/mnt`, `/run/media` giống host, nên không cần mount.
+- **Cách ly:** toolbox **không phải sandbox**. Web IDE, terminal và biên dịch LaTeX có mọi quyền của user bạn.
+- **Đăng nhập (`🔐 Accounts`):**
+  - **GitHub:** chỉ qua `gh auth login` (dùng chính phiên `gh` của bạn). Bấm **Sign in with Firefox** hoặc chạy `lgit auth github` (`--logout` để đăng xuất, đăng xuất cả `gh`).
+  - **Overleaf & NotebookLM:** **Sign in with Firefox** mở Firefox của host với profile riêng (`~/.local/share/leafgit/firefox`). Overleaf còn có thể dán cookie `overleaf_session2`.
+- **Gỡ cài đặt:**
+  ```bash
+  lgit down
+  /usr/share/leafgit/global-skills/install-global-skills.sh --uninstall   # nếu đã cài skill
+  sudo dnf remove leafgit        # gỡ luôn các gói đi kèm
+  ```
+  dnf không đụng vào home. Muốn xóa cả cấu hình và phiên đăng nhập: `rm -rf ~/.config/leafgit ~/.local/share/leafgit ~/.config/overleaf-cli`.
 
 ### 3.1. Đăng nhập, Đăng ký & Quản lý Dự án
 
 | Lệnh CLI | Chức năng & Tùy chọn |
 |---|---|
-| `lgit register [PATH] [--name N] [--overleaf-id ID]` | *(Bản RPM)* Mount một Git repo trên host vào container (tự khởi động lại container) và đăng ký vào LeafGit. |
-| `lgit unregister [PATH]` | *(Bản RPM)* Ngừng mount repo khỏi container (không xóa tệp trên ổ cứng). |
+| `lgit register [PATH] [--name N] [--overleaf-id ID]` | Đăng ký Git repo chứa thư mục này vào LeafGit. |
+| `lgit unregister [PATH]` | Bỏ dự án khỏi LeafGit (không xóa tệp). |
 | `lgit ps [--json]` | Liệt kê tất cả dự án đã đăng ký như `podman ps`: tên (`*` là dự án đang chọn), trạng thái (`ok`\|`missing`\|`no git`), nhánh Git, số tệp thay đổi, trạng thái liên kết Overleaf, đường dẫn. Dùng `--json` cho script/AI agent. |
 | `lgit auth status` | Xem trạng thái đăng nhập GitHub (`gh`) và Overleaf (đã ẩn giá trị nhạy cảm). |
 | `lgit auth github [--logout]` | Đăng nhập GitHub bằng `gh auth login` (device flow) để Git dùng chung, hoặc đăng xuất với `--logout`. |
 | `lgit auth overleaf --cookie "<cookie>"` | Lưu cookie `overleaf_session2` và cập nhật trạng thái kết nối Overleaf. |
 | `lgit login --cookie "<overleaf_session2>"` | Xác thực trực tiếp `overleaf-cli` bằng cookie phiên Overleaf Free. |
-| `lgit project add <tên> <đường_dẫn> --overleaf-id <id> [--main-tex main.tex] [--engine pdflatex]` | Đăng ký dự án trực tiếp vào registry (dùng trong container hoặc bản cài Python). |
+| `lgit project add <tên> <đường_dẫn> --overleaf-id <id> [--main-tex main.tex] [--engine pdflatex]` | Đăng ký dự án trực tiếp vào registry . |
 | `lgit project list` | Liệt kê toàn bộ dự án LaTeX đã đăng ký và dự án đang kích hoạt. |
 | `lgit project use <tên>` | Chuyển đổi sang dự án đang làm việc. |
 | `lgit project remove <tên>` | Gỡ dự án khỏi registry của LeafGit (không xóa file trên ổ cứng). |
@@ -313,7 +308,7 @@ Trên Web UI: mở **⚙ Settings → Active paper**, mục **Links of the activ
 
 | Lệnh CLI | Chức năng & Tùy chọn |
 |---|---|
-| `lgit ui [--host 0.0.0.0] [--port 8765]` | Khởi động Web IDE (7 tab) đồng thời mở cổng MCP Streamable HTTP (`/mcp`, `/mcp/http`) và SSE (`/mcp/sse`). |
+| `lgit ui [--host 127.0.0.1] [--port 8765]` | Khởi động Web IDE (7 tab) đồng thời mở cổng MCP Streamable HTTP (`/mcp`, `/mcp/http`) và SSE (`/mcp/sse`). |
 | `lgit mcp` | Khởi động LeafGit FastMCP server ở chế độ `stdio`. |
 
 ### 3.4. Quản lý BibTeX, Google Scholar & Đọc Paper gốc (`lgit bib`)
@@ -382,8 +377,8 @@ Quy ước: repo theo chuẩn LeafGit để hình trong `images/`; repo đã dù
 | `lgit remote list` | Liệt kê tất cả phiên `/remote-control` đang sống trong `.paper_materials/agent_sessions/active_remotes.json`. |
 | `lgit remote publish <claude\|agy\|codex> <url> [--model <id>] [--push]` | Công bố link `/remote-control` từ PC ở nhà vào repo GitHub để Laptop mở ngay 1 chạm. |
 | `lgit remote open [claude\|agy\|codex] [--pull]` | Kéo link mới nhất từ GitHub và in link phiên **Claude Web / Antigravity Web / Codex Web** đang chạy trên PC ở nhà. |
-| `lgit remote init-hooks [--url http://127.0.0.1:8080]` | Cài slash command `/leafgit-remote` + stdlib hook + `.claude/settings.local.json` cho repo (với bản RPM hãy truyền `--url http://127.0.0.1:8080`; mặc định của CLI là `http://localhost:8765`). |
-| `lgit bootstrap <git_repo_url> [--dir <path>] [--name <tên>]` | *(Bản cài Python cục bộ)* 1 lệnh để `git clone`, đăng ký project và hydrate lịch sử phiên. *(Với bản RPM, hãy `git clone` trên host rồi chạy `lgit register`.)* |
+| `lgit remote init-hooks [--url http://localhost:8765]` | Cài slash command `/leafgit-remote` + stdlib hook + `.claude/settings.local.json` cho repo. |
+| `lgit bootstrap <git_repo_url> [--dir <path>] [--name <tên>]` | 1 lệnh để `git clone`, đăng ký project và hydrate lịch sử phiên. |
 
 ---
 
@@ -400,25 +395,25 @@ LeafGit hỗ trợ song song **2 cách làm việc** tùy theo thói quen của 
 
 ### Option 1 — Kết nối MCP trực tiếp & `/leafgit-remote` Real-Time Sync
 
-Với bản cài RPM (`leafgit up`), chạy `leafgit mcp-config` để in cấu hình chính xác (cổng MCP Streamable HTTP là **`http://127.0.0.1:8090/mcp`**; môi trường dev/compose là `http://localhost:8765/mcp`):
+Chạy `lgit mcp-config` để in cấu hình:
 
 ```bash
-# 1. Kết nối AI CLI vào LeafGit MCP (Streamable HTTP)
-claude mcp add --transport http leafgit "http://127.0.0.1:8090/mcp?agent=claude"
-# Với Antigravity (agy), thêm khối JSON từ `leafgit mcp-config` vào mcp_config.json:
-#   {"mcpServers": {"leafgit": {"type": "http", "url": "http://127.0.0.1:8090/mcp?agent=agy"}}}
+# 1. Kết nối AI CLI vào LeafGit MCP (stdio, không cần server)
+claude mcp add leafgit -- lgit mcp
+# Antigravity (agy): thêm vào mcp_config.json
+#   {"mcpServers": {"leafgit": {"command": "lgit", "args": ["mcp"]}}}
 
 # 2. Xem danh sách dự án đã đăng ký để chọn đúng `-p <name>`
 lgit ps --json
 
 # 3. (Tùy chọn, chạy 1 lần mỗi repo) Cài slash command /leafgit-remote & Claude Code Hooks
-lgit remote init-hooks --url http://127.0.0.1:8080
+lgit remote init-hooks
 ```
 
 Trong phiên `claude` / `agy` / `codex` đang sống:
 1. Gõ `/remote-control` (nếu muốn dùng song song Claude Web / Antigravity Web).
 2. Gõ `/leafgit-remote <url_remote_control>` (hoặc `/mcp__leafgit__leafgit-remote` qua MCP Prompt).
-3. Mọi lượt hội thoại (`UserPromptSubmit`, `Stop`, `PreCompact`) và link `/remote-control` sẽ tự động stream real-time qua `POST /api/remote-sync/event` -> WebSocket `/ws/events` lên **Tab 5 LeafGit Web UI** mà không cần reload trang hay mount thư mục `/opt/...` giữa 2 container.
+3. Mọi lượt hội thoại (`UserPromptSubmit`, `Stop`, `PreCompact`) và link `/remote-control` sẽ tự động stream real-time qua `POST /api/remote-sync/event` -> WebSocket `/ws/events` lên **Tab 5 LeafGit Web UI** mà không cần reload trang.
 
 ### Option 2 — Dùng trực tiếp Chatbox MCP trên LeafGit Web UI (Tab 5)
 
@@ -432,56 +427,20 @@ Trong phiên `claude` / `agy` / `codex` đang sống:
 
 ---
 
-## 5. Chuyển đổi từ bản cài Podman / Compose cũ sang RPM
+## 5. Chuyển từ bản container cũ
 
-Nếu trước đây bạn chạy LeafGit bằng `podman-compose` hoặc các named volume (`leafgit-papers`, `leafgit-config`, `leafgit-overleaf`), hãy thực hiện theo thứ tự sau để chuyển sang gói RPM mà không mất dữ liệu:
-
-1. **Sao lưu dữ liệu từ các volume / thư mục cũ:**
-   ```bash
-   mkdir -p ~/leafgit-backup
-   # Nếu dùng named Podman volumes (bỏ qua volume nào không tồn tại trên máy bạn):
-   for vol in leafgit-papers leafgit-config leafgit-overleaf; do
-     if podman volume exists "$vol"; then
-       podman volume export "$vol" -o "$HOME/leafgit-backup/${vol}.tar"
-     fi
-   done
-   ```
-   *(Nếu trước đây bạn dùng bind-mount trong `docker-compose.yml`, hãy sao lưu bản sao của `./papers`, `~/.config/leafgit` và `~/.config/overleaf-cli`.)*
-2. **Đưa các repo bài báo ra thư mục thường trên máy host:**
-   - Giải nén hoặc sao chép từng Git repo bài báo vào thư mục sạch nằm dưới `$HOME` hoặc `/mnt` (ví dụ `~/papers/<ten-bai>`), không có khoảng trắng, không nằm trong thư mục ẩn và nằm trên phân vùng `ext4`/`btrfs`/`xfs`.
-   - Nếu muốn giữ cấu hình cũ, sao chép nội dung `leafgit-config` sang `~/.config/leafgit/` và `leafgit-overleaf` sang `~/.config/overleaf-cli/` (hoặc đăng nhập lại sạch sẽ bằng nút **Sign in with Firefox** / `lgit auth github`).
-3. **Tắt container Compose cũ** để tránh trùng tên container `leafgit`:
-   ```bash
-   podman-compose down
-   ```
-4. **Cài gói RPM và khởi động LeafGit mới:**
-   ```bash
-   sudo dnf install ./leafgit-*.noarch.rpm
-   leafgit up
-   ```
-5. **Đăng ký lại từng repo bài báo và kiểm tra cấu trúc:**
-   ```bash
-   cd ~/papers/<ten-bai>
-   lgit register --name <ten-bai> --overleaf-id <OVERLEAF_ID>
-   lgit repo check
-   ```
-   Chạy `lgit ps` để xác nhận mọi dự án hiển thị trạng thái `ok`.
+1. Sao lưu và đưa các repo bài báo ra thư mục thường (với named volume: `podman volume export leafgit-papers -o papers.tar` rồi giải nén).
+2. Gỡ bản cũ: xóa container `leafgit` (volume giữ lại đến khi bạn chắc chắn); bản RPM 1.5–1.7 trên host thì `leafgit down` rồi `sudo dnf remove leafgit`.
+3. Cài bản mới trong toolbox, `lgit register` lại từng repo và đăng nhập lại.
 
 ---
 
 ## 6. Xử lý sự cố thường gặp (Troubleshooting)
 
-- **Web UI (`http://127.0.0.1:8080`) hoặc MCP (`http://127.0.0.1:8090/mcp`) không phản hồi:**
-  Chạy `leafgit status` để kiểm tra trạng thái unit và cổng, rồi xem chi tiết lỗi bằng `leafgit logs -f`. Nếu dịch vụ đang dừng, chạy `leafgit up`.
-- **`lgit register` từ chối thư mục repo:**
-  Kiểm tra 4 điều kiện bắt buộc: (1) có `.git/` hoặc là Git worktree thật (không phải symlink), (2) nằm bên trong `$HOME` hoặc `/mnt` và không nằm trong thư mục ẩn bắt đầu bằng `.`, (3) đường dẫn không chứa khoảng trắng hoặc ký tự đặc biệt, (4) khi bật SELinux, thư mục nằm trên `btrfs`/`ext2`/`ext3`/`ext4`/`xfs`.
-- **`lgit ps` báo trạng thái `missing` hoặc `no git`:**
-  `missing` nghĩa là thư mục đó chưa được mount vào container (hoặc đã bị xóa/di chuyển trên host) — chạy lại `lgit register` trong thư mục repo (hoặc `lgit project remove <tên>` nếu đã xóa). `no git` nghĩa là thư mục tồn tại nhưng không còn hợp lệ như một Git repo.
-- **Nút "Sign in with Firefox" bị khóa hoặc báo lỗi:**
-  Đảm bảo đã chạy `leafgit up` trên máy host (để bật `leafgit-bridge.path` và tạo tệp `bridge/ready`), máy host đã cài `firefox` và đang ở trong phiên đồ họa (`WAYLAND_DISPLAY` hoặc `DISPLAY`). Với GitHub, bạn luôn có thể dùng `lgit auth github` và nhập mã thiết bị trên bất kỳ trình duyệt nào; với Overleaf, bạn vẫn có thể dán cookie `overleaf_session2` thủ công.
-- **Bấm "Open Project…" báo thiếu `zenity`:**
-  Cài `zenity` trên Fedora (`sudo dnf install zenity`), hoặc chạy `lgit register` trong terminal. Nhập đường dẫn trên Web UI cũng cần `zenity`: host hỏi bạn xác nhận trước khi mount, nếu không trả lời được thì không mở gì cả.
-- **Trong Toolbx (`ai-agents`) báo không tìm thấy `leafgit` / `lgit`:**
-  Tạo lại 2 symlink trỏ sang host bên trong Toolbx: `sudo ln -s /run/host/usr/bin/leafgit /usr/local/bin/leafgit` và `sudo ln -s /run/host/usr/bin/lgit /usr/local/bin/lgit`.
+- **Web UI (`http://127.0.0.1:8765`) không phản hồi:** `lgit info`, `lgit logs`, rồi `lgit up`. Cổng bận thì `lgit up --port <khác>`.
+- **`lgit register` từ chối:** thư mục phải nằm trong một Git repo; tên dự án chỉ gồm chữ, số, `.`, `_`, `-`.
+- **`lgit ps` báo `missing` hoặc `no git`:** thư mục đã bị xóa/di chuyển, hoặc không còn là Git repo. `lgit project remove <tên>` rồi đăng ký lại.
+- **Nút "Sign in with Firefox" bị khóa:** server không có phiên đồ họa. Chạy `lgit down && lgit up` từ terminal trên desktop. GitHub vẫn đăng nhập được bằng `lgit auth github`.
+- **Open Project báo thiếu `zenity`:** `sudo dnf reinstall leafgit`, hoặc `lgit register` trong terminal.
 - **Tệp không lên Overleaf hoặc bị cảnh báo khi `lgit push` / `lgit sync`:**
   Kiểm tra xem tệp có nằm trong `others/`, `.paper_materials/`, `skills/`, bị `.gitignore` chặn, là tệp `.pdf` chưa được `\includegraphics`, hoặc là tệp văn bản vượt giới hạn **2 MB** của Overleaf hay không. Chạy `lgit repo check` để phát hiện trước khi đồng bộ.

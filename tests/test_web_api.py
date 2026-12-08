@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import time
 from pathlib import Path
 from unittest.mock import MagicMock
 
@@ -213,7 +214,7 @@ def test_compile_pdf_git_overleaf_and_websocket(
     body = tools_res.json()
     assert body["server_name"] == "leafgit"
     assert len(body["tools"]) >= 10
-    assert "podman" in body["configs"]["podman"]
+    assert "lgit" in body["configs"]["local"]
 
     monkeypatch.delenv("LEAFGIT_CONFIG_DIR", raising=False)
     call_res = client.post("/api/mcp/call", json={"tool": "list_projects", "arguments": {}})
@@ -528,70 +529,40 @@ def test_materials_orchestra_and_bib_reader_api(
     assert client.get("/api/bib/verify").json()["all_valid"] is True
 
 
-def test_host_bridge_routes_api(config_dir: Path) -> None:
+def test_desktop_routes_api(config_dir: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     import json
 
-    from leafgit.host_bridge import HostBridge
+    from leafgit.desktop import Desktop
 
-    app = web_app_module.create_app(config_dir=config_dir)
-    client = TestClient(app)
+    monkeypatch.delenv("DISPLAY", raising=False)
+    monkeypatch.delenv("WAYLAND_DISPLAY", raising=False)
+    client = TestClient(web_app_module.create_app(config_dir=config_dir))
 
-    # Bridge absent -> available is False and action POSTs fail with 503.
+    # No desktop session -> nothing that needs a window can start.
     assert client.get("/api/host/status").json() == {"bridge": False}
     assert client.post("/api/auth/browser-login", json={"provider": "overleaf"}).status_code == 503
     assert client.post("/api/host/open-project", json={}).status_code == 503
-
-    # Unknown provider -> 422 validation error on both POST and GET.
     assert client.post("/api/auth/browser-login", json={"provider": "gitlab"}).status_code == 422
     assert client.get("/api/auth/browser-login/gitlab").status_code == 422
+    assert client.get("/api/auth/browser-login/overleaf").json()["state"] == "idle"
+    assert client.get("/api/host/open-project").json()["state"] == "idle"
 
-    # Idle status before any action.
-    idle_login = client.get("/api/auth/browser-login/overleaf")
-    assert idle_login.status_code == 200
-    assert idle_login.json()["provider"] == "overleaf"
-    assert idle_login.json()["state"] == "idle"
-    idle_open = client.get("/api/host/open-project")
-    assert idle_open.status_code == 200
-    assert idle_open.json()["state"] == "idle"
-
-    # Enable bridge marker and exercise both login and open-project flows.
-    bridge = HostBridge(config_dir)
-    bridge.root.mkdir(parents=True, exist_ok=True)
-    (bridge.root / "ready").write_text("ok\n", encoding="utf-8")
+    monkeypatch.setenv("DISPLAY", ":0")
+    started: list[tuple[str, ...]] = []
+    monkeypatch.setattr(Desktop, "browser_login", lambda self, p: started.append(("login", p)))
+    monkeypatch.setattr(Desktop, "_open_project", lambda self, *a: started.append(a))
     assert client.get("/api/host/status").json() == {"bridge": True}
-
-    start_login = client.post("/api/auth/browser-login", json={"provider": "overleaf"})
-    assert start_login.status_code == 202
-    assert start_login.json() == {"provider": "overleaf", "state": "pending"}
-    assert client.get("/api/auth/browser-login/overleaf").json()["state"] == "pending"
-    # Already in progress -> 503.
+    login = client.post("/api/auth/browser-login", json={"provider": "overleaf"})
+    assert (login.status_code, login.json()["state"]) == (202, "pending")
     assert client.post("/api/auth/browser-login", json={"provider": "overleaf"}).status_code == 503
-
-    open_res = client.post(
-        "/api/host/open-project",
-        json={"path": "/work/paper", "name": "paper1", "overleaf_id": "ol_123"},
-    )
-    assert open_res.status_code == 202
-    assert open_res.json() == {"state": "pending"}
-    assert client.get("/api/host/open-project").json()["state"] == "pending"
+    body = {"path": "/work/paper", "name": "paper1", "overleaf_id": "ol123"}
+    assert client.post("/api/host/open-project", json=body).status_code == 202
     assert client.post("/api/host/open-project", json={}).status_code == 503
-
-    req_payloads = [
-        json.loads(p.read_text(encoding="utf-8")) for p in (bridge.root / "requests").glob("*.json")
-    ]
-    assert {"kind": "login", "provider": "overleaf"} in req_payloads
-    assert {
-        "kind": "open",
-        "path": "/work/paper",
-        "name": "paper1",
-        "overleaf_id": "ol_123",
-    } in req_payloads
-
-    bridge.set_status("open-project", "success", "Mounted", name="paper1", path="/work/paper")
-    done_open = client.get("/api/host/open-project").json()
-    assert done_open["state"] == "success"
-    assert done_open["name"] == "paper1"
-    assert done_open["path"] == "/work/paper"
+    for _ in range(500):
+        if len(started) == 2:
+            break
+        time.sleep(0.01)
+    assert sorted(started) == [("/work/paper", "paper1", "ol123"), ("login", "overleaf")]
 
     # Sample MCP configs point directly at Streamable HTTP /mcp?agent=...
     configs = client.get("/api/mcp/tools").json()["configs"]
@@ -602,4 +573,4 @@ def test_host_bridge_routes_api(config_dir: Path) -> None:
     ):
         server_cfg = json.loads(configs[key])["mcpServers"]["leafgit"]
         assert server_cfg["type"] == "http"
-        assert server_cfg["url"] == f"http://127.0.0.1:8090/mcp?agent={agent}"
+        assert server_cfg["url"] == f"http://127.0.0.1:8765/mcp?agent={agent}"

@@ -1,8 +1,8 @@
 # LeafGit (`lgit`)
 
-**Local-first LaTeX authoring, GitHub version control, and Overleaf Free sync platform** — packaged as a Fedora RPM wrapping a rootless **Podman Quadlet** container with:
+**Local-first LaTeX authoring, GitHub version control, and Overleaf Free sync platform** — an RPM installed inside a Fedora **Toolbx**, next to your agent CLIs, with:
 
-1. **CLI (`leafgit` / `lgit`)**: Manage the container (`leafgit`), register local Git paper repos (`lgit register`), compile locally with TeX Live, lint/initialize repo layouts (`lgit repo init` / `check`), and run safe 3-way Git <-> Overleaf Free sync (powered by [`dylantmoore/overleaf-cli`](https://github.com/dylantmoore/overleaf-cli)).
+1. **CLI (`lgit`, also `leafgit`)**: Run the server, register local Git paper repos (`lgit register`), compile locally with TeX Live, lint/initialize repo layouts (`lgit repo init` / `check`), and run safe 3-way Git <-> Overleaf Free sync (powered by [`dylantmoore/overleaf-cli`](https://github.com/dylantmoore/overleaf-cli)).
 2. **MCP Server (`FastMCP`, 55 tools)**: Serves Streamable HTTP (`/mcp`, `/mcp/http`), SSE (`/mcp/sse`), and `stdio` so AI agents (Claude Code, Antigravity, Codex) can read/write `.tex`/`.bib`, compile locally, check repo layout, commit/push to GitHub, and sync with Overleaf.
 3. **Web IDE & Sync Dashboard (`FastAPI` + `WebSocket`, 7 Tabs)**: LaTeX IDE + live PDF preview, 3-Way Git & Overleaf Sync Monitor, MCP Playground, Visual Reference Manager (Google/Semantic Scholar), AI Sessions & Live Model Pool, PaperOrchestra / Skills / Reviewer Revision Matrix, and NotebookLM 3-Pane Studio.
 
@@ -14,75 +14,54 @@
 
 ---
 
-## 1. Install (Fedora RPM — Recommended)
+## 1. Install (inside a Fedora Toolbx)
 
-Download the `.noarch.rpm` from the latest [GitHub Release](https://github.com/Duy-Huan/leafgit/releases) and install it on your Fedora host (requires `podman` and `python3`):
+Download `leafgit-<version>-1.noarch.rpm` from the latest [GitHub Release](https://github.com/Duy-Huan/leafgit/releases) and install it **inside the toolbox** your agents use (e.g. `ai-agents`). Nothing is installed on the host.
 
 ```bash
-sudo dnf install ./leafgit-*.noarch.rpm
+toolbox enter ai-agents
+sudo dnf install ./leafgit-*.noarch.rpm   # pulls TeX Live, git, gh, nodejs, zenity, ...
 ```
 
-If you run AI CLIs inside a Fedora **Toolbx** container (e.g. `ai-agents`), create two symlinks inside that Toolbx once so `leafgit` and `lgit` forward to the host via `flatpak-spawn --host`:
+## 2. Use
 
 ```bash
-sudo ln -s /run/host/usr/bin/leafgit /usr/local/bin/leafgit
-sudo ln -s /run/host/usr/bin/lgit /usr/local/bin/lgit
-```
-
-> **Maintainer note:** On first release, set the GitHub Container Registry package (`ghcr.io/duy-huan/leafgit`) visibility to **Public** once in GitHub package settings so users can pull the image without authenticating to GHCR.
-
----
-
-## 2. Start & Manage LeafGit
-
-```bash
-leafgit up           # Generate mounts, start container & host bridge
-leafgit status       # Container state, Web UI/MCP health, registered repos
-leafgit logs -f      # Follow container logs
-leafgit update       # Install the newest release (asks for your password)
-leafgit down         # Stop container and bridge units
-leafgit mcp-config   # Print MCP config snippets for Claude Code & Antigravity
-```
-
-- **Web UI:** `http://127.0.0.1:8080`
-- **MCP (Streamable HTTP):** `http://127.0.0.1:8090/mcp`
-- `leafgit status` shows **container** status; `lgit status` (or `leafgit -- status`) shows the active **paper's** Git and Overleaf status.
-
-### Register & Inspect Paper Repositories
-
-Only explicitly registered Git repositories are mounted into the container. Run `lgit register` inside each paper repo (or use **Open Project…** in the Web UI):
-
-```bash
+lgit up              # Web UI http://127.0.0.1:8765 and MCP /mcp, in the background, localhost only
+lgit info            # version and server state
+lgit logs -f
+lgit down
 cd ~/papers/my-paper
 lgit register --name my-paper --overleaf-id <OVERLEAF_PROJECT_ID>
-lgit ps               # List registered projects (state, branch, changes, Overleaf link, path; * = active)
-lgit ps --json        # Machine-readable project list for scripts and AI agents
-# Pick the paper's existing Overleaf project / NotebookLM notebook; the choice is locked
-lgit link overleaf -p my-paper
+lgit ps              # projects, branch, changes, Overleaf link
+lgit link overleaf -p my-paper     # pick the existing project; the choice is locked
 lgit link notebooklm -p my-paper
-# Later, to stop mounting a repo (files on disk are untouched):
-lgit unregister
+lgit unregister      # forget it; files are untouched
 ```
 
-Registering or unregistering updates `~/.config/containers/systemd/leafgit.container.d/mounts.conf` and **restarts the container** (waiting for any active sync lock to finish). Registered repos must be Git repositories (or Git worktrees) under `$HOME` or `/mnt`, with no spaces/special characters, no hidden parent directories, and on a SELinux-labelled filesystem (`btrfs`, `ext2`, `ext3`, `ext4`, or `xfs`) when SELinux is enforcing.
+There is no autostart: run `lgit up` again after a reboot. The toolbox sees the same paths as the host (`/home`, `/mnt`, `/run/media`), so nothing needs mounting.
 
----
+> A toolbox is **not** a sandbox. The Web IDE, its terminal and LaTeX compiles can access everything your user can.
 
-### Settings and updates
+### Update
 
-**⚙ Settings** gathers accounts, paper links, projects, auto-sync, agent connection, theme and updates. On the RPM install LeafGit checks GitHub daily for a new release and shows a dot; **Update** downloads it, asks for your password on the host and restarts. Installing 1.7.0 itself is done by hand once.
+**⚙ Settings → Updates** shows a dot when a newer release exists. In a toolbox terminal run `lgit update`: it downloads the RPM, checks its sha256, runs `sudo dnf install` and restarts the server.
+
+### Uninstall
+
+```bash
+lgit down
+/usr/share/leafgit/global-skills/install-global-skills.sh --uninstall   # only if you installed the skills
+sudo dnf remove leafgit            # also removes the packages that came with it
+```
+
+dnf never touches your home folder. To drop LeafGit's settings and sign-ins too: `rm -rf ~/.config/leafgit ~/.local/share/leafgit ~/.config/overleaf-cli`. Your `gh` sign-in, Git configuration and paper repos stay.
 
 ## 3. Sign In (GitHub, Overleaf, NotebookLM)
 
-Open **🔐 Accounts** (part of **⚙ Settings**) in the top bar of the Web UI (`http://127.0.0.1:8080`):
+Open **⚙ Settings → Accounts** in the Web UI:
 
-- **GitHub:** Uses **`gh auth login` only** (no Personal Access Tokens anywhere). Click **Sign in with Firefox** in the Accounts modal to start the device flow (opens Firefox to `https://github.com/login/device` and shows the one-time code), or run:
-  ```bash
-  lgit auth github          # Sign in via gh device flow
-  lgit auth github --logout # Sign out
-  ```
-- **Overleaf & NotebookLM:** Click **Sign in with Firefox** in the Accounts modal. LeafGit opens Firefox with an isolated profile (`~/.local/share/leafgit/firefox`), verifies the session, and imports cookies without touching your personal browser profile.
-  - For Overleaf, pasting an `overleaf_session2` cookie manually in the Web UI or via `lgit auth overleaf --cookie "overleaf_session2=..."` still works.
+- **GitHub:** `gh auth login` only (no Personal Access Tokens). It is your own `gh` session, so if `gh` is already signed in there is nothing to do. Otherwise click **Sign in with Firefox** or run `lgit auth github`.
+- **Overleaf & NotebookLM:** **Sign in with Firefox** opens the host's Firefox with LeafGit's own profile (`~/.local/share/leafgit/firefox`) and keeps the session once it works. An Overleaf `overleaf_session2` cookie can also be pasted, or given to `lgit auth overleaf --cookie "..."`.
 
 ---
 
@@ -108,23 +87,17 @@ See [`docs/PROJECT_LAYOUT.md`](docs/PROJECT_LAYOUT.md) for the full paper/thesis
 
 ## 5. MCP Integration (Claude Code / Antigravity)
 
-Run `leafgit mcp-config` to print the exact configuration for your client:
+`lgit mcp-config` prints these:
 
-- **Claude Code:**
-  ```bash
-  claude mcp add --transport http leafgit "http://127.0.0.1:8090/mcp?agent=claude"
-  ```
-- **Antigravity (`agy`):** add to `mcp_config.json`:
-  ```json
-  {
-    "mcpServers": {
-      "leafgit": {
-        "type": "http",
-        "url": "http://127.0.0.1:8090/mcp?agent=agy"
-      }
-    }
-  }
-  ```
+```bash
+claude mcp add leafgit -- lgit mcp        # stdio, no server needed
+```
+
+```json
+{"mcpServers": {"leafgit": {"command": "lgit", "args": ["mcp"]}}}
+```
+
+While `lgit up` runs, HTTP also works: `http://127.0.0.1:8765/mcp?agent=<name>`.
 
 ---
 
@@ -138,29 +111,7 @@ global-skills/verify_global_skills.py           # frontmatter, copies, links (ne
 global-skills/verify_global_skills.py --live    # also asks the claude and agy CLIs (uses a little quota)
 ```
 
-## 6. Uninstall
-
-`leafgit uninstall` stops LeafGit and removes its mounts, units, images and paper skills; settings and sign-ins stay unless you add `--purge`.
-
-```bash
-leafgit uninstall          # add --purge to drop settings and sign-ins too
-sudo dnf remove leafgit
-```
-
-Paper repositories are never touched. Inside a Toolbx also remove `/usr/local/bin/leafgit` and `/usr/local/bin/lgit`.
-
----
-
-## 7. Local Development & Testing
-
-For development, `docker-compose.yml` builds `Containerfile` locally and mounts `./papers` (Web UI & MCP on `http://localhost:8765`):
-
-```bash
-mkdir -p ~/.config/leafgit ~/.config/overleaf-cli ./papers
-podman-compose up -d --build
-```
-
-Run checks and tests locally (100% coverage across `leafgit/` and `packaging/`):
+## 6. Local Development & Testing
 
 ```bash
 python3 -m venv .venv
@@ -169,6 +120,9 @@ pip install -e ".[dev]"
 
 ruff check .
 ruff format --check .
-mypy leafgit packaging/*.py
-pytest
+mypy leafgit
+pytest                              # 100% coverage of leafgit/
+lgit ui                             # dev server on http://127.0.0.1:8765
+
+NFPM=/path/to/nfpm packaging/build_rpm.sh   # dist/leafgit-<version>-1.noarch.rpm
 ```

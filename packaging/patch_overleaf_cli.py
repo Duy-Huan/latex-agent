@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Patch overleaf-cli 3deb40f for LeafGit (run at image build).
+"""Patch overleaf-cli 3deb40f for LeafGit (run when the RPM is built).
 
 1. Overleaf sends each line of a document as UTF-8 bytes read as Latin-1. The CLI uses them
    as they are, so `read` returns garbage and `edit` computes its change against the wrong

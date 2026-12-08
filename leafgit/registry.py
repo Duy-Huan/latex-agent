@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import re
 from pathlib import Path
 from typing import Literal
 
@@ -183,3 +184,30 @@ class ProjectRegistry:
             self._data.node_role = node_role
         self.save()
         return self.get_node_config()
+
+
+_PROJECT_NAME = re.compile(r"[A-Za-z0-9_][A-Za-z0-9._-]{0,63}")
+
+
+def repo_root(path: Path) -> Path:
+    """The Git repository (or worktree) that holds a path."""
+    real = path.expanduser().resolve()
+    for folder in (real, *real.parents):
+        if (folder / ".git").exists():
+            return folder
+    raise RegistryError(f"{real} is not in a Git repository.")
+
+
+def register_repo(
+    registry: ProjectRegistry, path: Path, name: str = "", overleaf_id: str = ""
+) -> ProjectConfig:
+    """Add the repository holding a path to the projects; one already there is returned as is."""
+    root = repo_root(path)
+    for project in registry.list_projects():
+        if Path(project.local_path) == root and name in ("", project.name):
+            return project
+    name = name or re.sub(r"[^A-Za-z0-9._-]", "-", root.name).lstrip(".-")
+    if not _PROJECT_NAME.fullmatch(name):
+        raise RegistryError("The project name may only have letters, digits, '.', '_' and '-'.")
+    # "local_only" is LeafGit's mark for a project not linked to Overleaf yet.
+    return registry.add_project(name, root, overleaf_id or "local_only")

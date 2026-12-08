@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "leafgit"
-version = "1.7.1"
+version = "1.8.0"
 description = "Local-first LaTeX authoring, GitHub version control, and Overleaf Free sync platform with CLI, MCP server, and Web IDE."
 readme = "README.md"
 requires-python = ">=3.11"
@@ -49,10 +49,10 @@ packages = ["leafgit"]
 testpaths = ["tests"]
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
-addopts = "--strict-markers --cov=leafgit --cov=packaging --cov-report=term-missing --cov-fail-under=100"
+addopts = "--strict-markers --cov=leafgit --cov-report=term-missing --cov-fail-under=100"
 
 [tool.coverage.run]
-source = ["leafgit", "packaging"]
+source = ["leafgit"]
 omit = ["tests/*"]
 
 [tool.coverage.report]

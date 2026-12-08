@@ -36,7 +36,7 @@ DEMO_MAIN_TEX = r"""\documentclass[11pt,a4paper]{article}
 
 \begin{abstract}
 LeafGit bridges local GitHub repositories with Overleaf Free inside a rootless
-Podman container. It provides a real-time split-pane Web IDE, a CLI (\texttt{lgit}),
+Fedora Toolbx. It provides a real-time split-pane Web IDE, a CLI (\texttt{lgit}),
 and a FastMCP server for AI-assisted scientific writing.
 \end{abstract}
 
@@ -316,12 +316,12 @@ def run_e2e(screenshots_dir: Path) -> None:
                     page.click(f"#settingsNav-{section}")
                     assert page.locator(f"#settings-{section}").is_visible(), section
                 page.wait_for_function(
-                    "document.getElementById('updMessage').textContent.includes('by hand')",
+                    "document.getElementById('updMessage').textContent.includes('with git')",
                     timeout=10000,
                 )
                 page.click("#settingsNav-agents")
                 page.wait_for_function(
-                    "document.getElementById('mcpConfigHttp').textContent.includes('8090/mcp')",
+                    "document.getElementById('mcpConfigHttp').textContent.includes('8765/mcp')",
                     timeout=10000,
                 )
                 page.screenshot(path=str(screenshots_dir / "leafgit_settings.png"))
