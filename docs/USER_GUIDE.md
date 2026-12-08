@@ -243,7 +243,7 @@ Khi container `leafgit` đang chạy `lgit ui` tại `http://localhost:8765`, đ
 ```bash
 # 1. Kết nối AI CLI vào LeafGit MCP SSE
 claude mcp add --transport sse leafgit http://localhost:8765/mcp/sse?agent=claude
-agy mcp add --transport sse leafgit http://localhost:8765/mcp/sse?agent=agy
+agy mcp add leafgit "http://localhost:8765/mcp/http?agent=agy"   # agy dùng Streamable HTTP, không dùng SSE
 codex mcp add --transport sse leafgit http://localhost:8765/mcp/sse?agent=codex
 
 # 2. (Tùy chọn, chạy 1 lần mỗi repo) Cài slash command /leafgit-remote & stdlib Claude Code Hooks

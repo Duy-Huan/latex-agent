@@ -3039,9 +3039,10 @@
     }
 
     function copyMcpSseUrl(agent) {
-      const url = `${location.origin}/mcp/sse?agent=${agent}`;
+      const transport = agent === 'agy' ? 'http' : 'sse';  // agy has no SSE client
+      const url = `${location.origin}/mcp/${transport}?agent=${agent}`;
       navigator.clipboard?.writeText(url);
-      showToast(`Copied MCP SSE URL: ${url}`);
+      showToast(`Copied MCP URL: ${url}`);
     }
 
     function renderWelcomeCanvas() {

@@ -11,7 +11,10 @@ Configure your AI CLI to connect to the running LeafGit container (`:8765`):
   claude mcp add --transport sse leafgit "http://localhost:8765/mcp/sse?agent=claude"
   ```
 - **Antigravity (`agy` CLI):**
-  Connect to `http://localhost:8765/mcp/sse?agent=agy` (or pass header `X-Agent-Source: agy`).
+  `agy` speaks Streamable HTTP, not SSE:
+  ```bash
+  agy mcp add leafgit "http://localhost:8765/mcp/http?agent=agy"
+  ```
 
 ## 2. Mandatory Skills, PaperOrchestra & TikZ Rules
 

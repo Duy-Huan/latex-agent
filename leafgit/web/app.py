@@ -3,11 +3,12 @@
 from __future__ import annotations
 
 import codecs
+import contextlib
 import ipaddress
 import os
 import re
 import shutil
-from collections.abc import Mapping
+from collections.abc import AsyncIterator, Mapping
 from pathlib import Path
 from typing import Any, Literal
 from urllib.parse import urlsplit
@@ -371,11 +372,20 @@ def create_app(config_dir: Path | None = None, auth_token: str | None = None) ->
     from fastapi.responses import JSONResponse
 
     from leafgit.agent_sessions import AgentSessionStore
-    from leafgit.mcp_server import create_mcp_sse_app
+    from leafgit.mcp_server import create_mcp_http_manager, create_mcp_sse_app
     from leafgit.sync_engine import AutoSyncDaemon, SyncEngine
     from leafgit.web.pty_manager import PtyManager
 
-    fastapi_app = FastAPI(title="LeafGit Web IDE & Sync Dashboard", version="1.4.1")
+    mcp_http = create_mcp_http_manager()
+
+    @contextlib.asynccontextmanager
+    async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
+        async with mcp_http.run():
+            yield
+
+    fastapi_app = FastAPI(
+        title="LeafGit Web IDE & Sync Dashboard", version="1.4.1", lifespan=lifespan
+    )
     bus = EventBus(config_dir=config_dir)
     session_store = AgentSessionStore(config_dir=config_dir)
     pty_manager = PtyManager()
@@ -417,8 +427,8 @@ def create_app(config_dir: Path | None = None, auth_token: str | None = None) ->
         status = 401 if isinstance(exc, OverleafAuthError) else 502
         return JSONResponse(status_code=status, content={"detail": str(exc)})
 
-    # Dual-Mode MCP SSE/HTTP mount at /mcp/sse
-    fastapi_app.mount("/mcp", create_mcp_sse_app())
+    # MCP over SSE at /mcp/sse and Streamable HTTP at /mcp/http
+    fastapi_app.mount("/mcp", create_mcp_sse_app(mcp_http))
 
     def _registry() -> ProjectRegistry:
         return ProjectRegistry(config_dir=config_dir)
@@ -1256,8 +1266,8 @@ def create_app(config_dir: Path | None = None, auth_token: str | None = None) ->
         sse_agy_cfg = {
             "mcpServers": {
                 "leafgit": {
-                    "type": "sse",
-                    "url": "http://localhost:8765/mcp/sse?agent=agy",
+                    "type": "http",
+                    "url": "http://localhost:8765/mcp/http?agent=agy",
                 }
             }
         }
@@ -1271,7 +1281,7 @@ def create_app(config_dir: Path | None = None, auth_token: str | None = None) ->
         }
         return {
             "server_name": "leafgit",
-            "transport": "stdio + sse (/mcp/sse)",
+            "transport": "stdio + sse (/mcp/sse) + http (/mcp/http)",
             "tools": get_mcp_tools_manifest(),
             "configs": {
                 "podman": json.dumps(podman_cfg, indent=2),

@@ -6,6 +6,7 @@ from pathlib import Path
 from typing import Any
 
 from mcp.server.fastmcp import FastMCP
+from mcp.server.streamable_http_manager import StreamableHTTPSessionManager
 
 from leafgit.compiler import LATEXMK_RC_NAMES, LatexCompiler
 from leafgit.event_bus import EventBus, SyncEvent
@@ -1207,8 +1208,20 @@ def invoke_mcp_tool(tool_name: str, arguments: dict[str, Any]) -> Any:
     return result
 
 
-def create_mcp_sse_app() -> Any:
-    """Create a Dual-Mode Starlette SSE ASGI app capturing agent_source from headers/query."""
+def create_mcp_http_manager() -> StreamableHTTPSessionManager:
+    """Streamable HTTP transport (``/mcp/http``) for clients without SSE, such as agy.
+
+    Its ``run()`` context must be active, and may be entered only once per manager.
+    """
+    return StreamableHTTPSessionManager(
+        app=mcp._mcp_server,
+        stateless=True,
+        security_settings=mcp.settings.transport_security,
+    )
+
+
+def create_mcp_sse_app(http_manager: StreamableHTTPSessionManager | None = None) -> Any:
+    """Create the MCP ASGI app (SSE, plus Streamable HTTP) capturing the calling agent."""
     from urllib.parse import parse_qs
 
     from leafgit.agent_sessions import current_agent_source
@@ -1232,7 +1245,11 @@ def create_mcp_sse_app() -> Any:
                         break
         token = current_agent_source.set(source)
         try:
-            await inner(scope, receive, send)
+            path = str(scope.get("path", "")).rstrip("/")
+            if http_manager is not None and path.endswith("/mcp/http"):
+                await http_manager.handle_request(scope, receive, send)
+            else:
+                await inner(scope, receive, send)
         finally:
             current_agent_source.reset(token)
 
