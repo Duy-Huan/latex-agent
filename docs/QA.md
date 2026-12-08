@@ -64,6 +64,7 @@ Cột "Nhánh phải kiểm" gồm cả đường lỗi.
 | W02 | Bảo vệ web | Origin lạ, Host lạ, token, đường dẫn thoát repo, `.git/` | Bị từ chối | ĐẠT | - |
 | M01 | Agent (stdio) | `lgit mcp`, `mcp-config` | Phiên Claude CLI thật | ĐẠT (gọi trực tiếp) | - |
 | M02 | Agent (HTTP) | `/mcp?agent=` | Kết nối, audit log | - | - |
+| G02 | Plugin | `plugin list/update/reset`, `update` | Không có bản mới; từ chối; sai sha256; bản mới không chạy, cần thư viện khác, không vá được; không có terminal; gỡ gói xóa cả bản cập nhật | ĐẠT (test; tải và chạy thử bản thật của hai dự án) | - |
 | U01 | Cập nhật | `update`, `--check`, `--no-tex` | sha256 sai, không có bản mới, gói TeX Live đang chờ hoặc không kiểm được | ĐẠT (giả lập) | - |
 | X01 | Gỡ cài | `dnf remove` | Gỡ sạch gói; repo và đăng nhập `gh` còn | - | CHỜ |
 
@@ -71,7 +72,7 @@ Cột "Nhánh phải kiểm" gồm cả đường lỗi.
 
 | Phần | Đã chạy | Ghi chú |
 |---|---|---|
-| Test tự động | 398 test, coverage 100% `leafgit/` | `overleaf`, `notebooklm`, `gh`, `dnf` là giả lập |
+| Test tự động | 416 test, coverage 100% `leafgit/` | `overleaf`, `notebooklm`, `gh`, `dnf` là giả lập |
 | E2E trình duyệt | `tests/e2e_playwright.py` đạt | |
 | CLI | 69/69 lệnh được gọi (`auth notebooklm` thêm sau, chỉ có test tự động) | Lệnh cần đăng nhập chỉ chạy nhánh lỗi |
 | MCP | 57/57 tool được gọi | Như trên |
@@ -131,6 +132,7 @@ Mức: A = mất dữ liệu hoặc lỗ hổng, B = tính năng hỏng, C = kh�
 | Q24 | W01 | C | File `.xdv` hiện trong cây file | Đã sửa |
 | Q31 | Y01 | B | File vừa kéo từ Overleaf bị gửi ngược lại: báo sai số file đã đẩy và ghi thừa lên Overleaf | Đã sửa, đã kiểm thật |
 | Q32 | N01 | B | Tài liệu đã có trong notebook bị tải lên lần nữa thành bản trùng (liên kết lại, máy thứ hai) | Đã sửa, đã kiểm thật |
+| Q33 | W01 | B | Job trong terminal web bị đứng khi không trình duyệt nào kết nối và job in nhiều | Đã sửa ở 1.10.0 (có trong 1.9.0) |
 
 ### 4.2. Còn mở
 

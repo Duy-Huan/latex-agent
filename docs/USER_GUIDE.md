@@ -259,6 +259,7 @@ sudo dnf install ./leafgit-*.noarch.rpm
 | `lgit ps [--json]` | Liệt kê tất cả dự án đã đăng ký như `podman ps`: tên (`*` là dự án đang chọn), trạng thái (`ok`\|`missing`\|`no git`), nhánh Git, số tệp thay đổi, trạng thái liên kết Overleaf, đường dẫn. Dùng `--json` cho script/AI agent. |
 | `lgit auth status` | Xem trạng thái đăng nhập GitHub (`gh`) và Overleaf (đã ẩn giá trị nhạy cảm). |
 | `lgit auth github [--logout]` | Đăng nhập GitHub bằng `gh auth login` (device flow) để Git dùng chung, hoặc đăng xuất với `--logout`. |
+| `lgit plugin list` / `update [tên]` / `reset <tên>` | Xem, cập nhật plugin `overleaf` và `notebooklm` theo dự án gốc (hỏi trước khi cài), hoặc quay về bản đi kèm. |
 | `lgit --version` (`-V`) | Xem phiên bản LeafGit đang dùng. |
 | `lgit auth overleaf` / `lgit auth notebooklm` | Mở Firefox để bạn đăng nhập, lưu phiên khi dùng được. |
 | `lgit auth overleaf --cookie "<cookie>"` | Lưu cookie `overleaf_session2` và cập nhật trạng thái kết nối Overleaf. |

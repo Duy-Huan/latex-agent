@@ -126,7 +126,7 @@ def up(port: int | None = None) -> int:
     command += ["--port", str(port)]
     env = None
     if is_installed():
-        env = {**os.environ, "PYTHONPATH": os.pathsep.join([str(ROOT), str(ROOT / "vendor")])}
+        env = {**os.environ, "PYTHONPATH": str(ROOT)}
     with log_file().open("ab") as log:
         proc = subprocess.Popen(
             command,

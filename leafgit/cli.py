@@ -64,6 +64,8 @@ def _root_options(
     pass
 
 
+plugin_app = typer.Typer(help="The overleaf and notebooklm tools: versions and updates.")
+app.add_typer(plugin_app, name="plugin")
 project_app = typer.Typer(help="Manage registered local LaTeX paper repositories.")
 app.add_typer(project_app, name="project")
 
@@ -1596,9 +1598,12 @@ def logs_cmd(
 def update_cmd(
     check_only: bool = typer.Option(False, "--check", help="Only say whether one exists."),
     tex: bool = typer.Option(True, "--tex/--no-tex", help="Also update the TeX Live packages."),
+    with_plugins: bool = typer.Option(
+        True, "--plugins/--no-plugins", help="Also offer newer overleaf and notebooklm."
+    ),
 ) -> None:
-    """Install the newest release and TeX Live packages with dnf (asks for the password)."""
-    from leafgit import __version__, updates
+    """Update LeafGit, TeX Live and the plugins (asks first, and for the password)."""
+    from leafgit import __version__, plugins, updates
     from leafgit.server import ServiceError
 
     with _cli_errors(updates.UpdateError, ServiceError):
@@ -1608,8 +1613,56 @@ def update_cmd(
             pending = updates.tex_pending(refresh=True) if tex else None
             if pending is not None:
                 console.print(f"TeX Live {updates.tex_year()}: {pending} package update(s).")
+            for row in plugins.report() if with_plugins else []:
+                console.print(
+                    f"{row['name']} {row['version']}, newest {row['latest'] or 'unknown'}.",
+                    soft_wrap=True,
+                )
         else:
-            updates.update(lambda text: console.print(text, markup=False, soft_wrap=True), tex)
+            updates.update(_say, tex, _confirm if with_plugins else None)
+
+
+def _say(text: str) -> None:
+    console.print(text, markup=False, soft_wrap=True)
+
+
+def _confirm(question: str) -> bool:
+    return typer.confirm(question, default=False)
+
+
+@plugin_app.command("list")
+def plugin_list_cmd() -> None:
+    """Which overleaf and notebooklm are in use."""
+    from leafgit import plugins
+
+    for name in plugins.NAMES:
+        found = plugins.plugin(name)
+        if not found.version:
+            _say(f"{name}: not packaged (development checkout)")
+            continue
+        source = "updated from its project" if found.updated else "shipped with LeafGit"
+        _say(f"{name} {plugins.short(found.version)} ({source})")
+
+
+@plugin_app.command("update")
+def plugin_update_cmd(
+    name: str | None = typer.Argument(None, help="overleaf or notebooklm (default: both)."),
+) -> None:
+    """Install the newest version a plugin's own project publishes, after asking."""
+    from leafgit import plugins, updates
+
+    if not updates.update_plugins(_say, _confirm, (name,) if name else plugins.NAMES):
+        raise typer.Exit(1)
+
+
+@plugin_app.command("reset")
+def plugin_reset_cmd(name: str = typer.Argument(..., help="overleaf or notebooklm.")) -> None:
+    """Go back to the version shipped with LeafGit."""
+    from leafgit import plugins
+
+    with _cli_errors(plugins.PluginError):
+        plugins.reset(name)
+    _say(f"{name} is back to the shipped version.")
 
 
 @app.command("register")

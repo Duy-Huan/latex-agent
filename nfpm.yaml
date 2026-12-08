@@ -56,16 +56,15 @@ depends:
   - texlive-collection-fontsrecommended
 scripts:
   postinstall: packaging/postinstall.sh
+  postremove: packaging/postremove.sh
 contents:
   # Filled by packaging/build_rpm.sh
   - src: build/leafgit/
     dst: /usr/lib/leafgit/leafgit
     type: tree
-  - src: build/vendor/
-    dst: /usr/lib/leafgit/vendor
-    type: tree
-  - src: build/node/lib/node_modules/
-    dst: /usr/lib/leafgit/node_modules
+  # The overleaf and notebooklm plugins: installed and removed with the package.
+  - src: build/plugins/
+    dst: /usr/lib/leafgit/plugins
     type: tree
   - src: packaging/lgit.py
     dst: /usr/lib/leafgit/lgit.py
@@ -75,9 +74,10 @@ contents:
     dst: /usr/lib/leafgit/bin/notebooklm
     file_info:
       mode: 0755
-  - src: ../node_modules/overleaf-cli/bin/overleaf.mjs
+  - src: packaging/overleaf.py
     dst: /usr/lib/leafgit/bin/overleaf
-    type: symlink
+    file_info:
+      mode: 0755
   - src: ../lib/leafgit/lgit.py
     dst: /usr/bin/lgit
     type: symlink

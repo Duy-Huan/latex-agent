@@ -105,12 +105,24 @@ lgit --version         # what is installed
 lgit update --check    # only report
 lgit update            # download, check sha256, sudo dnf install, restart the server,
                        # then sudo dnf upgrade 'texlive*'
-lgit update --no-tex   # LeafGit only
+lgit update --no-tex --no-plugins   # LeafGit only
 ```
 
 **TeX Live is not pinned.** `lgit update` also brings the toolbox's `texlive*` packages to the newest build Fedora ships, and Settings → Updates says when some are waiting. `lgit info` shows the installed TeX Live year; a newer year comes with a newer Fedora toolbox, not with this command. A paper may therefore lay out differently after an update: recompile and check it before submitting.
 
 By hand it is the same as installing: download the newer RPM, `sudo dnf install ./leafgit-<version>-1.noarch.rpm`, then `lgit up`, which restarts a server still running the old version. To go back, download the older release and run `sudo dnf downgrade ./leafgit-<version>-1.noarch.rpm`. Settings, sign-ins and registered projects are kept.
+
+### Plugins (Overleaf and NotebookLM)
+
+The two unofficial tools are plugins that install with the package, in `/usr/lib/leafgit/plugins/`. They can move ahead of LeafGit's releases:
+
+```bash
+lgit plugin list                # version in use, shipped or updated
+lgit plugin update [name]       # newest of the tool's own project, after asking
+lgit plugin reset <name>        # back to the shipped version
+```
+
+`lgit update` offers the same (`--no-plugins` to skip) and **Settings → Updates** shows what is newer. A new version is downloaded and run first; it is installed in `/var/lib/leafgit/plugins/` only if it starts, and only after you say yes. LeafGit does not review that code, and it uses your Overleaf or Google sign-in. `overleaf-cli` is taken from the latest commit of its repository and gets LeafGit's patches; if they no longer apply, or it needs other libraries, the update is refused and the old version stays.
 
 ### Uninstall
 
@@ -130,7 +142,7 @@ claude mcp remove --scope user leafgit
 sudo dnf remove leafgit
 ```
 
-Read dnf's list before confirming step 4: it should show `leafgit` and the packages that came with it. Anything you had installed yourself stays.
+Step 4 also removes both plugins, including updated ones. Read dnf's list before confirming: it should show `leafgit` and the packages that came with it. Anything you had installed yourself stays.
 
 **Your data stays.** dnf never touches your home folder. Delete these only if you also want to drop LeafGit's settings and sign-ins:
 
@@ -151,6 +163,7 @@ Inside each paper repo, `.leafgit/` (sync state), `.paper_materials/`, `skills/`
 ```bash
 rpm -q leafgit                 # "package leafgit is not installed"
 command -v lgit leafgit        # prints nothing
+ls /usr/lib/leafgit /var/lib/leafgit   # neither exists
 curl -sS http://127.0.0.1:8765 # connection refused
 ```
 

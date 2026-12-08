@@ -483,6 +483,7 @@
               <button id="btnCheckUpdate" type="button" onclick="checkForUpdate()" class="px-3 py-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 disabled:opacity-50 disabled:cursor-not-allowed">Check now</button>
             </div>
             <p id="updTex" class="text-zinc-400"></p>
+            <p id="updPlugins" class="text-zinc-400 whitespace-pre-line"></p>
             <p id="updMessage" class="text-[11px] text-zinc-300"></p>
             <div id="updHow" class="hidden space-y-1">
               <p class="text-zinc-400">In a terminal of the toolbox (dnf asks for its password):</p>
@@ -4759,7 +4760,11 @@
       document.getElementById('updTex').textContent = release.tex_year
         ? `TeX Live ${release.tex_year}: ${release.tex_pending == null ? 'could not check packages' : texPending ? `${texPending} package update(s)` : 'packages up to date'}`
         : '';
-      const waiting = available || Boolean(data.managed && texPending);
+      const plugins = release.plugins || [];
+      document.getElementById('updPlugins').textContent = plugins
+        .map(p => `${p.name} ${p.version}${p.available ? ` → ${p.latest} available` : p.latest ? ' (up to date)' : ''}`)
+        .join('\n');
+      const waiting = available || Boolean(data.managed && (texPending || plugins.some(p => p.available)));
       document.getElementById('settingsDot').classList.toggle('hidden', !waiting);
       document.getElementById('updHow').classList.toggle('hidden', !waiting);
       document.getElementById('btnCheckUpdate').disabled = !data.managed;
