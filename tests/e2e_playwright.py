@@ -304,8 +304,29 @@ def run_e2e(screenshots_dir: Path) -> None:
                     "!document.getElementById('authModal').classList.contains('hidden')",
                     timeout=10000,
                 )
+                for section in (
+                    "accounts",
+                    "paper",
+                    "projects",
+                    "sync",
+                    "agents",
+                    "appearance",
+                    "updates",
+                ):
+                    page.click(f"#settingsNav-{section}")
+                    assert page.locator(f"#settings-{section}").is_visible(), section
+                page.wait_for_function(
+                    "document.getElementById('updMessage').textContent.includes('by hand')",
+                    timeout=10000,
+                )
+                page.click("#settingsNav-agents")
+                page.wait_for_function(
+                    "document.getElementById('mcpConfigHttp').textContent.includes('8090/mcp')",
+                    timeout=10000,
+                )
+                page.screenshot(path=str(screenshots_dir / "leafgit_settings.png"))
                 page.evaluate("closeAuthModal()")
-                print("[PASS] Unified GitHub & Overleaf Accounts Modal verified!")
+                print("[PASS] Settings: accounts, paper, projects, sync, agents, theme, updates")
 
                 # 5. Switch to Tab 2 (Git & Sync Monitor)
                 page.click("#tabBtnSync")

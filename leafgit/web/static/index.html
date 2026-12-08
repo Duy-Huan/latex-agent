@@ -161,6 +161,9 @@
         <span id="authDotGh" class="w-1.5 h-1.5 rounded-full bg-zinc-600" title="GitHub status"></span>
         <span id="authDotOl" class="w-1.5 h-1.5 rounded-full bg-zinc-600" title="Overleaf status"></span>
       </button>
+      <button id="btnOpenSettings" type="button" onclick="openSettings()" class="relative px-2.5 py-1.5 rounded-lg bg-[#1b1b21] hover:bg-[#24242c] border border-zinc-800 text-xs font-medium text-zinc-200 transition" title="Settings">
+        ⚙<span id="settingsDot" class="hidden absolute -top-1 -right-1 w-2 h-2 rounded-full bg-amber-400" title="A new version is available"></span>
+      </button>
       <button id="btnCommandPalette" type="button" onclick="openCommandPalette()" class="hidden sm:flex items-center gap-1 px-2 py-1.5 rounded-lg bg-[#1b1b21] hover:bg-[#24242c] border border-zinc-800 text-[11px] font-mono text-zinc-400 hover:text-zinc-100 transition" title="Command Palette (Ctrl+K)">
         <span>⌘K</span>
       </button>
@@ -170,17 +173,26 @@
     </div>
   </header>
 
-  <!-- Unified Accounts Modal (GitHub, Overleaf, NotebookLM) -->
+  <!-- Settings (accounts, paper links, projects, sync, agents, appearance, updates) -->
   <div id="authModal" onclick="if(event.target===this) closeAuthModal()" class="hidden fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4">
-    <div class="w-full max-w-lg max-h-[90vh] overflow-y-auto bg-[#16161b] border border-zinc-700 rounded-2xl shadow-2xl p-5 space-y-4 text-xs text-zinc-100">
-      <div class="flex items-center justify-between">
-        <div>
-          <h3 class="text-sm font-semibold text-zinc-100">🔐 Accounts</h3>
-          <p class="text-[11px] text-zinc-400">Saved locally (0600) so 3-way auto-sync runs seamlessly without permission prompts.</p>
-        </div>
+    <div class="w-full max-w-3xl h-[85vh] flex flex-col bg-[#16161b] border border-zinc-700 rounded-2xl shadow-2xl text-xs text-zinc-100">
+      <div class="flex items-center justify-between px-5 py-3 border-b border-zinc-800">
+        <h3 class="text-sm font-semibold text-zinc-100">⚙ Settings</h3>
         <button type="button" onclick="closeAuthModal()" class="px-2 py-1 rounded hover:bg-zinc-800 text-zinc-400">✕</button>
       </div>
-
+      <div class="flex flex-1 min-h-0 flex-col sm:flex-row">
+        <nav class="sm:w-36 shrink-0 p-2 border-b sm:border-b-0 sm:border-r border-zinc-800 flex sm:block gap-1 overflow-x-auto">
+          <button id="settingsNav-accounts" type="button" onclick="showSettings('accounts')" class="w-full text-left px-2.5 py-1.5 rounded-lg text-zinc-400 hover:bg-zinc-800">Accounts</button>
+          <button id="settingsNav-paper" type="button" onclick="showSettings('paper')" class="w-full text-left px-2.5 py-1.5 rounded-lg text-zinc-400 hover:bg-zinc-800">Active paper</button>
+          <button id="settingsNav-projects" type="button" onclick="showSettings('projects')" class="w-full text-left px-2.5 py-1.5 rounded-lg text-zinc-400 hover:bg-zinc-800">Projects</button>
+          <button id="settingsNav-sync" type="button" onclick="showSettings('sync')" class="w-full text-left px-2.5 py-1.5 rounded-lg text-zinc-400 hover:bg-zinc-800">Auto-sync</button>
+          <button id="settingsNav-agents" type="button" onclick="showSettings('agents')" class="w-full text-left px-2.5 py-1.5 rounded-lg text-zinc-400 hover:bg-zinc-800">Agents</button>
+          <button id="settingsNav-appearance" type="button" onclick="showSettings('appearance')" class="w-full text-left px-2.5 py-1.5 rounded-lg text-zinc-400 hover:bg-zinc-800">Appearance</button>
+          <button id="settingsNav-updates" type="button" onclick="showSettings('updates')" class="w-full text-left px-2.5 py-1.5 rounded-lg text-zinc-400 hover:bg-zinc-800">Updates</button>
+        </nav>
+        <div class="flex-1 overflow-y-auto p-4">
+          <section id="settings-accounts" class="space-y-4">
+          <p class="text-[11px] text-zinc-400">Saved locally (0600) so 3-way auto-sync runs without permission prompts.</p>
       <!-- GitHub Section -->
       <div class="p-3.5 rounded-xl bg-[#101014] border border-zinc-800 space-y-2.5">
         <div class="flex items-center justify-between">
@@ -227,6 +239,12 @@
         <div id="loginStatusNotebookLM" class="hidden text-[11px] text-zinc-300 space-y-1.5"></div>
       </div>
 
+      <div class="flex items-center justify-between pt-1">
+        <span id="authTestResult" class="text-[11px] text-zinc-400"></span>
+        <button id="btnTestAuth" type="button" onclick="testAuthConnections()" class="px-3 py-1.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-zinc-100 font-medium">⚡ Test Connections</button>
+      </div>
+          </section>
+          <section id="settings-paper" class="space-y-4 hidden">
       <!-- Which Overleaf project and notebook the active paper uses -->
       <div class="p-3.5 rounded-xl bg-[#101014] border border-zinc-800 space-y-2.5">
         <div class="flex items-center justify-between">
@@ -237,9 +255,97 @@
         <div id="linkRow-notebooklm"></div>
       </div>
 
-      <div class="flex items-center justify-between pt-1">
-        <span id="authTestResult" class="text-[11px] text-zinc-400"></span>
-        <button id="btnTestAuth" type="button" onclick="testAuthConnections()" class="px-3 py-1.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-zinc-100 font-medium">⚡ Test Connections</button>
+          </section>
+          <section id="settings-projects" class="space-y-4 hidden">
+      <!-- Register New Local Paper Repo -->
+      <div class="bg-slate-900 border border-slate-800 rounded-xl p-4 space-y-2.5">
+        <h2 class="text-sm font-semibold text-indigo-400">Register Paper Repo</h2>
+        <input id="newProjName" type="text" placeholder="Alias (e.g. neurips2026)" class="w-full bg-slate-950 border border-slate-700 rounded px-2.5 py-1 text-xs" />
+        <input id="newProjPath" type="text" placeholder="/workspace/papers/neurips2026" class="w-full bg-slate-950 border border-slate-700 rounded px-2.5 py-1 text-xs" />
+        <input id="newProjOlId" type="text" placeholder="Overleaf Project ID" class="w-full bg-slate-950 border border-slate-700 rounded px-2.5 py-1 text-xs" />
+        <div class="flex items-center gap-2 flex-wrap">
+          <button onclick="addProject()" class="px-3 py-1.5 rounded bg-indigo-700 hover:bg-indigo-600 text-xs font-semibold text-white">Add Project</button>
+          <button id="btnOpenProject" type="button" onclick="openHostProject()" class="px-3 py-1.5 rounded bg-emerald-700 hover:bg-emerald-600 disabled:opacity-50 disabled:cursor-not-allowed text-xs font-semibold text-white transition">Open Project…</button>
+        </div>
+        <div id="openProjectStatus" class="hidden text-[11px] text-slate-300 font-mono"></div>
+      </div>
+          </section>
+          <section id="settings-sync" class="space-y-4 hidden">
+          <div class="p-3.5 rounded-xl bg-[#101014] border border-zinc-800 space-y-2.5">
+            <div class="flex items-center justify-between">
+              <span class="font-semibold text-zinc-200">Auto-Sync Daemon</span>
+          <span id="daemonBadge" class="text-xs px-2 py-0.5 rounded bg-slate-800 border border-slate-700 text-slate-300">Daemon: stopped</span>
+            </div>
+            <div class="flex items-center gap-2">
+          <label class="text-xs text-slate-400">Interval (s):</label>
+          <input id="daemonInterval" type="number" value="300" min="10" class="w-20 bg-slate-950 border border-slate-700 rounded px-2 py-1 text-xs text-slate-100" />
+          <button id="btnToggleDaemon" onclick="toggleDaemon()" class="px-3 py-1 rounded bg-emerald-700 hover:bg-emerald-600 text-xs font-semibold text-white">▶ Start Daemon</button>
+            </div>
+            <p class="text-[11px] text-zinc-500">Runs the safe 3-way merge of the active paper at this interval.</p>
+          </div>
+          </section>
+          <section id="settings-agents" class="space-y-4 hidden">
+          <div class="p-3.5 rounded-xl bg-[#101014] border border-zinc-800 space-y-2.5">
+            <span class="font-semibold text-zinc-200">This machine</span>
+            <div class="flex items-center gap-2 flex-wrap">
+              <input id="nodeName" type="text" placeholder="Device name" class="bg-[#16161b] border border-zinc-700 rounded-lg px-2.5 py-1.5" />
+              <select id="nodeRole" class="bg-[#16161b] border border-zinc-700 rounded-lg px-2.5 py-1.5">
+                <option value="primary">primary</option>
+                <option value="secondary">secondary</option>
+              </select>
+              <button id="btnSaveNode" type="button" onclick="saveNodeConfig()" class="px-3 py-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 disabled:opacity-50 disabled:cursor-not-allowed">Save</button>
+            </div>
+          </div>
+          <div class="p-3.5 rounded-xl bg-[#101014] border border-zinc-800 space-y-2.5">
+            <div class="flex items-center justify-between">
+              <span class="font-semibold text-zinc-200">MCP over HTTP (RPM install)</span>
+              <button type="button" onclick="copyTextToClipboard(document.getElementById('mcpConfigHttp').textContent, 'Copied MCP config')" class="px-3 py-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 disabled:opacity-50 disabled:cursor-not-allowed">Copy</button>
+            </div>
+            <pre id="mcpConfigHttp" class="bg-slate-950 p-3 rounded border border-slate-800 text-xs font-mono text-amber-300 overflow-x-auto"></pre>
+          </div>
+    <!-- Top Status & Client Config Cards -->
+    <div class="grid grid-cols-1 gap-4">
+      <div class="bg-slate-900 border border-slate-800 rounded-xl p-4 space-y-2">
+        <div class="flex items-center justify-between">
+          <h2 class="text-sm font-semibold text-emerald-400">FastMCP Server — Podman Container Config</h2>
+          <span id="mcpServerBadge" class="text-xs px-2 py-0.5 rounded bg-emerald-900/50 text-emerald-300 border border-emerald-700/50">stdio • ready</span>
+        </div>
+        <p class="text-xs text-slate-400">Paste into Claude Code / Antigravity <code class="text-slate-200">.mcp.json</code>:</p>
+        <pre id="mcpConfigPodman" class="bg-slate-950 p-3 rounded border border-slate-800 text-xs font-mono text-emerald-300 overflow-x-auto"></pre>
+      </div>
+      <div class="bg-slate-900 border border-slate-800 rounded-xl p-4 space-y-2">
+        <div class="flex items-center justify-between">
+          <h2 class="text-sm font-semibold text-sky-400">FastMCP Server — Local CLI Config</h2>
+          <button onclick="copyMcpConfig('podman')" class="px-2.5 py-1 rounded bg-slate-800 hover:bg-slate-700 text-xs text-slate-200">Copy Podman JSON</button>
+        </div>
+        <p class="text-xs text-slate-400">Use when running <code class="text-slate-200">lgit mcp</code> directly on the host:</p>
+        <pre id="mcpConfigLocal" class="bg-slate-950 p-3 rounded border border-slate-800 text-xs font-mono text-sky-300 overflow-x-auto"></pre>
+      </div>
+    </div>
+
+          </section>
+          <section id="settings-appearance" class="space-y-4 hidden">
+          <div class="p-3.5 rounded-xl bg-[#101014] border border-zinc-800 space-y-2.5">
+            <span class="font-semibold text-zinc-200">Theme</span>
+            <div><button type="button" onclick="toggleThemeMode()" class="px-3 py-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 disabled:opacity-50 disabled:cursor-not-allowed">Switch dark / light</button></div>
+          </div>
+          </section>
+          <section id="settings-updates" class="space-y-4 hidden">
+          <div class="p-3.5 rounded-xl bg-[#101014] border border-zinc-800 space-y-2.5">
+            <div class="flex items-center justify-between">
+              <span class="font-semibold text-zinc-200">LeafGit</span>
+              <span class="text-zinc-400">running <span id="updVersion" class="font-mono text-zinc-200">?</span></span>
+            </div>
+            <p class="text-zinc-400">Latest release: <span id="updLatest" class="font-mono text-zinc-200">not checked</span>
+              <a id="updNotes" class="hidden text-sky-400 hover:underline" target="_blank" rel="noopener">release notes ↗</a></p>
+            <div class="flex items-center gap-2">
+              <button id="btnCheckUpdate" type="button" onclick="checkForUpdate()" class="px-3 py-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 disabled:opacity-50 disabled:cursor-not-allowed">Check now</button>
+              <button id="btnApplyUpdate" type="button" onclick="applyUpdate()" class="hidden px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-semibold disabled:opacity-50">Update</button>
+            </div>
+            <p id="updMessage" class="text-[11px] text-zinc-300"></p>
+          </div>
+          </section>
+        </div>
       </div>
     </div>
   </div>
@@ -450,7 +556,7 @@
 
   <!-- TAB 2: Git & Overleaf Sync Monitor -->
   <main id="tabSync" class="hidden flex-1 overflow-y-auto p-6 space-y-6 bg-slate-950">
-    <div class="grid grid-cols-1 lg:grid-cols-3 gap-4">
+    <div>
       <!-- Git Commit & Push Card -->
       <div class="bg-slate-900 border border-slate-800 rounded-xl p-4 space-y-3">
         <h2 class="text-sm font-semibold text-emerald-400">GitHub Commit &amp; Push</h2>
@@ -464,26 +570,6 @@
         </div>
       </div>
 
-      <!-- Overleaf Cookie Session Card -->
-      <div class="bg-slate-900 border border-slate-800 rounded-xl p-4 space-y-3">
-        <h2 class="text-sm font-semibold text-sky-400">Overleaf Free Session Cookie</h2>
-        <p class="text-xs text-slate-400">Paste <code class="text-slate-200">overleaf_session2=s%3A...</code> if your session expires.</p>
-        <input id="cookieInput" type="password" placeholder="overleaf_session2=..." class="w-full bg-slate-950 border border-slate-700 rounded px-3 py-1.5 text-sm focus:outline-none focus:border-sky-500" />
-        <button onclick="saveOverleafCookie()" class="px-3 py-1.5 rounded bg-sky-700 hover:bg-sky-600 text-xs font-semibold text-white">Save Session Cookie</button>
-      </div>
-
-      <!-- Register New Local Paper Repo -->
-      <div class="bg-slate-900 border border-slate-800 rounded-xl p-4 space-y-2.5">
-        <h2 class="text-sm font-semibold text-indigo-400">Register Paper Repo</h2>
-        <input id="newProjName" type="text" placeholder="Alias (e.g. neurips2026)" class="w-full bg-slate-950 border border-slate-700 rounded px-2.5 py-1 text-xs" />
-        <input id="newProjPath" type="text" placeholder="/workspace/papers/neurips2026" class="w-full bg-slate-950 border border-slate-700 rounded px-2.5 py-1 text-xs" />
-        <input id="newProjOlId" type="text" placeholder="Overleaf Project ID" class="w-full bg-slate-950 border border-slate-700 rounded px-2.5 py-1 text-xs" />
-        <div class="flex items-center gap-2 flex-wrap">
-          <button onclick="addProject()" class="px-3 py-1.5 rounded bg-indigo-700 hover:bg-indigo-600 text-xs font-semibold text-white">Add Project</button>
-          <button id="btnOpenProject" type="button" onclick="openHostProject()" class="px-3 py-1.5 rounded bg-emerald-700 hover:bg-emerald-600 disabled:opacity-50 disabled:cursor-not-allowed text-xs font-semibold text-white transition">Open Project…</button>
-        </div>
-        <div id="openProjectStatus" class="hidden text-[11px] text-slate-300 font-mono"></div>
-      </div>
     </div>
 
     <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
@@ -534,13 +620,10 @@
     <div class="bg-slate-900 border border-slate-800 rounded-xl p-4 space-y-3">
       <div class="flex items-center justify-between flex-wrap gap-2">
         <div class="flex items-center gap-3">
-          <h3 class="text-sm font-semibold text-teal-400">🤖 Auto-Sync Daemon &amp; 3-Way Safe Merge</h3>
-          <span id="daemonBadge" class="text-xs px-2 py-0.5 rounded bg-slate-800 border border-slate-700 text-slate-300">Daemon: stopped</span>
+          <h3 class="text-sm font-semibold text-teal-400">🤖 3-Way Safe Merge</h3>
+          <button type="button" onclick="openSettings('sync')" class="text-[11px] text-slate-400 hover:underline">Auto-sync settings…</button>
         </div>
         <div class="flex items-center gap-2 flex-wrap">
-          <label class="text-xs text-slate-400">Interval (s):</label>
-          <input id="daemonInterval" type="number" value="300" min="10" class="w-20 bg-slate-950 border border-slate-700 rounded px-2 py-1 text-xs text-slate-100" />
-          <button id="btnToggleDaemon" onclick="toggleDaemon()" class="px-3 py-1 rounded bg-emerald-700 hover:bg-emerald-600 text-xs font-semibold text-white">▶ Start Daemon</button>
           <button id="btnDryRun" onclick="run3WaySync(true)" class="px-3 py-1 rounded bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-semibold text-sky-300">🔍 Dry-Run Preview</button>
           <button onclick="run3WaySync(false)" class="px-3 py-1 rounded bg-teal-700 hover:bg-teal-600 text-xs font-semibold text-white">⇄ Run 3-Way Sync</button>
         </div>
@@ -588,26 +671,6 @@
 
   <!-- TAB 3: MCP Server Inspector & Interactive Playground -->
   <main id="tabMcp" class="hidden flex-1 overflow-y-auto p-6 space-y-6 bg-slate-950">
-    <!-- Top Status & Client Config Cards -->
-    <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
-      <div class="bg-slate-900 border border-slate-800 rounded-xl p-4 space-y-2">
-        <div class="flex items-center justify-between">
-          <h2 class="text-sm font-semibold text-emerald-400">FastMCP Server — Podman Container Config</h2>
-          <span id="mcpServerBadge" class="text-xs px-2 py-0.5 rounded bg-emerald-900/50 text-emerald-300 border border-emerald-700/50">stdio • ready</span>
-        </div>
-        <p class="text-xs text-slate-400">Paste into Claude Code / Antigravity <code class="text-slate-200">.mcp.json</code>:</p>
-        <pre id="mcpConfigPodman" class="bg-slate-950 p-3 rounded border border-slate-800 text-xs font-mono text-emerald-300 overflow-x-auto"></pre>
-      </div>
-      <div class="bg-slate-900 border border-slate-800 rounded-xl p-4 space-y-2">
-        <div class="flex items-center justify-between">
-          <h2 class="text-sm font-semibold text-sky-400">FastMCP Server — Local CLI Config</h2>
-          <button onclick="copyMcpConfig('podman')" class="px-2.5 py-1 rounded bg-slate-800 hover:bg-slate-700 text-xs text-slate-200">Copy Podman JSON</button>
-        </div>
-        <p class="text-xs text-slate-400">Use when running <code class="text-slate-200">lgit mcp</code> directly on the host:</p>
-        <pre id="mcpConfigLocal" class="bg-slate-950 p-3 rounded border border-slate-800 text-xs font-mono text-sky-300 overflow-x-auto"></pre>
-      </div>
-    </div>
-
     <!-- Interactive MCP Tool Explorer & Playground -->
     <div class="grid grid-cols-1 lg:grid-cols-12 gap-4">
       <div class="lg:col-span-5 bg-slate-900 border border-slate-800 rounded-xl p-4 flex flex-col max-h-[500px]">
@@ -1415,6 +1478,8 @@
       { label: 'Open Live Model Pool', group: 'AI', run: () => { switchTab('agents'); toggleModelPoolPopover(); } },
       { label: 'Sync Repo Sessions (Multi-Device Hydrate)', group: 'AI', run: () => { switchTab('agents'); hydrateRepoSessions(); } },
       { label: 'Toggle Dark / Light Mode', group: 'Theme', run: () => toggleThemeMode() },
+      { label: 'Open Settings', group: 'Nav', run: () => openSettings() },
+      { label: 'Check for LeafGit Updates', group: 'Nav', run: () => openSettings('updates') },
     ];
 
     function openCommandPalette() {
@@ -2364,19 +2429,6 @@
       loadGitStatus();
     }
 
-    async function saveOverleafCookie() {
-      const cookie = document.getElementById('cookieInput').value.trim();
-      if (!cookie) return showToast('Paste cookie first', true);
-      const res = await fetch('/api/overleaf/login', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ cookie }),
-      });
-      if (!res.ok) return showToast('Failed to save cookie', true);
-      document.getElementById('cookieInput').value = '';
-      showToast('Overleaf session saved');
-    }
-
     async function addProject() {
       const name = document.getElementById('newProjName').value.trim();
       const local_path = document.getElementById('newProjPath').value.trim();
@@ -2433,6 +2485,7 @@
       mcpToolsCache = data.tools || [];
       document.getElementById('mcpConfigPodman').textContent = data.configs.podman;
       document.getElementById('mcpConfigLocal').textContent = data.configs.local;
+      document.getElementById('mcpConfigHttp').textContent = data.configs.sse_claude;
       document.getElementById('mcpToolCount').textContent = `${mcpToolsCache.length} tools`;
       document.getElementById('mcpServerBadge').textContent = `${data.transport} • ${mcpToolsCache.length} tools ready`;
 
@@ -4495,12 +4548,120 @@
       for (const service of Object.keys(LINK_LABELS)) changeLink(service, `/api/links/${service}`);
     }
 
-    function openAuthModal() {
+    const SETTINGS_SECTIONS = ['accounts', 'paper', 'projects', 'sync', 'agents', 'appearance', 'updates'];
+
+    function showSettings(section) {
+      for (const key of SETTINGS_SECTIONS) {
+        document.getElementById(`settings-${key}`).classList.toggle('hidden', key !== section);
+        document.getElementById(`settingsNav-${key}`).classList.toggle('bg-zinc-800', key === section);
+      }
+      if (section === 'paper') loadProjectLinks();
+      if (section === 'sync') loadDaemonStatus();
+      if (section === 'agents') { loadMcpTools(); loadNodeConfig(); }
+      if (section === 'updates') loadUpdateStatus();
+    }
+
+    function openSettings(section = 'accounts') {
       document.getElementById('authModal').classList.remove('hidden');
       loadProjectLinks();
       loadAuthStatus();
       refreshHostBridgeStatus();
+      showSettings(section);
     }
+
+    function openAuthModal() {
+      openSettings('accounts');
+    }
+
+    async function loadNodeConfig() {
+      const res = await fetch('/api/system/node');
+      if (!res.ok) return;
+      const data = await res.json();
+      document.getElementById('nodeName').value = data.device_name || '';
+      document.getElementById('nodeRole').value = data.node_role || 'primary';
+    }
+
+    async function saveNodeConfig() {
+      const res = await fetch('/api/system/node', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          device_name: document.getElementById('nodeName').value,
+          node_role: document.getElementById('nodeRole').value,
+        }),
+      });
+      showToast(res.ok ? 'Saved this machine' : 'Could not save', !res.ok);
+    }
+
+    let updating = false;
+
+    function renderUpdate(data) {
+      const release = data.release || {};
+      const available = Boolean(data.managed && release.available);
+      document.getElementById('updVersion').textContent = data.version;
+      document.getElementById('updLatest').textContent = release.latest || 'not checked';
+      const notes = document.getElementById('updNotes');
+      const link = String(release.notes || '');
+      notes.classList.toggle('hidden', !link.startsWith('https://github.com/'));
+      if (link.startsWith('https://github.com/')) notes.href = link;
+      document.getElementById('settingsDot').classList.toggle('hidden', !available);
+      const apply = document.getElementById('btnApplyUpdate');
+      apply.classList.toggle('hidden', !available);
+      apply.disabled = updating;
+      apply.textContent = `Update to ${release.latest || ''}`;
+      document.getElementById('btnCheckUpdate').disabled = !data.managed || updating;
+      let message = 'This install is not managed by the RPM; update it by hand.';
+      if (data.managed) {
+        message = (data.update || {}).message || release.message || (available ? '' : release.latest ? 'You have the newest version.' : '');
+      }
+      document.getElementById('updMessage').textContent = message;
+    }
+
+    async function loadUpdateStatus() {
+      try {
+        const res = await fetch('/api/system/update');
+        if (!res.ok) return null;
+        const data = await res.json();
+        renderUpdate(data);
+        return data;
+      } catch (err) {
+        return null; // restarting
+      }
+    }
+
+    async function checkForUpdate() {
+      const res = await fetch('/api/system/update/check', { method: 'POST' });
+      if (!res.ok) return showToast('Could not ask the host', true);
+      document.getElementById('updMessage').textContent = 'Asking GitHub…';
+      setTimeout(loadUpdateStatus, 4000);
+    }
+
+    async function applyUpdate() {
+      if (!confirm('LeafGit downloads the new version, asks for your password on the host and restarts. Running terminals, compiles and MCP connections are interrupted. Continue?')) return;
+      const before = document.getElementById('updVersion').textContent;
+      const res = await fetch('/api/system/update/apply', { method: 'POST' });
+      if (!res.ok) return showToast('Could not start the update', true);
+      updating = true;
+      const deadline = Date.now() + 60 * 60 * 1000;
+      const poll = async () => {
+        const data = await loadUpdateStatus();
+        if (data === null) {
+          document.getElementById('updMessage').textContent = 'Restarting LeafGit…';
+        } else {
+          const state = (data.update || {}).state;
+          if (data.version !== before && state === 'success') return location.reload();
+          if (state === 'error' || state === 'success') {
+            updating = false;
+            return renderUpdate(data);
+          }
+        }
+        if (Date.now() < deadline) setTimeout(poll, 3000);
+        else updating = false;
+      };
+      setTimeout(poll, 3000);
+    }
+
+    loadUpdateStatus();
 
     function closeAuthModal() {
       document.getElementById('authModal').classList.add('hidden');

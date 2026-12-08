@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE policyconfig PUBLIC "-//freedesktop//DTD PolicyKit Policy Configuration 1.0//EN"
+ "http://www.freedesktop.org/standards/PolicyKit/1/policyconfig.dtd">
+<policyconfig>
+  <vendor>LeafGit</vendor>
+  <vendor_url>https://github.com/Duy-Huan/leafgit</vendor_url>
+  <action id="io.github.duyhuan.leafgit.update">
+    <description>Install a LeafGit update</description>
+    <description xml:lang="vi">Cài bản cập nhật LeafGit</description>
+    <message>Authentication is required to install the new LeafGit release</message>
+    <message xml:lang="vi">Cần xác thực để cài bản cập nhật LeafGit</message>
+    <defaults>
+      <!-- Never remembered: every installation asks again. -->
+      <allow_any>auth_admin</allow_any>
+      <allow_inactive>auth_admin</allow_inactive>
+      <allow_active>auth_admin</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/libexec/leafgit/leafgit-update-root</annotate>
+  </action>
+</policyconfig>

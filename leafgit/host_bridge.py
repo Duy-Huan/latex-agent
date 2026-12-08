@@ -25,6 +25,7 @@ from leafgit.overleaf_wrapper import OverleafClient, OverleafError
 from leafgit.registry import get_default_config_dir
 
 LOGIN_TIMEOUT = 360  # seconds; the host gives up after 300
+UPDATE_TIMEOUT = 3600  # the image of a release is several GB
 _BUSY_STATES = ("pending", "waiting")
 DEVICE_URL = "https://github.com/login/device"
 _GH_CODE = re.compile(r"\b([0-9A-Z]{4}-[0-9A-Z]{4})\b")
@@ -51,7 +52,8 @@ class HostBridge:
         try:
             data = json.loads((self.root / "status" / f"{key}.json").read_text(encoding="utf-8"))
             updated = float(data["updated"])
-            if data["state"] in _BUSY_STATES and time.time() - updated > LOGIN_TIMEOUT:
+            timeout = UPDATE_TIMEOUT if key == "update" else LOGIN_TIMEOUT
+            if data["state"] in _BUSY_STATES and time.time() - updated > timeout:
                 state = {"state": "error", "message": "The host did not answer in time."}
             else:
                 state = {"message": "", **{k: v for k, v in data.items() if k != "updated"}}
@@ -82,6 +84,17 @@ class HostBridge:
         """Have the host mount a project; without a path it shows a folder picker."""
         self._begin("open-project")
         self._request(kind="open", path=path, name=name, overleaf_id=overleaf_id)
+
+    def request_update_check(self) -> None:
+        """Have the host ask GitHub for the newest release."""
+        if not self.available:
+            raise HostBridgeError("Updates are only managed for the RPM install.")
+        self._request(kind="update-check")
+
+    def request_update(self) -> None:
+        """Have the host install the newest release; it asks for a password there."""
+        self._begin("update")
+        self._request(kind="update")
 
     def start_login(self, provider: str) -> None:
         """Have the host open Firefox to sign in to a service."""
