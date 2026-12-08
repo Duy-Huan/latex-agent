@@ -377,9 +377,14 @@ def test_host_commands(fake_bin: Path, monkeypatch: pytest.MonkeyPatch, tmp_path
     marker = tmp_path / "containerenv"
     marker.touch()
     monkeypatch.setattr(remote, "CONTAINER_ENV", marker)
-    assert remote.host_command(["tailscale"]) == ["flatpak-spawn", "--host", "tailscale"]
+    assert remote.host_command(["tailscale"]) == [
+        "flatpak-spawn",
+        "--host",
+        "--directory=/",
+        "tailscale",
+    ]
     (fake_bin / "flatpak-spawn").write_text('#!/bin/sh\necho "$@"\n', encoding="utf-8")
-    assert remote.host_output(["ip"]) == "--host ip"
+    assert remote.host_output(["ip"]) == "--host --directory=/ ip"
     monkeypatch.setattr(remote, "CONTAINER_ENV", tmp_path / "none")
     monkeypatch.setenv("PATH", str(tmp_path))
     assert remote.host_output(["ip"]) == ""

@@ -207,7 +207,8 @@ def _json_there(remote: Remote, *lgit_args: str) -> Any:
 def host_command(command: list[str]) -> list[str]:
     """Run on the host when this is a toolbox."""
     if CONTAINER_ENV.exists() and shutil.which("flatpak-spawn"):
-        return ["flatpak-spawn", "--host", *command]
+        # without --directory it fails from a folder that only the toolbox has
+        return ["flatpak-spawn", "--host", "--directory=/", *command]
     return command
 
 

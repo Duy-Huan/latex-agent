@@ -207,7 +207,7 @@ def test_firefox_command(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(desktop_module.shutil, "which", found.get)
     assert desktop_module.firefox_command() == ["/usr/bin/firefox"]
     del found["firefox"]
-    assert desktop_module.firefox_command()[:2] == ["flatpak-spawn", "--host"]
+    assert desktop_module.firefox_command()[:3] == ["flatpak-spawn", "--host", "--directory=/"]
     found.clear()
     with pytest.raises(DesktopError, match="not found"):
         desktop_module.firefox_command()

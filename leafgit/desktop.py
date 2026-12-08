@@ -62,7 +62,7 @@ def firefox_command() -> list[str]:
         return [own]
     if shutil.which("flatpak-spawn"):
         # --watch-bus: the window closes with us, and terminate() reaches it.
-        return ["flatpak-spawn", "--host", "--watch-bus", "firefox"]
+        return ["flatpak-spawn", "--host", "--directory=/", "--watch-bus", "firefox"]
     raise DesktopError("Firefox was not found.")
 
 
