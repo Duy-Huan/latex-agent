@@ -296,3 +296,54 @@ def test_create_files_and_folders(sample_git_repo: Path, config_dir: Path) -> No
     assert (sample_git_repo / "main.tex").read_text(encoding="utf-8") == original
     for bad in ("", ".", "../out.tex", ".git/x", "node_modules/x", "main.tex/child.tex"):
         assert create(bad) == 400, bad
+
+
+def test_rename_move_and_delete_entries(sample_git_repo: Path, config_dir: Path) -> None:
+    client = _client(sample_git_repo, config_dir)
+    (sample_git_repo / "a" / "b").mkdir(parents=True)
+    (sample_git_repo / "a" / "b" / "x.tex").write_text("x", encoding="utf-8")
+
+    def move(path: str, new_path: str) -> int:
+        return client.patch("/api/files", json={"path": path, "new_path": new_path}).status_code
+
+    def delete(path: str) -> int:
+        return client.delete("/api/files", params={"path": path}).status_code
+
+    assert move("a/b/x.tex", "a/y.tex") == 200
+    assert move("a", "chapters") == 200
+    assert (sample_git_repo / "chapters" / "y.tex").is_file()
+    assert move("chapters/y.tex", "refs.bib") == 409
+    assert move("chapters", "chapters/inner") == 400
+    assert move("chapters/y.tex", "refs.bib/y.tex") == 400
+    assert move("main.tex", "other.tex") == 400
+    assert move("missing.tex", "z.tex") == 404
+    (sample_git_repo / "link.tex").symlink_to(sample_git_repo / "refs.bib")
+    for bad in ("main.tex", ".git", ".", "../x", "link.tex"):
+        assert delete(bad) == 400, bad
+    (sample_git_repo / "chapters" / ".paper_materials").mkdir()
+    assert delete("chapters") == 400
+    (sample_git_repo / "chapters" / ".paper_materials").rmdir()
+    assert delete("chapters/y.tex") == 200
+    assert delete("chapters") == 200
+    assert not (sample_git_repo / "chapters").exists()
+    assert (sample_git_repo / "refs.bib").is_file()
+
+
+def test_upload_and_download(sample_git_repo: Path, config_dir: Path) -> None:
+    client = _client(sample_git_repo, config_dir)
+    payload = b"\x89PNG\x00\xff"
+
+    def upload(folder: str, name: str) -> int:
+        return client.post(
+            "/api/files/upload", params={"folder": folder}, files={"file": (name, payload)}
+        ).status_code
+
+    assert upload("images", "fig.png") == 201
+    assert upload("", "top.png") == 201
+    assert upload("images", "fig.png") == 409
+    assert upload("main.tex", "fig.png") == 400
+    assert upload("../out", "fig.png") == 400
+    res = client.get("/api/files/download", params={"path": "images/fig.png"})
+    assert res.content == payload
+    assert "attachment" in res.headers["content-disposition"]
+    assert client.get("/api/files/download", params={"path": "nope"}).status_code == 404

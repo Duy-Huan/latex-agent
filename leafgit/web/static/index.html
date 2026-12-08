@@ -238,10 +238,12 @@
     <!-- Left Sidebar: File Tree -->
     <aside class="w-56 bg-slate-900 border-r border-slate-800 flex flex-col shrink-0">
       <div class="px-3 py-2 border-b border-slate-800 flex items-center justify-between">
-        <span class="text-xs font-semibold uppercase tracking-wider text-slate-400">Project Files</span>
+        <span class="text-xs font-semibold uppercase tracking-wider text-slate-400 truncate">Files</span>
         <div class="flex items-center gap-2">
-          <button id="newFileBtn" onclick="showNewEntry('file')" class="text-xs text-emerald-400 hover:text-emerald-300 font-semibold" title="New file">+ File</button>
-          <button id="newFolderBtn" onclick="showNewEntry('folder')" class="text-xs text-sky-400 hover:text-sky-300 font-semibold" title="New folder">+ Folder</button>
+          <button id="newFileBtn" onclick="showNewEntry('file')" class="text-sm hover:opacity-75" title="New file">📄<span class="text-emerald-400 font-bold">+</span></button>
+          <button id="newFolderBtn" onclick="showNewEntry('folder')" class="text-sm hover:opacity-75" title="New folder">📁<span class="text-sky-400 font-bold">+</span></button>
+          <button id="uploadBtn" onclick="pickUpload()" class="text-sm hover:opacity-75" title="Upload files">⬆️</button>
+          <input id="uploadInput" type="file" multiple class="hidden" onchange="uploadFiles(this.files)" />
           <button onclick="loadFiles()" class="text-xs text-slate-400 hover:text-emerald-400" title="Refresh files">↻</button>
         </div>
       </div>
@@ -252,6 +254,7 @@
           <button type="submit" class="text-emerald-400 hover:text-emerald-300 font-semibold">Create</button>
         </div>
       </form>
+      <div id="entryMenu" class="hidden fixed z-50 w-40 py-1 rounded-lg bg-slate-800 border border-slate-700 shadow-xl text-xs text-slate-200"></div>
       <ul id="fileList" class="flex-1 overflow-y-auto p-1.5 space-y-0.5 text-sm"></ul>
     </aside>
 
@@ -1454,6 +1457,9 @@
     document.getElementById('projectSelect').addEventListener('change', async (e) => {
       if (!e.target.value) return;
       currentFile = null;
+      selectedFolder = '';
+      openFolders.clear();
+      hideNewEntry();
       await fetch(`/api/projects/${encodeURIComponent(e.target.value)}/activate`, { method: 'POST' });
       await loadFiles();
       await loadGitStatus();
@@ -1461,60 +1467,251 @@
       showToast(`Switched to ${e.target.value}`);
     });
 
+    // ── Project file tree (Overleaf-style) ──────────────────────────────────
+    const BUILD_FILE_RE = /\.(aux|bbl|blg|fdb_latexmk|fls|log|out|toc|lof|lot|nav|snm|synctex\.gz)$/i;
+    const BINARY_FILE_RE = /\.(pdf|png|jpe?g|gif|webp|eps|zip|gz|docx?|xlsx?|pptx?)$/i;
+    const openFolders = new Set();
+    let selectedFolder = '';
+    let treeData = { files: [], folders: [], main_tex: '' };
+    let newEntryKind = 'file';
+    let renamingPath = null;
+
+    const parentOf = path => path.includes('/') ? path.slice(0, path.lastIndexOf('/')) : '';
+    const nameOf = path => path.slice(path.lastIndexOf('/') + 1);
+    const joinPath = (folder, name) => folder ? `${folder}/${name}` : name;
+    const isInside = (path, folder) => path === folder || path.startsWith(`${folder}/`);
+
     async function loadFiles() {
       const res = await fetch('/api/files');
-      const ul = document.getElementById('fileList');
-      ul.innerHTML = '';
-      if (!res.ok) return;
-      const data = await res.json();
-      const entries = [
-        ...data.files.map(f => ({ path: f.path, isFolder: false })),
-        ...(data.folders || []).map(path => ({ path, isFolder: true })),
-      ].sort((a, b) => a.path.localeCompare(b.path));
-      for (const entry of entries) {
-        const li = document.createElement('li');
-        const tone = entry.path === currentFile ? 'bg-slate-800 text-emerald-400 font-semibold' : 'text-slate-300';
-        const label = escHtml(entry.isFolder ? `${entry.path}/` : entry.path);
-        li.innerHTML = `<button data-${entry.isFolder ? 'folder' : 'file'}="${escHtml(entry.path)}" class="w-full text-left px-2 py-1.5 rounded hover:bg-slate-800 truncate flex items-center gap-1.5 ${tone}"><span>${entry.isFolder ? '📁' : fileIcon(entry.path)}</span><span class="truncate">${label}</span></button>`;
-        li.onclick = () => entry.isFolder ? showNewEntry('file', `${entry.path}/`) : openFile(entry.path);
-        ul.appendChild(li);
+      if (!res.ok) {
+        document.getElementById('fileList').innerHTML = '';
+        return;
       }
-      if (!currentFile && data.main_tex) openFile(data.main_tex);
+      treeData = await res.json();
+      renderTree();
+      if (!currentFile && treeData.main_tex) openFile(treeData.main_tex);
     }
 
-    let newEntryKind = 'file';
+    function renderTree() {
+      const compiledPdf = treeData.main_tex.replace(/\.tex$/i, '.pdf');
+      const children = new Map();
+      const add = (path, isFolder) => {
+        const parent = parentOf(path);
+        if (!children.has(parent)) children.set(parent, []);
+        children.get(parent).push({ path, isFolder });
+      };
+      (treeData.folders || []).forEach(path => add(path, true));
+      treeData.files
+        .filter(f => !BUILD_FILE_RE.test(f.path) && f.path !== compiledPdf)
+        .forEach(f => add(f.path, false));
 
-    function showNewEntry(kind, prefix = '') {
-      newEntryKind = kind;
+      const ul = document.getElementById('fileList');
+      ul.innerHTML = '';
+      const walk = (folder, depth) => {
+        const entries = (children.get(folder) || []).sort((a, b) =>
+          (b.isFolder - a.isFolder) || nameOf(a.path).localeCompare(nameOf(b.path), undefined, { numeric: true }));
+        for (const entry of entries) {
+          ul.appendChild(treeRow(entry, depth));
+          if (entry.isFolder && openFolders.has(entry.path)) walk(entry.path, depth + 1);
+        }
+      };
+      walk('', 0);
+    }
+
+    function treeRow({ path, isFolder }, depth) {
+      const li = document.createElement('li');
+      const active = path === currentFile || (isFolder && path === selectedFolder);
+      const open = openFolders.has(path);
+      li.className = `group flex items-center rounded hover:bg-slate-800 ${active ? 'bg-slate-800' : ''}`;
+      li.draggable = true;
+      li.innerHTML = `
+        <button data-${isFolder ? 'folder' : 'file'}="${escHtml(path)}" title="${escHtml(path)}" style="padding-left:${6 + depth * 14}px"
+          class="flex-1 min-w-0 text-left py-1 pr-1 flex items-center gap-1.5 ${path === currentFile ? 'text-emerald-400 font-semibold' : 'text-slate-300'}">
+          <span class="w-3 text-[10px] text-slate-500">${isFolder ? (open ? '▼' : '▶') : ''}</span>
+          <span>${isFolder ? (open ? '📂' : '📁') : fileIcon(path)}</span>
+          <span class="truncate">${escHtml(nameOf(path))}</span>
+        </button>
+        <button data-menu="${escHtml(path)}" title="Actions" class="px-1.5 text-slate-500 hover:text-slate-100 opacity-0 group-hover:opacity-100 focus:opacity-100">⋮</button>`;
+      const [main, menu] = li.querySelectorAll('button');
+      main.onclick = () => {
+        if (!isFolder) {
+          selectedFolder = parentOf(path);
+          return openFile(path);
+        }
+        if (open) openFolders.delete(path);
+        else openFolders.add(path);
+        selectedFolder = path;
+        renderTree();
+      };
+      menu.onclick = event => { event.stopPropagation(); showEntryMenu(path, isFolder, event.clientX, event.clientY); };
+      li.oncontextmenu = event => { event.preventDefault(); showEntryMenu(path, isFolder, event.clientX, event.clientY); };
+      li.ondragstart = event => event.dataTransfer.setData('text/leafgit-path', path);
+      li.ondragover = event => { event.preventDefault(); event.stopPropagation(); };
+      li.ondrop = event => dropOnFolder(event, isFolder ? path : parentOf(path));
+      return li;
+    }
+
+    function dropOnFolder(event, folder) {
+      event.preventDefault();
+      event.stopPropagation();
+      if (event.dataTransfer.files.length) return uploadFiles(event.dataTransfer.files, folder);
+      const source = event.dataTransfer.getData('text/leafgit-path');
+      if (source && parentOf(source) !== folder) moveEntry(source, joinPath(folder, nameOf(source)));
+    }
+
+    const fileListEl = document.getElementById('fileList');
+    fileListEl.addEventListener('dragover', event => event.preventDefault());
+    fileListEl.addEventListener('drop', event => dropOnFolder(event, ''));
+    fileListEl.addEventListener('click', event => {
+      if (event.target === fileListEl) { selectedFolder = ''; renderTree(); }
+    });
+
+    function showEntryMenu(path, isFolder, x, y) {
+      const menu = document.getElementById('entryMenu');
+      menu.innerHTML = '';
+      const item = (label, action, tone = '') => {
+        const button = document.createElement('button');
+        button.textContent = label;
+        button.dataset.action = label;
+        button.className = `block w-full text-left px-3 py-1.5 hover:bg-slate-700 ${tone}`;
+        button.onclick = event => { event.stopPropagation(); action(button); };
+        menu.appendChild(button);
+      };
+      const close = () => menu.classList.add('hidden');
+      if (isFolder) {
+        item('New file', () => { close(); showNewEntry('file', path); });
+        item('New folder', () => { close(); showNewEntry('folder', path); });
+        item('Upload', () => { close(); pickUpload(path); });
+      } else {
+        item('Download', () => { close(); window.open(`/api/files/download?path=${encodeURIComponent(path)}`, '_blank'); });
+      }
+      item('Rename', () => { close(); showRename(path); });
+      item('Delete', button => {
+        if (button.dataset.armed) { close(); return deleteEntry(path); }
+        button.dataset.armed = '1';
+        button.textContent = 'Click again to delete';
+      }, 'text-rose-400');
+      menu.style.left = `${x}px`;
+      menu.style.top = `${Math.min(y, window.innerHeight - 190)}px`;
+      menu.classList.remove('hidden');
+    }
+    document.addEventListener('click', () => document.getElementById('entryMenu').classList.add('hidden'));
+
+    function showEntryForm(value, placeholder) {
       const input = document.getElementById('newEntryInput');
-      input.placeholder = kind === 'folder' ? 'sections' : 'sections/intro.tex';
-      input.value = prefix;
+      input.placeholder = placeholder;
+      input.value = value;
       document.getElementById('newEntryForm').classList.remove('hidden');
       input.focus();
+    }
+
+    function showNewEntry(kind, folder = selectedFolder) {
+      newEntryKind = kind;
+      renamingPath = null;
+      selectedFolder = folder;
+      const where = folder ? ` in ${folder}/` : '';
+      showEntryForm('', (kind === 'folder' ? 'New folder name' : 'New file name') + where);
+    }
+
+    function showRename(path) {
+      renamingPath = path;
+      showEntryForm(nameOf(path), 'New name');
     }
 
     function hideNewEntry() {
       document.getElementById('newEntryForm').classList.add('hidden');
     }
 
+    async function fileRequest(url, options) {
+      const res = await fetch(url, options);
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        showToast(typeof data.detail === 'string' ? data.detail : 'File operation failed', true);
+        return null;
+      }
+      return data;
+    }
+
+    const jsonRequest = (method, body) => ({ method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+
+    function revealFolder(folder) {
+      for (let path = folder; path; path = parentOf(path)) openFolders.add(path);
+    }
+
     async function createEntry(event) {
       event.preventDefault();
-      const path = document.getElementById('newEntryInput').value.trim();
-      if (!path) return showToast('Enter a name', true);
-      const res = await fetch('/api/files', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ path, kind: newEntryKind }),
-      });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) return showToast(data.detail || 'Create failed', true);
+      const name = document.getElementById('newEntryInput').value.trim();
+      if (!name) return showToast('Enter a name', true);
+      if (renamingPath) {
+        if (await moveEntry(renamingPath, joinPath(parentOf(renamingPath), name))) hideNewEntry();
+        return;
+      }
+      const data = await fileRequest('/api/files', jsonRequest('POST', { path: joinPath(selectedFolder, name), kind: newEntryKind }));
+      if (!data) return;
       hideNewEntry();
       showToast(`Created ${data.created}`);
+      revealFolder(data.kind === 'folder' ? data.created : parentOf(data.created));
+      if (data.kind === 'folder') selectedFolder = data.created;
+      await loadFiles();
       if (data.kind === 'file') await openFile(data.created);
-      else await loadFiles();
+    }
+
+    async function moveEntry(path, newPath) {
+      const data = await fileRequest('/api/files', jsonRequest('PATCH', { path, new_path: newPath }));
+      if (!data) return false;
+      const moved = current => data.new_path + current.slice(data.path.length);
+      if (currentFile && isInside(currentFile, data.path)) {
+        currentFile = moved(currentFile);
+        document.getElementById('currentFileLabel').textContent = currentFile;
+      }
+      if (isInside(selectedFolder, data.path)) selectedFolder = moved(selectedFolder);
+      for (const folder of [...openFolders].filter(f => isInside(f, data.path))) {
+        openFolders.delete(folder);
+        openFolders.add(moved(folder));
+      }
+      revealFolder(parentOf(data.new_path));
+      showToast(`Moved to ${data.new_path}`);
+      await loadFiles();
+      return true;
+    }
+
+    async function deleteEntry(path) {
+      const data = await fileRequest(`/api/files?path=${encodeURIComponent(path)}`, { method: 'DELETE' });
+      if (!data) return;
+      if (currentFile && isInside(currentFile, data.deleted)) currentFile = null;
+      if (isInside(selectedFolder, data.deleted)) selectedFolder = parentOf(data.deleted);
+      showToast(`Deleted ${data.deleted}`);
+      await loadFiles();
+    }
+
+    let uploadFolder = '';
+
+    function pickUpload(folder = selectedFolder) {
+      uploadFolder = folder;
+      document.getElementById('uploadInput').click();
+    }
+
+    async function uploadFiles(files, folder = uploadFolder) {
+      let count = 0;
+      for (const file of [...files]) {
+        const body = new FormData();
+        body.append('file', file);
+        if (await fileRequest(`/api/files/upload?folder=${encodeURIComponent(folder)}`, { method: 'POST', body })) count++;
+      }
+      document.getElementById('uploadInput').value = '';
+      if (!count) return;
+      revealFolder(folder);
+      showToast(`Uploaded ${count} file(s)`);
+      await loadFiles();
     }
 
     async function openFile(path) {
+      // Loading a binary into the text editor and saving it back would corrupt it.
+      if (BINARY_FILE_RE.test(path)) {
+        window.open(`/api/files/download?path=${encodeURIComponent(path)}`, '_blank');
+        return;
+      }
+      revealFolder(parentOf(path));
       const res = await fetch(`/api/files/content?path=${encodeURIComponent(path)}`);
       if (!res.ok) return;
       const data = await res.json();

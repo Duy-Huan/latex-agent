@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import codecs
 import re
+import shutil
 from pathlib import Path
 from typing import Any, Literal
 from urllib.parse import urlsplit
@@ -42,6 +43,11 @@ class SaveFileRequest(BaseModel):
 class CreateEntryRequest(BaseModel):
     path: str
     kind: Literal["file", "folder"] = "file"
+
+
+class MoveEntryRequest(BaseModel):
+    path: str
+    new_path: str
 
 
 class CompileRequest(BaseModel):
@@ -276,6 +282,32 @@ def _same_origin(websocket: WebSocket) -> bool:
     return origin is None or urlsplit(origin).netloc == websocket.headers.get("host")
 
 
+def _tree_path(root: Path, rel_path: str) -> Path:
+    """Resolve a file-tree entry the user may change: inside the project and not hidden."""
+    base = root.resolve()
+    clean = rel_path.strip()
+    target = _writable_path(base, clean)
+    if target == base:
+        raise HTTPException(status_code=400, detail="Enter a file or folder name.")
+    if any(part in IGNORED_DIRS for part in target.relative_to(base).parts):
+        raise HTTPException(status_code=400, detail=f"'{clean}' is inside a hidden folder.")
+    if (base / clean).is_symlink():
+        raise HTTPException(status_code=400, detail="Symbolic links cannot be changed here.")
+    return target
+
+
+def _existing_entry(root: Path, rel_path: str, main_tex: str) -> Path:
+    """Return an entry that is safe to move or delete."""
+    target = _tree_path(root, rel_path)
+    if not target.exists():
+        raise HTTPException(status_code=404, detail=f"Not found: {rel_path}")
+    if (root.resolve() / main_tex).resolve().is_relative_to(target):
+        raise HTTPException(status_code=400, detail=f"The main document {main_tex} is required.")
+    if target.is_dir() and any(p.name in IGNORED_DIRS for p in target.rglob("*")):
+        raise HTTPException(status_code=400, detail="This folder contains hidden project data.")
+    return target
+
+
 def _compile_search_pattern(query: str, regex: bool, case_sensitive: bool) -> Any:
     flags = 0 if case_sensitive else re.IGNORECASE
     pattern_str = query if regex else re.escape(query)
@@ -430,13 +462,8 @@ def create_app(config_dir: Path | None = None, auth_token: str | None = None) ->
     @fastapi_app.post("/api/files", status_code=201)
     def create_entry(req: CreateEntryRequest) -> dict[str, str]:
         proj = _active_project()
-        root = proj.path.resolve()
-        target = _writable_path(root, req.path.strip())
-        if target == root:
-            raise HTTPException(status_code=400, detail="Enter a file or folder name.")
-        rel = target.relative_to(root)
-        if any(part in IGNORED_DIRS for part in rel.parts):
-            raise HTTPException(status_code=400, detail=f"'{rel.as_posix()}' is a hidden folder.")
+        target = _tree_path(proj.path, req.path)
+        rel = target.relative_to(proj.path.resolve())
         if target.exists():
             raise HTTPException(status_code=409, detail=f"Already exists: {rel.as_posix()}")
         try:
@@ -457,6 +484,76 @@ def create_app(config_dir: Path | None = None, auth_token: str | None = None) ->
             )
         )
         return {"created": rel.as_posix(), "kind": req.kind}
+
+    def _tree_changed(project: str, message: str, path: str) -> None:
+        bus.publish_sync(
+            SyncEvent(
+                event_type="file_saved",
+                project=project,
+                message=message,
+                payload={"path": path},
+            )
+        )
+
+    @fastapi_app.patch("/api/files")
+    def move_entry(req: MoveEntryRequest) -> dict[str, str]:
+        proj = _active_project()
+        root = proj.path.resolve()
+        source = _existing_entry(root, req.path, proj.main_tex)
+        target = _tree_path(root, req.new_path)
+        if target.exists():
+            raise HTTPException(status_code=409, detail=f"Already exists: {req.new_path}")
+        if target.is_relative_to(source):
+            raise HTTPException(status_code=400, detail="Cannot move a folder into itself.")
+        try:
+            target.parent.mkdir(parents=True, exist_ok=True)
+            source.rename(target)
+        except OSError as exc:
+            raise HTTPException(status_code=400, detail=f"Cannot move: {exc.strerror}") from exc
+        old, new = source.relative_to(root).as_posix(), target.relative_to(root).as_posix()
+        _tree_changed(proj.name, f"Moved {old} -> {new}", new)
+        return {"path": old, "new_path": new}
+
+    @fastapi_app.delete("/api/files")
+    def delete_entry(path: str = Query(...)) -> dict[str, str]:
+        proj = _active_project()
+        target = _existing_entry(proj.path, path, proj.main_tex)
+        rel = target.relative_to(proj.path.resolve()).as_posix()
+        if target.is_dir():
+            shutil.rmtree(target)
+        else:
+            target.unlink()
+        _tree_changed(proj.name, f"Deleted {rel}", rel)
+        return {"deleted": rel}
+
+    @fastapi_app.post("/api/files/upload", status_code=201)
+    async def upload_entry(
+        folder: str = Query(""),
+        file: UploadFile = File(...),
+    ) -> dict[str, str]:
+        proj = _active_project()
+        name = Path(file.filename or "").name
+        target = _tree_path(proj.path, f"{folder}/{name}" if folder else name)
+        rel = target.relative_to(proj.path.resolve()).as_posix()
+        data = await file.read()
+        if target.exists():
+            raise HTTPException(status_code=409, detail=f"Already exists: {rel}")
+        try:
+            target.parent.mkdir(parents=True, exist_ok=True)
+            with target.open("xb") as fp:
+                fp.write(data)
+        except OSError as exc:
+            raise HTTPException(status_code=400, detail=f"Cannot upload: {exc.strerror}") from exc
+        _tree_changed(proj.name, f"Uploaded {rel}", rel)
+        return {"uploaded": rel}
+
+    @fastapi_app.get("/api/files/download")
+    def download_entry(path: str = Query(...)) -> FileResponse:
+        proj = _active_project()
+        target = _safe_path(proj.path, path)
+        if not target.is_file():
+            raise HTTPException(status_code=404, detail=f"File not found: {path}")
+        return FileResponse(path=target, filename=target.name)
 
     @fastapi_app.get("/api/files/content")
     def read_file(path: str = Query(...)) -> dict[str, str]:
