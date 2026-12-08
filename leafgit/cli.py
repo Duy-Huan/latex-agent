@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import contextlib
+import getpass
 import json
 import logging
 import re
@@ -17,6 +18,7 @@ import uvicorn
 from rich.console import Console
 from rich.table import Table
 from rich.text import Text
+from typer.core import TyperGroup
 
 from leafgit.compiler import LatexCompiler
 from leafgit.event_bus import EventBus, SyncEvent
@@ -31,6 +33,7 @@ from leafgit.registry import (
     ProjectNotFoundError,
     ProjectRegistry,
     RegistryError,
+    get_default_config_dir,
     register_repo,
 )
 from leafgit.server import setup_env
@@ -104,6 +107,26 @@ app.add_typer(overleaf_app, name="overleaf")
 
 orca_app = typer.Typer(help="Decoupled Orca Pool interface (connects to external ai-agents box).")
 app.add_typer(orca_app, name="orca")
+
+serve_app = typer.Typer(help="On the PC: let a laptop work here over SSH.", no_args_is_help=True)
+app.add_typer(serve_app, name="serve")
+
+
+class _ConnectGroup(TyperGroup):
+    """`lgit connect <name>` beside `lgit connect scan|add|...`."""
+
+    def resolve_command(self, ctx: Any, args: list[str]) -> Any:
+        if args and args[0] not in self.commands:
+            args = ["open", *args]
+        return super().resolve_command(ctx, args)
+
+
+connect_app = typer.Typer(
+    cls=_ConnectGroup,
+    help="Work on a LeafGit server over SSH: `lgit connect <name>`.",
+    no_args_is_help=True,
+)
+app.add_typer(connect_app, name="connect")
 
 console = Console()
 
@@ -1559,6 +1582,8 @@ def up_cmd(
         subprocess.run([str(server.SKILLS_INSTALLER)], capture_output=True, check=False)
     console.print(f"Web UI: {server.url(port)}", soft_wrap=True)
     console.print(f"MCP:    {server.url(port)}/mcp", soft_wrap=True)
+    if server.auth_token():
+        _say("Server mode is on: open the Web UI with `lgit serve open`.")
 
 
 @app.command("down")
@@ -1569,6 +1594,212 @@ def down_cmd() -> None:
     with _cli_errors(server.ServiceError):
         stopped = server.down()
     console.print("Stopped." if stopped else "It was not running.")
+
+
+@contextlib.contextmanager
+def _remote_errors() -> Iterator[None]:
+    from leafgit import server
+    from leafgit.remote import RemoteError
+
+    try:
+        yield
+    except (RemoteError, server.ServiceError, RegistryError) as exc:
+        _say(f"Error: {exc}")  # may quote ssh, which is not Rich markup
+        raise typer.Exit(code=1) from exc
+
+
+@serve_app.command("on")
+def serve_on_cmd() -> None:
+    """Require a token and (re)start the server, so a laptop can connect over SSH."""
+    from leafgit import server
+
+    with _remote_errors():
+        port = server.serve_on()
+    _say(f"Server mode is on, port {port}, localhost only.")
+    _say(f"Web UI, API and MCP over HTTP now need the token in {server.token_file()}")
+    _say("On this PC, open the Web UI with `lgit serve open`.")
+    _say("Check this PC with `lgit serve status`.")
+
+
+@serve_app.command("off")
+def serve_off_cmd() -> None:
+    """Stop requiring the token (a running server is restarted)."""
+    from leafgit import server
+
+    with _remote_errors():
+        restarted = server.serve_off()
+    _say("Server mode is off." + (" The server was restarted." if restarted else ""))
+
+
+@serve_app.command("open")
+def serve_open_cmd() -> None:
+    """Open the Web UI in this PC's own browser, signed in with the token."""
+    from leafgit import remote, server
+
+    with _remote_errors():
+        port = server.up()
+    page = server.login_page(port).as_uri() if server.auth_token() else server.url(port)
+    remote.host_output(["xdg-open", page])
+    _say(f"If no browser opened, open this in it: {page}")
+
+
+@serve_app.command("status")
+def serve_status_cmd(
+    as_json: bool = typer.Option(False, "--json", help="What `lgit connect` reads."),
+) -> None:
+    """Check this PC and print what to run; no system setting is changed."""
+    from leafgit import remote
+
+    with _remote_errors():
+        info = remote.serve_info()
+    if as_json:
+        typer.echo(json.dumps(info))
+        return
+    user = getpass.getuser()
+    _say(f"Server mode: {'on' if info['serve'] else 'off (`lgit serve on`)'}")
+    port = f"port {info['port']}" if info["port"] else "stopped"
+    _say(f"Server:      {port}")
+    for what, fine, fix in remote.serve_checks(user):
+        _say(f"{'ok     ' if fine else 'MISSING'} {what}" + ("" if fine else f"  ->  {fix}"))
+    _say("Not checked: that this PC never sleeps.")
+    _say(f"On the laptop: ssh-copy-id {user}@<this PC>, then `lgit connect add <name>`.")
+
+
+@serve_app.command("token", hidden=True)
+def serve_token_cmd() -> None:
+    """Print the token; `lgit connect` reads it through SSH."""
+    from leafgit import server
+
+    if not server.auth_token():
+        _say("Server mode is off: run `lgit serve on`.")
+        raise typer.Exit(code=1)
+    typer.echo(server.auth_token())
+
+
+@serve_app.command("projects", hidden=True)
+def serve_projects_cmd() -> None:
+    """The projects as JSON, for a laptop's project picker."""
+    from leafgit import remote
+
+    with _remote_errors():
+        typer.echo(json.dumps(remote.local_projects(None)))
+
+
+def _scan_file() -> Path:
+    return get_default_config_dir() / "status" / "remote_scan.json"
+
+
+def _print_found(found: list[dict[str, Any]]) -> None:
+    row = "{:<3} {:<10} {:<20} {:<24} {:<10} {}"
+    _say(row.format("#", "NETWORK", "MACHINE", "ADDRESS", "SSH", "LEAFGIT"))
+    for number, entry in enumerate(found, 1):
+        name = "".join(ch for ch in entry["name"] if ch.isprintable()) or "(unknown)"
+        version = "".join(ch for ch in entry["leafgit"] if ch.isprintable()) or "?"
+        if entry["running"]:
+            version += " (server running)"
+        ssh = entry["ssh"] if entry["online"] else "offline"
+        _say(row.format(number, entry["network"], name, entry["address"], ssh, version))
+
+
+@connect_app.command("scan")
+def connect_scan_cmd() -> None:
+    """Look for machines on Tailscale and ZeroTier."""
+    from leafgit import remote
+
+    _say("Scanning Tailscale and ZeroTier...")
+    found = remote.scan()
+    atomic_write_text(_scan_file(), json.dumps(found))
+    if not found:
+        _say("Nothing found. Add one by hand: lgit connect add <name> --address <address>")
+        return
+    _print_found(found)
+    _say("Save one with: lgit connect add <name>")
+
+
+@connect_app.command("add")
+def connect_add_cmd(
+    name: str = typer.Argument(..., help="A short name for the server."),
+    address: str = typer.Option("", "--address", help="Host name or IP; else pick from the scan."),
+    user: str = typer.Option("", "--user", help="SSH user (default: yours)."),
+    toolbox: str = typer.Option("ai-agents", "--toolbox", help="Toolbox with LeafGit there."),
+) -> None:
+    """Save a server, picked from the last scan or given by address."""
+    from leafgit import remote
+
+    network = "manual"
+    if not address:
+        try:
+            found = json.loads(_scan_file().read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            found = []
+        if not found:
+            _say("Run `lgit connect scan` first, or give --address.")
+            raise typer.Exit(code=1)
+        _print_found(found)
+        number = typer.prompt("Number", type=int)
+        if not 1 <= number <= len(found):
+            _say("No such number.")
+            raise typer.Exit(code=1)
+        address, network = found[number - 1]["address"], found[number - 1]["network"]
+        user = user or typer.prompt("SSH user", default=getpass.getuser())
+    with _remote_errors():
+        added = remote.add_remote(None, name, address, user or getpass.getuser(), network, toolbox)
+    _say(f"Saved {added.name}: {added.user}@{added.address}, local port {added.port}.")
+    _say(f"No SSH key there yet? Run: ssh-copy-id {added.user}@{added.address}")
+    _say(f"Then: lgit connect {added.name}")
+
+
+@connect_app.command("list")
+def connect_list_cmd() -> None:
+    """Saved servers and whether they are connected."""
+    from leafgit import remote
+
+    with _remote_errors():
+        saved = remote.list_remotes(None)
+        for r in saved:
+            state = remote.status(None, r.name)
+            shown = state["url"] if state["connected"] else state["error"] or "not connected"
+            _say(f"{r.name:<16} {r.user}@{r.address} ({r.network}, {r.toolbox})  {shown}")
+    if not saved:
+        _say("No servers yet: lgit connect scan")
+
+
+@connect_app.command("stop")
+def connect_stop_cmd(name: str = typer.Argument(...)) -> None:
+    """Close the tunnel; jobs on the server keep running."""
+    from leafgit import remote
+
+    with _remote_errors():
+        remote.disconnect(None, name)
+    _say(f"Disconnected from {name}.")
+
+
+@connect_app.command("remove")
+def connect_remove_cmd(name: str = typer.Argument(...)) -> None:
+    """Disconnect and forget a server."""
+    from leafgit import remote
+
+    with _remote_errors():
+        remote.remove_remote(None, name)
+    _say(f"Removed {name}.")
+
+
+@connect_app.command("open", hidden=True)
+def connect_open_cmd(
+    name: str = typer.Argument(...),
+    browser: bool = typer.Option(True, "--browser/--no-browser", help="Open the Web UI."),
+) -> None:
+    """Connect to a saved server and open its Web UI (`lgit connect <name>`)."""
+    from leafgit import remote
+
+    with _remote_errors():
+        address = remote.connect(None, name)["url"]
+        warning = remote.version_warning(remote.status(None, name)["version"])
+    if warning:
+        _say(f"Warning: {warning}")
+    _say(f"Connected. Web UI of {name}: {address}")
+    if browser:
+        remote.host_output(["xdg-open", address])
 
 
 @app.command("info")
