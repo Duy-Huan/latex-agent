@@ -68,6 +68,8 @@ TEXT_SUFFIXES = {
 # The socket never opened, so nothing was sent: the command is safe to run again.
 _NOT_CONNECTED = "Socket connection timeout"
 _CONNECT_ATTEMPTS = 3
+# A dropped request may have reached the server, so only reads are repeated for it.
+_READ_ONLY = {"projects", "files", "tree", "read", "zip"}
 
 _REDACTED_FLAGS = {"--cookie", "--content"}
 
@@ -147,7 +149,8 @@ class OverleafClient:
             try:
                 return self._run_once(args, stdin)
             except OverleafCommandError as exc:
-                if _NOT_CONNECTED not in str(exc):
+                dropped_read = args[0] in _READ_ONLY and "fetch failed" in str(exc)
+                if _NOT_CONNECTED not in str(exc) and not dropped_read:
                     raise
         return self._run_once(args, stdin)
 
@@ -234,7 +237,9 @@ class OverleafClient:
         """Files from `tree` (added by container/patch_overleaf_cli.py), or None without it."""
         try:
             data = self._parse_json(self._run(["tree", project_id]))
-        except OverleafCommandError:
+        except OverleafCommandError as exc:
+            if "Unknown command" not in str(exc):
+                raise  # a real failure must not silently drop the folder ids
             return None
         if not isinstance(data, dict) or "rootFolderId" not in data:
             return None

@@ -537,7 +537,7 @@ def test_real_cli_format_stdin_and_safe_mirror(
         if args[0] == "zip":
             with zipfile.ZipFile(args[-1], "w") as zf:
                 zf.writestr("main.tex", "remote")
-        return json.dumps(entities) if args[0] == "files" else ""
+        return json.dumps(entities) if args[0] == "files" else "{}"
 
     monkeypatch.setattr(client, "_run", _run)
     assert [f["path"] for f in client.list_files("p")] == ["/main.tex", "/sections/a.tex"]
@@ -1093,3 +1093,23 @@ def test_rebuttal_letter_keeps_internal_notes_out_and_typesets_prose(tmp_path: P
     assert "experimental_logs" not in letter["latex"]
     assert "``no single leaderboard''" in letter["latex"]
     assert "5\\% gap in sec\\_4 for $x_i$" in letter["latex"]
+
+
+def test_dropped_reads_are_retried_and_never_downgrade_the_tree(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    attempts: list[str] = []
+
+    def run(cmd: list[str], **kwargs: object) -> subprocess.CompletedProcess[str]:
+        attempts.append(cmd[1])
+        return subprocess.CompletedProcess(cmd, 1, "", '{"error":"fetch failed"}')
+
+    monkeypatch.setattr(subprocess, "run", run)
+    with pytest.raises(OverleafCommandError, match="fetch failed"):
+        OverleafClient().list_files("pid")
+    assert attempts == ["tree", "tree", "tree"]  # not replaced by the id-less `files`
+
+    attempts.clear()
+    with pytest.raises(OverleafCommandError):
+        OverleafClient()._run(["create-doc", "pid", "a.tex"])
+    assert attempts == ["create-doc"]
