@@ -19,6 +19,46 @@ _URL_RE = re.compile(r"https?://[^\s{}\"<>]+")
 _ARXIV_ID_RE = re.compile(r"eprint\s*=\s*[\{\"]([0-9]{4}\.[0-9]{4,5}(?:v\d+)?)[\}\"]", re.I)
 _DOI_RE = re.compile(r"doi\s*=\s*[\{\"](10\.[^\s\}\"]+)[\}\"]", re.I)
 _CITATION_MARKER_RE = re.compile(r"\[(\d+(?:\s*,\s*\d+)*)\]")
+_SOURCE_ADD_TIMEOUT = 180
+_ASK_TIMEOUT = 240
+
+
+def _is_empty_source_list(raw_out: str) -> bool:
+    """Return True when `notebooklm source list --json` validly reports zero sources."""
+    try:
+        parsed = json.loads(raw_out)
+    except json.JSONDecodeError:
+        return False
+    if isinstance(parsed, list):
+        return len(parsed) == 0
+    return isinstance(parsed, dict) and (not parsed or parsed.get("sources") == [])
+
+
+def _extract_added_source_id(raw_out: str) -> str:
+    """Extract the remote source UUID from `notebooklm source add --json` output."""
+    try:
+        parsed = json.loads(raw_out)
+    except json.JSONDecodeError:
+        return ""
+    if isinstance(parsed, dict):
+        source_obj = parsed.get("source")
+        inner = source_obj if isinstance(source_obj, dict) else parsed
+        return str(inner.get("id") or inner.get("source_id") or "").strip()
+    return ""
+
+
+def _format_citation(item: Any, titles_by_id: dict[str, str]) -> str:
+    """Normalize citation entries from both legacy and notebooklm-py 0.8+ `ask --json`."""
+    if not isinstance(item, dict):
+        return str(item)
+    if label := (item.get("source") or item.get("title")):
+        return str(label)
+    src_id = str(item.get("source_id") or "").strip()
+    resolved = titles_by_id.get(src_id) or src_id
+    num = item.get("citation_number")
+    if resolved:
+        return f"[{num}] {resolved}" if num is not None else resolved
+    return str(item)
 
 
 class NotebookLMError(Exception):
@@ -326,7 +366,7 @@ class NotebookLMBridge:
             remote_ids = {r["remote_id"] for r in remote_items if r["remote_id"]}
             remote_keys = {r["source"] for r in remote_items}
 
-            if remote_items or raw_list.strip() in {"[]", "{}"}:
+            if remote_items or _is_empty_source_list(raw_list):
                 kept: list[dict[str, str]] = []
                 for existing in cfg.synced_sources:
                     rid = existing.get("remote_id", "")
@@ -338,10 +378,20 @@ class NotebookLMBridge:
 
             known_sources = {item["source"] for item in cfg.synced_sources}
             known_rids = {item["remote_id"] for item in cfg.synced_sources if item.get("remote_id")}
+            unlinked_by_title = {
+                item["title"]: item
+                for item in cfg.synced_sources
+                if item.get("origin") == "local" and not item.get("remote_id") and item.get("title")
+            }
             for r in remote_items:
                 if r["source"] in known_sources or (
                     r["remote_id"] and r["remote_id"] in known_rids
                 ):
+                    continue
+                if r["title"] in unlinked_by_title and r["remote_id"]:
+                    local_entry = unlinked_by_title.pop(r["title"])
+                    local_entry["remote_id"] = r["remote_id"]
+                    known_rids.add(r["remote_id"])
                     continue
                 entry = {**r, "synced_at": datetime.now(UTC).isoformat()}
                 cfg.synced_sources.append(entry)
@@ -389,12 +439,16 @@ class NotebookLMBridge:
                 errors.append({"source": src, "error": "Source cannot start with '-'."})
                 continue
             try:
-                self._run_cli(["source", "add", src, "--notebook", cfg.notebook_id])
+                raw_add = self._run_cli(
+                    ["source", "add", src, "--notebook", cfg.notebook_id, "--json"],
+                    timeout=_SOURCE_ADD_TIMEOUT,
+                )
                 cfg.synced_sources.append(
                     {
                         "source": src,
                         "title": Path(src).name if not src.startswith("http") else src,
                         "url": src if src.startswith("http") else "",
+                        "remote_id": _extract_added_source_id(raw_add),
                         "origin": "local",
                         "type": "url" if src.startswith("http") else "file",
                         "synced_at": datetime.now(UTC).isoformat(),
@@ -480,7 +534,7 @@ class NotebookLMBridge:
         rid = target.get("remote_id", "")
         if delete_remote and rid and cfg.notebook_id and not rid.startswith("-"):
             try:
-                self._run_cli(["source", "delete", rid, "--notebook", cfg.notebook_id])
+                self._run_cli(["source", "delete", rid, "--notebook", cfg.notebook_id, "--yes"])
                 remote_deleted = True
             except NotebookLMError as exc:
                 remote_error = str(exc)
@@ -520,21 +574,21 @@ class NotebookLMBridge:
             if clean_q.startswith("-")
             else ["ask", clean_q, "--notebook", cfg.notebook_id, "--json"]
         )
-        raw_out = self._run_cli(ask_args)
+        raw_out = self._run_cli(ask_args, timeout=_ASK_TIMEOUT)
         answer = raw_out
         citations: list[str] = []
+        titles_by_id = {
+            s["remote_id"]: (s.get("title") or s["source"])
+            for s in cfg.synced_sources
+            if s.get("remote_id")
+        }
         try:
             parsed = json.loads(raw_out)
             if isinstance(parsed, dict):
                 answer = str(parsed.get("answer") or parsed.get("response") or raw_out).strip()
                 raw_cites = parsed.get("citations") or parsed.get("references") or []
                 if isinstance(raw_cites, list):
-                    citations = [
-                        str(c.get("source") or c.get("title") or c)
-                        if isinstance(c, dict)
-                        else str(c)
-                        for c in raw_cites
-                    ]
+                    citations = [_format_citation(c, titles_by_id) for c in raw_cites]
         except json.JSONDecodeError:
             pass
 

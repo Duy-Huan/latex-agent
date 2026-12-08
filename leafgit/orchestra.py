@@ -159,7 +159,9 @@ class PaperOrchestra:
     ) -> dict[str, Any]:
         """Step 5 (AgentReview): checkpoint improvements or rollback Git on degradation."""
         if verdict not in {"improvement", "neutral", "degradation"}:
-            raise ValueError(f"Invalid verdict: {verdict}")
+            raise ValueError(
+                f"Invalid verdict: {verdict}. Expected one of: improvement, neutral, degradation."
+            )
 
         state = self._load()
         rolled_back = False

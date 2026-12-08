@@ -1613,10 +1613,15 @@ def create_app(config_dir: Path | None = None, auth_token: str | None = None) ->
         stop_event = asyncio.Event()
 
         async def _pump_output() -> None:
-            # A multi-byte character can straddle two reads.
+            # A multi-byte character can straddle two reads; drain until PTY EOF (b"").
             decoder = codecs.getincrementaldecoder("utf-8")(errors="replace")
-            while not stop_event.is_set() and session.alive:
+            while not stop_event.is_set():
                 chunk = await asyncio.to_thread(session.read_chunk, 4096)
+                if chunk == b"":
+                    with contextlib.suppress(Exception):
+                        await websocket.send_text(decoder.decode(b"", final=True))
+                        await websocket.close()
+                    break
                 if chunk:
                     await websocket.send_text(decoder.decode(chunk))
 

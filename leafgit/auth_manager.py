@@ -32,9 +32,19 @@ def _mask_secret(secret: str | None) -> str | None:
 class AuthManager:
     """Manages persistent GitHub (PAT / gh) and Overleaf (cookie) credentials."""
 
-    def __init__(self, config_dir: Path | None = None, home_dir: Path | None = None) -> None:
+    def __init__(
+        self,
+        config_dir: Path | None = None,
+        home_dir: Path | None = None,
+        git_credentials_path: Path | None = None,
+    ) -> None:
         self.config_dir = (config_dir or get_default_config_dir()).expanduser().resolve()
         self.home_dir = (home_dir or Path.home()).expanduser().resolve()
+        self._git_creds_override = (
+            git_credentials_path.expanduser().resolve()
+            if git_credentials_path is not None
+            else None
+        )
         self.creds_path = self.config_dir / "credentials.json"
 
     def _load(self) -> dict[str, Any]:
@@ -51,6 +61,8 @@ class AuthManager:
 
     def _git_credentials_path(self) -> Path:
         """The container points this at a volume so the PAT survives re-creation."""
+        if self._git_creds_override is not None:
+            return self._git_creds_override
         override = os.environ.get("LEAFGIT_GIT_CREDENTIALS", "").strip()
         return Path(override) if override else self.home_dir / ".git-credentials"
 
