@@ -53,6 +53,8 @@ def test_list_projects_and_files(monkeypatch: pytest.MonkeyPatch) -> None:
             return _completed(0, json.dumps(projects_payload))
         if cmd[1] == "files":
             return _completed(0, json.dumps(files_payload))
+        if cmd[1] == "tree":
+            return _completed(1, "", "Unknown command: tree")
         raise AssertionError(f"Unexpected cmd: {cmd}")
 
     monkeypatch.setattr(subprocess, "run", fake_run)
@@ -68,6 +70,8 @@ def test_list_projects_and_files_wrapped_dict(monkeypatch: pytest.MonkeyPatch) -
             return _completed(0, json.dumps({"projects": [{"id": "p1"}]}))
         if cmd[1] == "files":
             return _completed(0, json.dumps({"files": [{"path": "main.tex"}]}))
+        if cmd[1] == "tree":
+            return _completed(1, "", "Unknown command: tree")
         raise AssertionError(f"Unexpected cmd: {cmd}")
 
     monkeypatch.setattr(subprocess, "run", fake_run)
@@ -192,7 +196,7 @@ def test_push_edits_creates_and_uploads_files(
     # intro.tex is a new text doc -> create-doc then edit
     assert any(c[:4] == ["overleaf", "create-doc", "proj123", "intro.tex"] for c in calls)
     assert any(c[:4] == ["overleaf", "edit", "proj123", "intro.tex"] for c in calls)
-    # the CLI cannot place a new file inside a folder -> reported, not sent
+    # without `tree` the CLI gives no folder ids -> reported, not sent
     assert client.skipped == ["sections/new.tex"]
     assert not any("sections/new.tex" in c for c in calls)
     # fig.png is binary -> upload

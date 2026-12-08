@@ -134,6 +134,7 @@ class OverleafClient:
         self.binary = binary
         self.timeout = timeout
         self.skipped: list[str] = []  # files the last push could not place
+        self.folders: dict[str, str] = {}  # folder path -> id, from the last list_files()
 
     def _run(self, args: list[str], stdin: str | None = None) -> str:
         cmd = [self.binary, *args]
@@ -204,12 +205,50 @@ class OverleafClient:
             return False
 
     def list_files(self, project_id: str) -> list[dict[str, Any]]:
-        """List remote files in an Overleaf project."""
+        """List remote files, with ids when the CLI can report the project tree."""
         clean_id = _validate_project_id(project_id)
+        self.folders = {}
+        if (entries := self._tree(clean_id)) is not None:
+            return entries
         data = self._parse_json(self._run(["files", clean_id]))
         # dylantmoore/overleaf-cli answers {"entities": [{"path", "type"}]} without ids.
         key = "entities" if isinstance(data, dict) and "entities" in data else "files"
         return self._extract_list(data, key)
+
+    def _tree(self, project_id: str) -> list[dict[str, Any]] | None:
+        """Files from `tree` (added by container/patch_overleaf_cli.py), or None without it."""
+        try:
+            data = self._parse_json(self._run(["tree", project_id]))
+        except OverleafCommandError:
+            return None
+        if not isinstance(data, dict) or "rootFolderId" not in data:
+            return None
+        entries = self._extract_list(data, "entries")
+        self.folders = {"": str(data["rootFolderId"])}
+        self.folders.update({e["path"]: str(e["id"]) for e in entries if e["type"] == "folder"})
+        return [e for e in entries if e["type"] != "folder"]
+
+    def _ensure_folder(self, project_id: str, folder: str) -> str | None:
+        """Return the id of a remote folder, creating it; None if the tree is unknown."""
+        if folder in self.folders or not self.folders:
+            return self.folders.get(folder)
+        parent, _, name = folder.rpartition("/")
+        parent_id = self._ensure_folder(project_id, parent)
+        args = ["create-folder", project_id, name, "--parent", str(parent_id)]
+        data = self._parse_json(self._run(args))
+        if not isinstance(data, dict) or not data.get("_id"):
+            raise OverleafCommandError(f"Overleaf did not create folder '{folder}'.")
+        self.folders[folder] = str(data["_id"])
+        return self.folders[folder]
+
+    @staticmethod
+    def delete_args(project_id: str, item: dict[str, Any]) -> list[str] | None:
+        """The command removing a listed remote file, or None if it carries no usable id."""
+        entity_id = str(item.get("id") or "").strip()
+        if not entity_id or entity_id.startswith("-"):
+            return None
+        command = "delete-file" if item.get("type") == "file" else "delete-doc"
+        return [command, project_id, entity_id]
 
     def _prune_empty_dirs(self, root: Path) -> None:
         for directory in sorted(
@@ -265,9 +304,9 @@ class OverleafClient:
 
         return sorted(extracted)
 
-    def _upload(self, project_id: str, local_file: Path) -> bool:
+    def _upload(self, project_id: str, local_file: Path, parent: list[str]) -> bool:
         """overleaf-cli exits 0 even when the server rejects an upload: read the answer."""
-        data = self._parse_json(self._run(["upload", project_id, str(local_file)]))
+        data = self._parse_json(self._run(["upload", project_id, str(local_file), *parent]))
         return isinstance(data, dict) and data.get("success") is True
 
     def _collect_local_files(self, src_root: Path, files: list[str] | None = None) -> list[Path]:
@@ -337,10 +376,16 @@ class OverleafClient:
             rel_posix = local_file.relative_to(src_root).as_posix()
             local_rel_set.add(rel_posix)
             is_text = local_file.suffix.lower() in TEXT_SUFFIXES
-            if "/" in rel_posix and not (is_text and rel_posix in remote_by_path):
-                # overleaf-cli can only create or upload into the project's root folder.
-                self.skipped.append(rel_posix)
-                continue
+            exists = rel_posix in remote_by_path
+            folder, _, name = rel_posix.rpartition("/")
+            parent: list[str] = []
+            # An existing document is edited by path; anything else needs its folder's id.
+            if folder and not (is_text and exists):
+                folder_id = self._ensure_folder(clean_id, folder)
+                if folder_id is None:
+                    self.skipped.append(rel_posix)
+                    continue
+                parent = ["--parent", folder_id]
             if is_text:
                 try:
                     content = local_file.read_text(encoding="utf-8")
@@ -348,21 +393,20 @@ class OverleafClient:
                     raise OverleafCommandError(
                         f"Text file '{rel_posix}' is not valid UTF-8: {exc}"
                     ) from exc
-                if rel_posix not in remote_by_path:
-                    self._run(["create-doc", clean_id, rel_posix])
+                if not exists:
+                    self._run(["create-doc", clean_id, name, *parent])
                 # stdin, because argv rejects arguments larger than 128 KiB
                 self._run(["edit", clean_id, rel_posix], stdin=content)
-            elif not self._upload(clean_id, local_file):
+            elif not self._upload(clean_id, local_file, parent):
                 self.skipped.append(rel_posix)
                 continue
             pushed.append(rel_posix)
 
         if mirror and files is None:
             for remote_path, item in remote_by_path.items():
-                if is_ignored_path(remote_path):
+                if remote_path in local_rel_set or is_ignored_path(remote_path):
                     continue
-                doc_id = str(item.get("id") or "").strip()
-                if remote_path not in local_rel_set and doc_id and not doc_id.startswith("-"):
-                    self._run(["delete-doc", clean_id, doc_id])
+                if args := self.delete_args(clean_id, item):
+                    self._run(args)
 
         return sorted(pushed)

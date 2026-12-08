@@ -315,7 +315,18 @@ class SyncEngine:
         self.git._run(["merge", "-s", "ours", "--no-ff", "--no-edit", base])
         self.git._run(["branch", "-f", OVERLEAF_BRANCH, base])
 
-    def _push_to_overleaf(self) -> tuple[list[str], list[str], dict[str, str], list[str]]:
+    def _git_ignored(self, paths: list[str]) -> set[str]:
+        """Which of these paths Git ignores, whether or not they exist locally."""
+        if not paths:
+            return set()
+        proc = self.git.run_raw(
+            ["-c", "core.quotePath=false", "check-ignore", "--no-index", "--", *paths]
+        )
+        return set(proc.stdout.splitlines())
+
+    def _push_to_overleaf(
+        self, pulled: list[str]
+    ) -> tuple[list[str], list[str], dict[str, str], list[str]]:
         """Push changes and mirror deletions; return (pushed, deleted, hashes, unsynced)."""
         prev_hashes = self.load_sync_state().file_hashes
         curr_hashes = compute_file_hashes(self.repo_path)
@@ -334,18 +345,28 @@ class SyncEngine:
         # The mirror never deletes local-only files, so failing to send one is harmless.
         unsynced = [r for r in unsynced if r in remote or not is_local_only(r)]
 
+        # Only what this sync has seen and merged can count as deleted here: a file added on
+        # Overleaf since the download, or one Git ignores, is absent for another reason.
+        # Ignored files are never hashed locally, so their absence is not a deletion either.
+        seen = set(pulled)
+        gone = [
+            path
+            for path in remote
+            if path in seen
+            and path not in curr_hashes
+            and path not in unsynced
+            and not is_ignored_path(path)
+        ]
+        ignored = self._git_ignored(gone)
         deleted: list[str] = []
-        for remote_path, item in remote.items():
-            doc_id = item.get("id")
-            # Ignored files are never hashed locally, so their absence is not a deletion.
-            if remote_path in curr_hashes or is_ignored_path(remote_path):
+        for remote_path in gone:
+            if remote_path in ignored:
                 continue
-            if remote_path in unsynced:
-                continue
-            if not doc_id:
+            args = OverleafClient.delete_args(self.overleaf_id, remote[remote_path])
+            if args is None:
                 unsynced.append(remote_path)  # no id from the CLI, so it cannot be deleted
                 continue
-            self.overleaf._run(["delete-doc", self.overleaf_id, str(doc_id)])
+            self.overleaf._run(args)
             deleted.append(remote_path)
         return pushed, sorted(deleted), curr_hashes, sorted(unsynced)
 
@@ -376,7 +397,7 @@ class SyncEngine:
         if push_github:
             self.git.push(branch=user_branch)
 
-        pushed, deleted, hashes, unsynced = self._push_to_overleaf()
+        pushed, deleted, hashes, unsynced = self._push_to_overleaf(pulled)
         try:
             missing = self._unverified(hashes)
             verified = True

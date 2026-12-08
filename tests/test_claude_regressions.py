@@ -513,6 +513,12 @@ def test_repeated_edits_of_one_line_do_not_conflict(
 def test_unplaceable_files_are_reported(sample_git_repo: Path, config_dir: Path) -> None:
     ol = _fake_overleaf((sample_git_repo / "main.tex").read_text(encoding="utf-8"))
     ol.skipped = ["sections/new.tex"]
+    pull = ol.pull.side_effect
+
+    def _pull(project: str, dest: Path, mirror: bool = True) -> list[str]:
+        return [*(pull(project, dest, mirror) if pull else ol.pull.return_value), "gone.tex"]
+
+    ol.pull.side_effect = _pull
     ol.list_files.return_value = [{"path": "/gone.tex"}, {"path": "/sections/new.tex"}]
     report = _engine(sample_git_repo, config_dir, ol).sync_bidirectional(push_github=False)
     assert "gone.tex, refs.bib, sections/new.tex" in report.message
@@ -901,3 +907,75 @@ def test_bibtex_is_written_in_google_scholar_format() -> None:
     assert "  archivePrefix={arXiv}" in out
     assert serialize_bibtex(parse_bibtex(out)) == out
     assert serialize_bibtex(parse_bibtex("@misc{empty,\n}\n")).startswith("@misc{empty,\n}")
+
+
+def _tree_cli(calls: list[list[str]], folder_id: str = "new-sections"):
+    """The patched overleaf-cli: root holds main.tex, old.png and a figures/ folder."""
+    entries = [
+        {"path": "main.tex", "type": "doc", "id": "d1"},
+        {"path": "figures", "type": "folder", "id": "fig-dir"},
+        {"path": "old.png", "type": "file", "id": "f1"},
+        {"path": "old.tex", "type": "doc", "id": "d2"},
+    ]
+
+    def run(args: list[str], stdin: str | None = None) -> str:
+        calls.append(args)
+        if args[0] == "tree":
+            return json.dumps({"rootFolderId": "root", "entries": entries})
+        if args[0] == "create-folder":
+            return json.dumps({"_id": folder_id} if folder_id else {})
+        return json.dumps({"success": True})
+
+    return run
+
+
+def test_push_rebuilds_the_directory_tree_on_overleaf(tmp_path: Path) -> None:
+    for rel in ("main.tex", "sections/a/one.tex", "sections/two.tex", "figures/plot.png"):
+        (tmp_path / rel).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / rel).write_text("x", encoding="utf-8")
+    calls: list[list[str]] = []
+    client = OverleafClient()
+    client._run = _tree_cli(calls)  # type: ignore[method-assign]
+    pushed = client.push("pid", tmp_path)
+
+    assert pushed == ["figures/plot.png", "main.tex", "sections/a/one.tex", "sections/two.tex"]
+    assert client.skipped == []
+    # each folder is created once, parents first
+    assert [c for c in calls if c[0] == "create-folder"] == [
+        ["create-folder", "pid", "sections", "--parent", "root"],
+        ["create-folder", "pid", "a", "--parent", "new-sections"],
+    ]
+    assert ["create-doc", "pid", "one.tex", "--parent", "new-sections"] in calls
+    assert ["edit", "pid", "sections/a/one.tex"] in calls
+    upload = next(c for c in calls if c[0] == "upload")
+    assert upload[-2:] == ["--parent", "fig-dir"]
+    # documents and uploaded files are removed by their own commands
+    assert ["delete-file", "pid", "f1"] in calls
+    assert ["delete-doc", "pid", "d2"] in calls
+
+
+def test_push_fails_when_overleaf_does_not_create_the_folder(tmp_path: Path) -> None:
+    (tmp_path / "sections").mkdir()
+    (tmp_path / "sections" / "two.tex").write_text("x", encoding="utf-8")
+    client = OverleafClient()
+    client._run = _tree_cli([], folder_id="")  # type: ignore[method-assign]
+    with pytest.raises(OverleafCommandError, match="did not create folder"):
+        client.push("pid", tmp_path, mirror=False)
+
+
+def test_sync_only_deletes_remote_files_it_has_seen_and_git_does_not_ignore(
+    sample_git_repo: Path, config_dir: Path
+) -> None:
+    (sample_git_repo / ".gitignore").write_text("*.bak\n", encoding="utf-8")
+    ol = MagicMock(spec=OverleafClient)
+    ol.pull.return_value = ["gone.tex", "kept.bak"]
+    ol.push.return_value = []
+    ol.list_files.return_value = [
+        {"path": "gone.tex", "type": "doc", "id": "d1"},
+        {"path": "kept.bak", "type": "file", "id": "f1"},  # ignored by Git
+        {"path": "just_added.tex", "type": "doc", "id": "d2"},  # added after the download
+    ]
+    engine = _engine(sample_git_repo, config_dir, ol)
+    _, deleted, _, _ = engine._push_to_overleaf(ol.pull.return_value)
+    assert deleted == ["gone.tex"]
+    ol._run.assert_called_once_with(["delete-doc", "ol", "d1"])

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import time
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 from mcp.server.fastmcp import FastMCP
 from mcp.server.streamable_http_manager import StreamableHTTPSessionManager
@@ -466,7 +466,7 @@ def orchestra_get_stage_prompt(stage: str, project: str | None = None) -> dict[s
 
 @mcp.tool()
 def orchestra_record_review(
-    verdict: str,
+    verdict: Literal["improvement", "neutral", "degradation"],
     feedback: str,
     score: float | None = None,
     auto_rollback: bool = True,
