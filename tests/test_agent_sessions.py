@@ -113,7 +113,7 @@ async def test_mcp_sse_asgi_wrapper_sets_agent_source(monkeypatch: pytest.Monkey
         captured.append(current_agent_source.get())
 
     monkeypatch.setattr(mcp_server.mcp, "sse_app", lambda mount_path="/mcp": fake_inner)
-    wrapper = mcp_server.create_mcp_sse_app("/mcp")
+    wrapper = mcp_server.create_mcp_sse_app()
 
     await wrapper({"type": "http", "query_string": b"agent=claude", "headers": []}, None, None)
     await wrapper(
