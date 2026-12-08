@@ -3,8 +3,10 @@
 import subprocess
 
 import pytest
+from typer.testing import CliRunner
 
 from leafgit import updates
+from leafgit.cli import app
 
 
 @pytest.mark.parametrize(
@@ -39,3 +41,10 @@ def test_tex_year_and_missing_tools(monkeypatch: pytest.MonkeyPatch) -> None:
 
     monkeypatch.setattr(updates.subprocess, "run", absent)
     assert updates.tex_year() == "" and updates.tex_pending() is None
+
+
+@pytest.mark.parametrize("year", ["2026", ""])
+def test_info_shows_tex_live_when_installed(monkeypatch: pytest.MonkeyPatch, year: str) -> None:
+    monkeypatch.setattr(updates, "tex_year", lambda: year)
+    output = CliRunner().invoke(app, ["info"]).output
+    assert ("TeX Live 2026" in output) == bool(year)

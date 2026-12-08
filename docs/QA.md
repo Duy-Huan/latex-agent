@@ -71,7 +71,7 @@ Cột "Nhánh phải kiểm" gồm cả đường lỗi.
 
 | Phần | Đã chạy | Ghi chú |
 |---|---|---|
-| Test tự động | 396 test, coverage 100% `leafgit/` | `overleaf`, `notebooklm`, `gh`, `dnf` là giả lập |
+| Test tự động | 398 test, coverage 100% `leafgit/` | `overleaf`, `notebooklm`, `gh`, `dnf` là giả lập |
 | E2E trình duyệt | `tests/e2e_playwright.py` đạt | |
 | CLI | 69/69 lệnh được gọi (`auth notebooklm` thêm sau, chỉ có test tự động) | Lệnh cần đăng nhập chỉ chạy nhánh lỗi |
 | MCP | 57/57 tool được gọi | Như trên |
