@@ -284,6 +284,16 @@ class SyncEngine:
             check=True,
         ).stdout.strip()
 
+    def _is_current_base(self, tree: str) -> bool:
+        """True if the tracking branch already holds this tree and HEAD has merged it."""
+        if not self._branch_exists(OVERLEAF_BRANCH):
+            return False
+        merged = ["merge-base", "--is-ancestor", OVERLEAF_BRANCH, "HEAD"]
+        return (
+            self.git.run_raw(merged).returncode == 0
+            and self.git._run(["rev-parse", f"{OVERLEAF_BRANCH}^{{tree}}"]) == tree
+        )
+
     def _advance_overleaf_base(self, unsynced: list[str]) -> None:
         """Advance the tracking branch merge base to match what Overleaf actually holds."""
         tracked = [rel for rel in unsynced if not self._is_git_ignored(rel)]
@@ -307,6 +317,9 @@ class SyncEngine:
                     index_file, ["update-index", "--add", "--cacheinfo", f"{mode},{oid},{rel}"]
                 )
             tree = self._git_with_index(index_file, ["write-tree"])
+
+        if self._is_current_base(tree):
+            return  # Nothing moved since the last sync: adding commits would only pile up.
 
         base = self.git._run(
             ["commit-tree", tree, "-p", "HEAD", "-m", "sync(overleaf): advance base for unsynced"]
@@ -441,7 +454,10 @@ class SyncEngine:
         unsynced = sorted({*unsynced, *missing})
         self.save_sync_state(hashes)
         if verified:
+            head = self.git._run(["rev-parse", "HEAD"])
             self._advance_overleaf_base(unsynced)
+            if push_github and self.git._run(["rev-parse", "HEAD"]) != head:
+                self.git.push(branch=user_branch)
         report = SyncReport(
             status="synced",
             project=self.project_name,

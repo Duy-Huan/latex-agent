@@ -1113,3 +1113,31 @@ def test_dropped_reads_are_retried_and_never_downgrade_the_tree(
     with pytest.raises(OverleafCommandError):
         OverleafClient()._run(["create-doc", "pid", "a.tex"])
     assert attempts == ["create-doc"]
+
+
+def test_a_stuck_file_does_not_add_commits_on_every_sync(
+    sample_git_repo: Path, config_dir: Path, tmp_path: Path
+) -> None:
+    bare = tmp_path / "origin.git"
+    subprocess.run(["git", "init", "-q", "--bare", str(bare)], check=True)
+    _git(sample_git_repo, "remote", "add", "origin", str(bare))
+    main = sample_git_repo / "main.tex"
+    remote = {"main.tex": main.read_bytes()}
+    ol = _stateful_overleaf(sample_git_repo, remote, {"fig.png"})
+    (sample_git_repo / "fig.png").write_bytes(b"png")
+    engine = _engine(sample_git_repo, config_dir, ol)
+    git = engine.git
+    branch = git.status().branch
+
+    def sync() -> tuple[str, str]:
+        assert engine.sync_bidirectional(push_github=True).status == "synced"
+        ahead = git._run(["rev-list", "--count", f"origin/{branch}..HEAD"])
+        return git._run(["rev-list", "--count", "HEAD"]), ahead
+
+    count, ahead = sync()
+    assert ahead == "0"
+    assert [sync() for _ in range(3)] == [(count, "0")] * 3
+
+    main.write_text("a real change\n", encoding="utf-8")
+    assert sync()[1] == "0"
+    assert remote["main.tex"] == b"a real change\n"
