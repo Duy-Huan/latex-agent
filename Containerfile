@@ -66,7 +66,7 @@ COPY --chown=leafgit:leafgit pyproject.toml README.md ./
 COPY --chown=leafgit:leafgit leafgit ./leafgit
 
 RUN pip3 install --no-cache-dir --upgrade pip \
-    && pip3 install --no-cache-dir '.[notebooklm]'
+    && pip3 install --no-cache-dir '.[notebooklm]' 'notebooklm-py==0.8.7'
 
 # Sign-ins live on the config volume, so they survive re-creating the container
 RUN git config --system credential.helper "store --file=$LEAFGIT_GIT_CREDENTIALS"
