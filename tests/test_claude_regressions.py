@@ -1522,3 +1522,155 @@ def test_pull_keeps_documents_too_large_for_overleaf(
     assert "huge.tex" in engine.git._run(["ls-files"])
     assert engine.sync_bidirectional(push_github=False).status == "synced"
     assert huge.is_file()
+
+
+def _with_uploads(repo: Path, remote: dict[str, bytes]) -> OverleafClient:
+    """`_remote_server` that also accepts new folders and binary uploads."""
+    client = _remote_server(remote, set())
+    run = client._run
+
+    def upload(args: list[str], stdin: str | None = None) -> str:
+        if args[0] == "create-folder":
+            return json.dumps({"_id": args[2]})
+        if args[0] == "upload":
+            local = Path(args[2])
+            remote[local.relative_to(repo.resolve()).as_posix()] = local.read_bytes()
+            return json.dumps({"success": True})
+        return run(args, stdin)
+
+    client._run = upload  # type: ignore[method-assign]
+    return client
+
+
+def _head(engine: SyncEngine) -> str:
+    return engine.git._run(["rev-parse", "HEAD"])
+
+
+def test_git_ignored_files_are_never_sent_to_overleaf(
+    sample_git_repo: Path, config_dir: Path
+) -> None:
+    repo = sample_git_repo
+    (repo / ".gitignore").write_text("secret.env\nprivate/\nforced.txt\n*.pdf\n", "utf-8")
+    (repo / "secret.env").write_text("TOKEN=1", encoding="utf-8")
+    (repo / "private").mkdir()
+    (repo / "private" / "key.txt").write_text("key", encoding="utf-8")
+    nested = repo / "private" / "nested"
+    subprocess.run(["git", "init", "-q", str(nested)], check=True)
+    (nested / "inner.txt").write_text("inner", encoding="utf-8")
+    (repo / "forced.txt").write_text("tracked on purpose\n", encoding="utf-8")
+    (repo / "fig.pdf").write_bytes(b"%PDF fig")
+    (repo / "figs.tex").write_text("\\includegraphics{fig}\n", encoding="utf-8")
+    remote = {"main.tex": (repo / "main.tex").read_bytes()}
+    client = _with_uploads(repo, remote)
+    engine = _engine(repo, config_dir, client)
+    engine.git._run(["add", "-f", "forced.txt"])
+
+    assert engine.sync_bidirectional(push_github=False).status == "synced"
+    engine.mirror_push()
+    assert not [p for p in remote if p == "secret.env" or p.startswith("private/")]
+    assert {"forced.txt", "fig.pdf", "figs.tex"} <= set(remote)
+    assert client.push("ol", repo, mirror=False).count("secret.env") == 0
+    assert "secret.env" not in client.check_parity("ol", repo).only_local
+
+    # a copy that leaked earlier is named, never deleted, and does not disturb the merge
+    remote["secret.env"] = b"TOKEN=1"
+    report = engine.sync_bidirectional(push_github=False)
+    assert report.status == "synced" and report.ignored_on_overleaf == ["secret.env"]
+    assert "secret.env" in report.message
+    head = _head(engine)
+    assert engine.sync_bidirectional(push_github=False).status == "synced"
+    engine.mirror_push()
+    assert engine.ignored_on_overleaf == ["secret.env"]
+    assert remote["secret.env"] == b"TOKEN=1" and _head(engine) == head
+    assert (repo / "secret.env").read_text(encoding="utf-8") == "TOKEN=1"
+    assert "secret.env" not in engine.git._run(["ls-files"])
+    assert engine.dry_run_plan().to_delete_remote == []
+
+
+def test_sync_after_a_partly_blocked_push_has_no_false_conflict(
+    sample_git_repo: Path, config_dir: Path
+) -> None:
+    repo = sample_git_repo
+    (repo / "co.tex").write_text("v1\n", encoding="utf-8")
+    remote = {"main.tex": (repo / "main.tex").read_bytes()}
+    engine = _engine(repo, config_dir, _remote_server(remote, set()))
+    assert engine.sync_bidirectional(push_github=False).status == "synced"
+
+    remote["co.tex"] = b"coauthor\n"
+    (repo / "main.tex").write_text("mine 1\n", encoding="utf-8")
+    engine.mirror_push()
+    assert engine.changed_on_overleaf == ["co.tex"]
+    head = _head(engine)
+    engine.mirror_push()  # nothing new: no extra commits
+    assert _head(engine) == head and engine.changed_on_overleaf == ["co.tex"]
+
+    (repo / "main.tex").write_text("mine 2\n", encoding="utf-8")
+    report = engine.sync_bidirectional(push_github=False)
+    assert report.status == "synced", report.message
+    assert remote["main.tex"] == b"mine 2\n" and remote["co.tex"] == b"coauthor\n"
+    assert (repo / "co.tex").read_text(encoding="utf-8") == "coauthor\n"
+
+
+def test_an_ignored_figure_replaced_on_overleaf_is_never_overwritten(
+    sample_git_repo: Path, config_dir: Path
+) -> None:
+    repo = sample_git_repo
+    (repo / ".gitignore").write_text("*.pdf\n.leafgit/\n", encoding="utf-8")
+    (repo / "figs").mkdir()
+    plot = repo / "figs" / "plot.pdf"
+    plot.write_bytes(b"%PDF mine")
+    (repo / "figs.tex").write_text("\\includegraphics{figs/plot}\n", encoding="utf-8")
+    remote = {"main.tex": (repo / "main.tex").read_bytes()}
+    engine = _engine(repo, config_dir, _with_uploads(repo, remote))
+    assert engine.sync_bidirectional(push_github=False).status == "synced"
+
+    remote["figs/plot.pdf"] = b"%PDF theirs"
+    for _ in range(3):
+        report = engine.sync_bidirectional(push_github=False)
+        assert report.changed_on_overleaf == ["figs/plot.pdf"], report.message
+        assert "figs/plot.pdf" in report.message
+    head = _head(engine)
+    plot.write_bytes(b"%PDF mine 2")
+    assert engine.sync_bidirectional(push_github=False).changed_on_overleaf == ["figs/plot.pdf"]
+    engine.mirror_push()
+    assert engine.changed_on_overleaf == ["figs/plot.pdf"]
+    engine.mirror_pull()
+    assert engine.sync_bidirectional(push_github=False).changed_on_overleaf == ["figs/plot.pdf"]
+    assert remote["figs/plot.pdf"] == b"%PDF theirs" and plot.read_bytes() == b"%PDF mine 2"
+    assert _head(engine) == head
+
+    # take theirs: remove the local copy and sync
+    plot.unlink()
+    assert engine.sync_bidirectional(push_github=False).changed_on_overleaf == []
+    assert plot.read_bytes() == b"%PDF theirs"
+    # keep mine: push --force
+    remote["figs/plot.pdf"] = b"%PDF theirs 2"
+    plot.write_bytes(b"%PDF mine 3")
+    engine.mirror_push(force=True)
+    assert remote["figs/plot.pdf"] == b"%PDF mine 3"
+    assert engine.sync_bidirectional(push_github=False).changed_on_overleaf == []
+
+
+@pytest.mark.parametrize("synced_before", [True, False])
+@pytest.mark.parametrize("name", ["README.md", "LICENSE", ".latexmkrc"])
+def test_a_blocked_local_only_file_still_conflicts_at_the_next_sync(
+    sample_git_repo: Path, config_dir: Path, name: str, synced_before: bool
+) -> None:
+    path = sample_git_repo / name
+    path.write_text("v1\n", encoding="utf-8")
+    remote = {
+        "main.tex": (sample_git_repo / "main.tex").read_bytes(),
+        name: b"v1\n",
+    }
+    engine = _engine(sample_git_repo, config_dir, _with_uploads(sample_git_repo, remote))
+    if synced_before:
+        assert engine.sync_bidirectional(push_github=False).status == "synced"
+
+    remote[name] = b"coauthor\n"
+    path.write_text("mine\n", encoding="utf-8")
+    engine.mirror_push()
+    assert engine.changed_on_overleaf == [name]
+
+    report = engine.sync_bidirectional(push_github=False)
+    assert report.status == "conflict" and report.conflicts == [name], report.message
+    assert path.read_text(encoding="utf-8") == "mine\n" and remote[name] == b"coauthor\n"

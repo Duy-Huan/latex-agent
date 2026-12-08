@@ -120,6 +120,30 @@ def referenced_pdfs(root: Path) -> set[str]:
     return found
 
 
+def withheld_files(root: Path) -> set[str]:
+    """Files Git ignores and does not track: they never go to Overleaf.
+
+    PDF figures the sources include are the exception, as Overleaf needs them to compile.
+    """
+    proc = subprocess.run(
+        ["git", "-C", str(root), "ls-files", "-z", "--others", "--ignored", "--exclude-standard"],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="surrogateescape",
+        check=False,
+    )
+    if proc.returncode != 0:
+        return set()  # not a Git repository
+    found: set[str] = set()
+    for entry in filter(None, proc.stdout.split("\0")):
+        if entry.endswith("/"):  # a nested repository is listed as a whole
+            found.update(p.relative_to(root).as_posix() for p in (root / entry).rglob("*"))
+        else:
+            found.add(entry)
+    return found - referenced_pdfs(root)
+
+
 def _redact_cmd(cmd: list[str]) -> list[str]:
     """Mask sensitive flag values (e.g. cookies, document bodies) before formatting error text."""
     redacted: list[str] = []
@@ -393,7 +417,7 @@ class OverleafClient:
         src_root = local_dir.resolve()
         local_set = {
             p.relative_to(src_root).as_posix() for p in self._collect_local_files(src_root)
-        }
+        } - withheld_files(src_root)
         remote_files = self.list_files(clean_id)
         remote_set = {
             path
@@ -458,9 +482,14 @@ class OverleafClient:
         self.skipped = []
         self.too_large = []
         local_files = self._collect_local_files(src_root, files)
+        withheld: set[str] = set()
         if files is None:
             local_files += [src_root / rel for rel in sorted(referenced_pdfs(src_root))]
-        local_rel_set: set[str] = set()
+            withheld = withheld_files(src_root)
+            local_files = [
+                p for p in local_files if p.relative_to(src_root).as_posix() not in withheld
+            ]
+        local_rel_set = set(withheld)  # an ignored file is not deleted on Overleaf either
         pushed: list[str] = []
         for local_file in local_files:
             rel_posix = local_file.relative_to(src_root).as_posix()
