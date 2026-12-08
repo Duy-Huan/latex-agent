@@ -1,0 +1,31 @@
+name: leafgit
+arch: all
+platform: linux
+version: "${LEAFGIT_VERSION}"
+license: MIT
+homepage: https://github.com/Duy-Huan/leafgit
+maintainer: "LeafGit Contributors <noreply@github.com>"
+description: "Local-first LaTeX authoring, GitHub version control, and Overleaf Free sync platform."
+depends:
+  - podman
+  - python3
+contents:
+  - src: packaging/leafgit_host.py
+    dst: /usr/bin/leafgit
+    file_info:
+      mode: 0755
+  - src: /usr/bin/leafgit
+    dst: /usr/bin/lgit
+    type: symlink
+  - src: packaging/leafgit.container
+    dst: /usr/share/containers/systemd/users/leafgit.container
+    file_info:
+      mode: 0644
+  - src: packaging/leafgit-bridge.path
+    dst: /usr/lib/systemd/user/leafgit-bridge.path
+    file_info:
+      mode: 0644
+  - src: packaging/leafgit-bridge.service
+    dst: /usr/lib/systemd/user/leafgit-bridge.service
+    file_info:
+      mode: 0644

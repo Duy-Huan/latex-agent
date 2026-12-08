@@ -2,16 +2,28 @@
 
 from __future__ import annotations
 
+import os
 import subprocess
 from pathlib import Path
 
 import pytest
 
 
+@pytest.fixture(scope="session")
+def _fake_gh_bin(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    """Provide a failing `gh` stub so no test ever touches the real host `gh` CLI."""
+    bin_dir = tmp_path_factory.mktemp("fake_gh_bin")
+    stub = bin_dir / "gh"
+    stub.write_text("#!/bin/sh\nexit 1\n", encoding="utf-8")
+    stub.chmod(0o755)
+    return bin_dir
+
+
 @pytest.fixture(autouse=True)
-def _isolate_git_credentials_env(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Prevent container LEAFGIT_GIT_CREDENTIALS from leaking into isolated unit tests."""
+def _isolate_git_credentials_env(monkeypatch: pytest.MonkeyPatch, _fake_gh_bin: Path) -> None:
+    """Prevent container LEAFGIT_GIT_CREDENTIALS and host `gh` from leaking into unit tests."""
     monkeypatch.delenv("LEAFGIT_GIT_CREDENTIALS", raising=False)
+    monkeypatch.setenv("PATH", f"{_fake_gh_bin}{os.pathsep}{os.environ.get('PATH', '')}")
 
 
 @pytest.fixture

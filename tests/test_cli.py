@@ -379,3 +379,106 @@ def test_materials_orchestra_and_bib_reader_cli(
     assert runner.invoke(cli.app, ["bib", "verify"]).exit_code == 0
     (sample_git_repo / "main.tex").write_text("\\cite{missing2099}\n", encoding="utf-8")
     assert runner.invoke(cli.app, ["bib", "verify"]).exit_code == 1
+
+
+def test_ps_cli_table_and_json(config_dir: Path, sample_git_repo: Path, tmp_path: Path) -> None:
+    import json
+    import shutil
+    import subprocess
+
+    from leafgit.registry import ProjectRegistry
+
+    # Empty registry
+    empty_table = runner.invoke(cli.app, ["ps"])
+    assert empty_table.exit_code == 0, empty_table.output
+    assert "No projects registered" in empty_table.output
+
+    empty_json = runner.invoke(cli.app, ["ps", "--json"])
+    assert empty_json.exit_code == 0, empty_json.output
+    assert json.loads(empty_json.stdout) == []
+
+    # 1. Active Git repo with modified, staged, and untracked changes + linked Overleaf ID
+    (sample_git_repo / "main.tex").write_text("modified\n", encoding="utf-8")
+    (sample_git_repo / "untracked.tex").write_text("new\n", encoding="utf-8")
+    (sample_git_repo / "staged.tex").write_text("staged\n", encoding="utf-8")
+    subprocess.run(["git", "add", "staged.tex"], cwd=sample_git_repo, check=True)
+
+    # 2. Existing directory without .git -> state "no git", unlinked Overleaf ("local_only")
+    no_git_dir = tmp_path / "plain_folder"
+    no_git_dir.mkdir()
+
+    # 3. Deleted directory -> state "missing", unlinked Overleaf ("none")
+    vanished_dir = tmp_path / "vanished_folder"
+    vanished_dir.mkdir()
+
+    reg = ProjectRegistry(config_dir=config_dir)
+    reg.add_project(
+        name="active_paper",
+        local_path=sample_git_repo,
+        overleaf_id="ol_linked_1",
+        main_tex="main.tex",
+    )
+    reg.add_project(name="plain_proj", local_path=no_git_dir, overleaf_id="local_only")
+    reg.add_project(name="gone_proj", local_path=vanished_dir, overleaf_id="none")
+    shutil.rmtree(vanished_dir)
+
+    res_json = runner.invoke(cli.app, ["ps", "--json"])
+    assert res_json.exit_code == 0, res_json.output
+    rows = json.loads(res_json.stdout)
+    by_name = {r["name"]: r for r in rows}
+    assert set(by_name) == {"active_paper", "plain_proj", "gone_proj"}
+
+    assert by_name["active_paper"] == {
+        "name": "active_paper",
+        "active": True,
+        "path": str(sample_git_repo.resolve()),
+        "main_tex": "main.tex",
+        "overleaf_id": "ol_linked_1",
+        "overleaf_name": None,
+        "overleaf_locked": False,
+        "notebook_id": None,
+        "notebook_title": None,
+        "notebook_locked": False,
+        "state": "ok",
+        "branch": "main",
+        "changes": 3,
+    }
+    assert by_name["plain_proj"] == {
+        "name": "plain_proj",
+        "active": False,
+        "path": str(no_git_dir.resolve()),
+        "main_tex": "main.tex",
+        "overleaf_id": None,
+        "overleaf_name": None,
+        "overleaf_locked": False,
+        "notebook_id": None,
+        "notebook_title": None,
+        "notebook_locked": False,
+        "state": "no git",
+        "branch": None,
+        "changes": None,
+    }
+    assert by_name["gone_proj"] == {
+        "name": "gone_proj",
+        "active": False,
+        "path": str(vanished_dir.resolve()),
+        "main_tex": "main.tex",
+        "overleaf_id": None,
+        "overleaf_name": None,
+        "overleaf_locked": False,
+        "notebook_id": None,
+        "notebook_title": None,
+        "notebook_locked": False,
+        "state": "missing",
+        "branch": None,
+        "changes": None,
+    }
+
+    res_table = runner.invoke(cli.app, ["ps"])
+    assert res_table.exit_code == 0, res_table.output
+    assert "active_paper *" in res_table.output
+    assert "plain_proj" in res_table.output and "plain_proj *" not in res_table.output
+    assert "gone_proj" in res_table.output and "gone_proj *" not in res_table.output
+    assert "no git" in res_table.output
+    assert "missing" in res_table.output
+    assert "linked" in res_table.output

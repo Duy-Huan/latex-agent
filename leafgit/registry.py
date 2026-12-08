@@ -32,6 +32,8 @@ class ProjectConfig(BaseModel):
     name: str
     local_path: str
     overleaf_id: str
+    overleaf_name: str = ""
+    overleaf_locked: bool = False  # chosen by the author: change it only after unlocking
     main_tex: str = "main.tex"
     engine: LatexEngine = "pdflatex"
     branch: str = "main"
@@ -116,6 +118,14 @@ class ProjectRegistry:
             self._data.active_project = name
         self.save()
         return project
+
+    def update_project(self, name: str, **changes: object) -> ProjectConfig:
+        """Change fields of a registered project."""
+        project = self.get_project(name)
+        updated = ProjectConfig.model_validate({**project.model_dump(), **changes})
+        self._data.projects[project.name] = updated
+        self.save()
+        return updated
 
     def remove_project(self, name: str) -> None:
         """Unregister a project by name."""

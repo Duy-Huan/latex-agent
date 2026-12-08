@@ -2,10 +2,16 @@
 
 from __future__ import annotations
 
+import functools
+import inspect
+import threading
 import time
+from collections import defaultdict
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any, Literal
 
+import anyio.to_thread
 from mcp.server.fastmcp import FastMCP
 from mcp.server.streamable_http_manager import StreamableHTTPSessionManager
 
@@ -42,8 +48,40 @@ def _record_tool_action(
     )
 
 
+_project_locks: defaultdict[str, threading.Lock] = defaultdict(threading.Lock)
+
+
+def _lock_key(fn: Callable[..., Any], arguments: dict[str, Any]) -> str:
+    """Name of the project a call works on, or "" for calls about LeafGit itself."""
+    if "project" not in inspect.signature(fn).parameters:
+        return ""
+    try:
+        return _resolve_project(arguments.get("project")).name
+    except Exception:
+        return ""  # the tool itself reports the problem
+
+
 class _AuditedFastMCP(FastMCP):
     """FastMCP that audits the calls of MCP clients (stdio, SSE and Streamable HTTP)."""
+
+    def tool(self, *args: Any, **kwargs: Any) -> Callable[[Any], Any]:
+        """Run tools in threads: FastMCP would run them on the event loop, where one agent's
+        compile stalls every other agent and the Web UI. Calls on one project stay in order."""
+        register = super().tool(*args, **kwargs)
+
+        def decorator(fn: Callable[..., Any]) -> Callable[..., Any]:
+            def locked(arguments: dict[str, Any]) -> Any:
+                with _project_locks[_lock_key(fn, arguments)]:
+                    return fn(**arguments)
+
+            @functools.wraps(fn)
+            async def threaded(**arguments: Any) -> Any:
+                return await anyio.to_thread.run_sync(locked, arguments)
+
+            register(threaded)
+            return fn
+
+        return decorator
 
     async def call_tool(self, name: str, arguments: dict[str, Any]) -> Any:
         start = time.monotonic()
@@ -137,6 +175,8 @@ def write_latex_file(rel_path: str, content: str, project: str | None = None) ->
         raise ValueError(f"Path '{rel_path}' points to a directory, not a file.")
     if target.name.lower() in LATEXMK_RC_NAMES:
         raise ValueError("latexmkrc files cannot be written: latexmk executes them.")
+    if target.name.lower() == "notebooklm_config.json":
+        raise ValueError("The NotebookLM link is the author's choice: it cannot be written here.")
     atomic_write_text(target, content)
     EventBus().publish_sync(
         SyncEvent(
@@ -965,21 +1005,6 @@ def notebooklm_status(project: str | None = None) -> dict[str, Any]:
 
 
 @mcp.tool()
-def notebooklm_bind(
-    notebook_id: str,
-    title: str = "",
-    url: str = "",
-    project: str | None = None,
-) -> dict[str, Any]:
-    """Bind this paper repository 1-to-1 to a Google NotebookLM notebook ID."""
-    from leafgit.notebooklm_bridge import NotebookLMBridge
-
-    proj = _resolve_project(project)
-    res = NotebookLMBridge(proj.path).bind_notebook(notebook_id=notebook_id, title=title, url=url)
-    return {"project": proj.name, **res}
-
-
-@mcp.tool()
 def notebooklm_sync_sources(
     sources: list[str] | None = None,
     sync_bib_urls: bool = True,
@@ -1132,7 +1157,30 @@ def orca_sync_and_merge(
     return {"project": proj.name, **res}
 
 
+@mcp.tool()
+def check_repo_layout(project: str | None = None) -> dict[str, Any]:
+    """Report where a paper repo differs from the standard source tree. Run before a sync."""
+    from leafgit.repo_layout import check_report
+
+    proj = _resolve_project(project)
+    return {"project": proj.name, **check_report(proj.path, proj.main_tex)}
+
+
+@mcp.tool()
+def init_repo_layout(
+    project: str | None = None, title: str = "", kind: Literal["paper", "thesis"] = "paper"
+) -> dict[str, Any]:
+    """Add what the standard paper or thesis tree lacks; existing files are never changed."""
+    from leafgit.repo_layout import init_layout
+
+    proj = _resolve_project(project)
+    created = init_layout(proj.path, title, proj.main_tex, kind)
+    return {"project": proj.name, "created": created}
+
+
 MCP_TOOL_FUNCTIONS: dict[str, Any] = {
+    "check_repo_layout": check_repo_layout,
+    "init_repo_layout": init_repo_layout,
     "list_projects": list_projects,
     "switch_project": switch_project,
     "git_worktrees_status": git_worktrees_status,
@@ -1142,7 +1190,6 @@ MCP_TOOL_FUNCTIONS: dict[str, Any] = {
     "orca_send_followup": orca_send_followup,
     "orca_sync_and_merge": orca_sync_and_merge,
     "notebooklm_status": notebooklm_status,
-    "notebooklm_bind": notebooklm_bind,
     "notebooklm_sync_sources": notebooklm_sync_sources,
     "notebooklm_delete_source": notebooklm_delete_source,
     "notebooklm_query": notebooklm_query,
@@ -1192,8 +1239,6 @@ MCP_TOOL_FUNCTIONS: dict[str, Any] = {
 
 def get_mcp_tools_manifest() -> list[dict[str, Any]]:
     """Return metadata and parameter schemas for all registered LeafGit MCP tools."""
-    import inspect
-
     manifest: list[dict[str, Any]] = []
     for name, fn in MCP_TOOL_FUNCTIONS.items():
         sig = inspect.signature(fn)
@@ -1242,6 +1287,16 @@ def create_mcp_http_manager() -> StreamableHTTPSessionManager:
     )
 
 
+class _AsgiApp:
+    """An ASGI callable that Starlette's Route does not mistake for a request handler."""
+
+    def __init__(self, handler: Callable[..., Any]) -> None:
+        self._handler = handler
+
+    async def __call__(self, scope: Any, receive: Any, send: Any) -> None:
+        await self._handler(scope, receive, send)
+
+
 def create_mcp_sse_app(http_manager: StreamableHTTPSessionManager | None = None) -> Any:
     """Create the MCP ASGI app (SSE, plus Streamable HTTP) capturing the calling agent."""
     from urllib.parse import parse_qs
@@ -1268,14 +1323,14 @@ def create_mcp_sse_app(http_manager: StreamableHTTPSessionManager | None = None)
         token = current_agent_source.set(source)
         try:
             path = str(scope.get("path", "")).rstrip("/")
-            if http_manager is not None and path.endswith("/mcp/http"):
+            if http_manager is not None and path.endswith(("/mcp", "/mcp/http")):
                 await http_manager.handle_request(scope, receive, send)
             else:
                 await inner(scope, receive, send)
         finally:
             current_agent_source.reset(token)
 
-    return asgi_wrapper
+    return _AsgiApp(asgi_wrapper)
 
 
 def run_mcp_server() -> None:

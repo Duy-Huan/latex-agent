@@ -8,7 +8,6 @@ import subprocess
 import urllib.request
 from pathlib import Path
 from typing import Any
-from urllib.parse import quote
 
 from leafgit.fsutil import atomic_write_text
 from leafgit.overleaf_wrapper import OverleafClient
@@ -30,7 +29,7 @@ def _mask_secret(secret: str | None) -> str | None:
 
 
 class AuthManager:
-    """Manages persistent GitHub (PAT / gh) and Overleaf (cookie) credentials."""
+    """Manages the GitHub sign-in (`gh`) and Overleaf (cookie) credentials."""
 
     def __init__(
         self,
@@ -79,73 +78,55 @@ class AuthManager:
         except (OSError, subprocess.TimeoutExpired):
             return
 
-    def _detect_gh_cli_user(self) -> str | None:
+    def _gh(self, *args: str, timeout: int = 30) -> str | None:
+        """Output of a `gh` command, or None when gh is missing, signed out or failing."""
         try:
             proc = subprocess.run(
-                ["gh", "api", "user", "--jq", ".login"],
-                capture_output=True,
-                text=True,
-                timeout=4,
-                check=False,
+                ["gh", *args], capture_output=True, text=True, timeout=timeout, check=False
             )
         except (OSError, subprocess.TimeoutExpired):
             return None
-        if proc.returncode == 0 and proc.stdout.strip():
-            return proc.stdout.strip()
-        return None
+        return proc.stdout.strip() if proc.returncode == 0 else None
 
-    def save_github_auth(self, token: str, username: str = "", email: str = "") -> dict[str, Any]:
-        """Store GitHub PAT (0600) and configure git credential-store for passwordless push/pull."""
-        clean_tok = token.strip()
-        if not clean_tok:
-            raise ValueError("GitHub token cannot be empty.")
-        clean_user = username.strip() or "git"
-        clean_email = email.strip()
-        _reject_control_chars(clean_tok, "GitHub token")
-        _reject_control_chars(clean_user, "GitHub username")
-        _reject_control_chars(clean_email, "GitHub email")
+    def _detect_gh_cli_user(self) -> str | None:
+        return self._gh("api", "user", "--jq", ".login", timeout=4) or None
 
+    def _git_config_value(self, key: str) -> str:
+        env = {**os.environ, "HOME": str(self.home_dir)}
+        try:
+            proc = subprocess.run(
+                ["git", "config", "--global", "--get", key],
+                capture_output=True,
+                text=True,
+                timeout=10,
+                env=env,
+                check=False,
+            )
+        except (OSError, subprocess.TimeoutExpired):
+            return ""
+        return proc.stdout.strip()
+
+    def adopt_gh_login(self) -> str:
+        """Make Git use the `gh` session, fill in a missing commit identity; return the user."""
+        raw = self._gh("api", "user")
+        try:
+            info = json.loads(raw or "")
+            login, number = str(info["login"]), int(info["id"])
+        except (ValueError, KeyError, TypeError) as exc:
+            raise ValueError("GitHub did not say who is signed in.") from exc
+        if self._gh("auth", "setup-git", "--hostname", "github.com") is None:
+            raise ValueError("`gh auth setup-git` failed; Git cannot use the sign-in.")
+        if not self._git_config_value("user.name"):
+            self._set_git_config("user.name", str(info.get("name") or login))
+        if not self._git_config_value("user.email"):
+            self._set_git_config("user.email", f"{number}+{login}@users.noreply.github.com")
+        self._forget_token()  # a token saved by an older version is no longer needed
+        return login
+
+    def _forget_token(self) -> None:
         data = self._load()
-        data["github"] = {
-            "token": clean_tok,
-            "username": clean_user,
-            "email": clean_email,
-        }
-        self._save(data)
-
-        git_creds = self._git_credentials_path()
-        existing_lines = (
-            git_creds.read_text(encoding="utf-8", errors="replace").splitlines()
-            if git_creds.is_file()
-            else []
-        )
-        filtered = [ln for ln in existing_lines if "@github.com" not in ln and ln.strip()]
-        cred_line = f"https://{quote(clean_user, safe='')}:{quote(clean_tok, safe='')}@github.com"
-        filtered.append(cred_line)
-        atomic_write_text(git_creds, "\n".join(filtered) + "\n", mode=0o600)
-
-        helper = "store"
-        if git_creds != self.home_dir / ".git-credentials":
-            helper = f"store --file={git_creds}"
-        self._set_git_config("credential.helper", helper)
-        if username.strip():
-            self._set_git_config("user.name", username.strip())
-        if clean_email:
-            self._set_git_config("user.email", clean_email)
-
-        return {
-            "connected": True,
-            "username": clean_user,
-            "email": clean_email,
-            "token_masked": _mask_secret(clean_tok),
-            "source": "pat",
-        }
-
-    def clear_github_auth(self) -> dict[str, Any]:
-        """Remove stored GitHub PAT from LeafGit credentials and ~/.git-credentials."""
-        data = self._load()
-        data.pop("github", None)
-        self._save(data)
+        if data.pop("github", None) is not None:
+            self._save(data)
         git_creds = self._git_credentials_path()
         if git_creds.is_file():
             kept = [
@@ -154,6 +135,11 @@ class AuthManager:
                 if "@github.com" not in ln and ln.strip()
             ]
             atomic_write_text(git_creds, ("\n".join(kept) + "\n") if kept else "", mode=0o600)
+
+    def clear_github_auth(self) -> dict[str, Any]:
+        """Sign out of `gh` and remove a token saved by an older version."""
+        self._gh("auth", "logout", "--hostname", "github.com")
+        self._forget_token()
         return {"connected": False}
 
     def save_overleaf_auth(
@@ -179,36 +165,34 @@ class AuthManager:
         self._save(data)
         return {"connected": False}
 
+    def _stored_token(self) -> tuple[str, str]:
+        """(token, user) saved by a version that still asked for one."""
+        raw = self._load().get("github")
+        cfg: dict[str, Any] = raw if isinstance(raw, dict) else {}
+        return str(cfg.get("token") or "").strip(), str(cfg.get("username") or "")
+
     def verify_github(self) -> dict[str, Any]:
-        """Verify GitHub authentication via stored PAT or `gh` CLI."""
-        data = self._load()
-        raw_gh = data.get("github")
-        gh_cfg: dict[str, Any] = raw_gh if isinstance(raw_gh, dict) else {}
-        token = str(gh_cfg.get("token") or "").strip()
-        if token:
-            req = urllib.request.Request(
-                "https://api.github.com/user",
-                headers={
-                    "Authorization": f"Bearer {token}",
-                    "Accept": "application/vnd.github+json",
-                    "User-Agent": "LeafGit",
-                },
-            )
-            try:
-                with urllib.request.urlopen(req, timeout=5) as resp:
-                    info = json.loads(resp.read().decode("utf-8"))
-                    login = str(
-                        (info.get("login") if isinstance(info, dict) else None)
-                        or gh_cfg.get("username")
-                        or ""
-                    )
-                    return {"ok": True, "source": "pat", "username": login}
-            except Exception as exc:
-                return {"ok": False, "source": "pat", "error": str(exc)}
-        gh_user = self._detect_gh_cli_user()
-        if gh_user:
+        """Verify GitHub authentication via `gh`, or a token saved by an older version."""
+        if gh_user := self._detect_gh_cli_user():
             return {"ok": True, "source": "gh_cli", "username": gh_user}
-        return {"ok": False, "source": "none", "error": "No GitHub token or gh CLI session found."}
+        token, username = self._stored_token()
+        if not token:
+            return {"ok": False, "source": "none", "error": "Not signed in: run `gh auth login`."}
+        req = urllib.request.Request(
+            "https://api.github.com/user",
+            headers={
+                "Authorization": f"Bearer {token}",
+                "Accept": "application/vnd.github+json",
+                "User-Agent": "LeafGit",
+            },
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=5) as resp:
+                info = json.loads(resp.read().decode("utf-8"))
+        except Exception as exc:
+            return {"ok": False, "source": "pat", "error": str(exc)}
+        login = info.get("login") if isinstance(info, dict) else None
+        return {"ok": True, "source": "pat", "username": str(login or username)}
 
     def verify_overleaf(self, client: OverleafClient | None = None) -> dict[str, Any]:
         """Verify Overleaf session by listing accessible projects."""
@@ -227,33 +211,32 @@ class AuthManager:
         }
 
     def get_status(self) -> dict[str, Any]:
-        """Return safe masked connection status for both GitHub and Overleaf."""
-        data = self._load()
-        raw_gh = data.get("github")
-        raw_ol = data.get("overleaf")
-        gh_cfg: dict[str, Any] = raw_gh if isinstance(raw_gh, dict) else {}
+        """Return safe masked connection status for GitHub, Overleaf and NotebookLM."""
+        raw_ol = self._load().get("overleaf")
         ol_cfg: dict[str, Any] = raw_ol if isinstance(raw_ol, dict) else {}
-        token = str(gh_cfg.get("token") or "").strip()
-        gh_connected = bool(token)
-        gh_source = "pat" if token else "none"
-        gh_user = str(gh_cfg.get("username") or "")
-        if not gh_connected:
-            cli_user = self._detect_gh_cli_user()
-            if cli_user:
-                gh_connected = True
-                gh_source = "gh_cli"
-                gh_user = cli_user
+        token, username = self._stored_token()
+        source, user = "pat" if token else "none", username if token else ""
+        if cli_user := self._detect_gh_cli_user():
+            source, user = "gh_cli", cli_user
         return {
             "github": {
-                "connected": gh_connected,
-                "username": gh_user,
-                "email": str(gh_cfg.get("email") or ""),
-                "token_masked": _mask_secret(token),
-                "source": gh_source,
+                "connected": source != "none",
+                "username": user,
+                "email": self._git_config_value("user.email"),
+                "source": source,
             },
             "overleaf": {
                 "connected": bool(ol_cfg.get("connected")),
                 "cookie_masked": ol_cfg.get("cookie_masked"),
                 "source": "cookie" if ol_cfg.get("connected") else "none",
             },
+            "notebooklm": self._notebooklm_status(),
         }
+
+    def _notebooklm_status(self) -> dict[str, Any]:
+        """Signed in when notebooklm-py has a stored session (it may have expired)."""
+        home = Path(os.environ.get("NOTEBOOKLM_HOME") or self.home_dir / ".notebooklm")
+        stored = (home / "storage_state.json").is_file() or any(
+            home.glob("profiles/*/storage_state.json")
+        )
+        return {"connected": stored, "source": "cookie" if stored else "none"}

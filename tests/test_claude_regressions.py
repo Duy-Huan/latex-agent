@@ -6,6 +6,7 @@ import asyncio
 import json
 import subprocess
 import zipfile
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 from unittest.mock import MagicMock
@@ -597,7 +598,9 @@ def _stateful_overleaf(repo: Path, remote: dict[str, bytes], rejected: set[str])
             (dest / name).write_bytes(data)
         return sorted(remote)
 
-    def _push(_id: str, _src: Path, files: list[str], mirror: bool = False) -> list[str]:
+    def _push(
+        _id: str, _src: Path, files: list[str], mirror: bool = False, **_: object
+    ) -> list[str]:
         remote.update({f: (repo / f).read_bytes() for f in files if f not in rejected})
         return files
 
@@ -749,14 +752,19 @@ def test_github_token_can_be_kept_on_a_volume(
 ) -> None:
     creds = tmp_path / "volume" / "git-credentials"
     creds.parent.mkdir()
+    creds.write_text("https://u:tok123@github.com\nhttps://u:other@gitlab.com\n", encoding="utf-8")
+    creds.chmod(0o600)
     monkeypatch.setenv("LEAFGIT_GIT_CREDENTIALS", str(creds))
     manager = AuthManager(config_dir=config_dir, home_dir=tmp_path)
-    manager.save_github_auth("tok123", username="u")
-    assert "tok123" in creds.read_text(encoding="utf-8")
-    assert creds.stat().st_mode & 0o777 == 0o600
-    assert f"store --file={creds}" in (tmp_path / ".gitconfig").read_text(encoding="utf-8")
+    (config_dir / "credentials.json").write_text(
+        json.dumps({"github": {"token": "tok123", "username": "u"}}), encoding="utf-8"
+    )
+    assert manager.get_status()["github"]["source"] == "pat"
     manager.clear_github_auth()
+    assert creds.stat().st_mode & 0o777 == 0o600
     assert "tok123" not in creds.read_text(encoding="utf-8")
+    assert "other@gitlab.com" in creds.read_text(encoding="utf-8")
+    assert manager.get_status()["github"]["connected"] is False
 
 
 @pytest.mark.parametrize("on_remote", [False, True])
@@ -1017,7 +1025,7 @@ def test_editing_after_a_one_way_push_or_pull_is_not_a_conflict(
     remote = {"main.tex": main.read_bytes()}
     ol = _stateful_overleaf(sample_git_repo, remote, set())
     push_files = ol.push.side_effect
-    ol.push.side_effect = lambda pid, src, files=None, mirror=False: push_files(
+    ol.push.side_effect = lambda pid, src, files=None, mirror=False, **_: push_files(
         pid, src, files if files is not None else ["main.tex"], mirror
     )
     engine = _engine(sample_git_repo, config_dir, ol)
@@ -1156,7 +1164,9 @@ def test_crlf_files_sync_despite_overleaf_storing_lf(
     ol = _stateful_overleaf(sample_git_repo, remote, set())
     push = ol.push.side_effect
 
-    def _push(pid: str, src: Path, files: list[str], mirror: bool = False) -> list[str]:
+    def _push(
+        pid: str, src: Path, files: list[str], mirror: bool = False, **_: object
+    ) -> list[str]:
         push(pid, src, files, mirror)
         remote.update({f: remote[f].replace(b"\r\n", b"\n") for f in files})
         return files
@@ -1232,6 +1242,11 @@ def _remote_server(remote: dict[str, bytes], swallowed: set[str]) -> OverleafCli
                 for name, data in remote.items():
                     zf.writestr(name, data)
         if command == "edit" and args[2] not in swallowed:
+            if "--expect-file" in args:  # what the patched CLI checks before writing
+                known = Path(args[args.index("--expect-file") + 1]).read_bytes()
+                there = remote.get(args[2], b"")
+                if there not in (str(stdin).encode(), known):
+                    raise OverleafCommandError(f"CHANGED_ON_OVERLEAF: {args[2]}")
             remote[args[2]] = str(stdin).encode()
         if command.startswith("delete-"):
             del remote[args[2].removeprefix("id:")]
@@ -1524,6 +1539,182 @@ def test_pull_keeps_documents_too_large_for_overleaf(
     assert huge.is_file()
 
 
+@pytest.mark.parametrize("operation", ["push", "force_push", "pull", "pull_no_backup", "3way"])
+def test_the_data_folder_is_never_sent_deleted_or_overwritten(
+    sample_git_repo: Path, config_dir: Path, operation: str
+) -> None:
+    local = {"others/data/results.csv": b"mine\n", "others/raw/model.bin": b"\x00\x01"}
+    local["sections/others/part.tex"] = b"a normal folder that happens to be called others\n"
+    for rel, data in local.items():
+        (sample_git_repo / rel).parent.mkdir(parents=True, exist_ok=True)
+        (sample_git_repo / rel).write_bytes(data)
+    (sample_git_repo / "others" / "empty").mkdir()
+    # Overleaf already has its own files there, from before others/ became local-only.
+    there = {"others/data/results.csv": b"theirs\n", "others/only_there.csv": b"x\n"}
+    remote = {"main.tex": (sample_git_repo / "main.tex").read_bytes(), **there}
+    remote["sections/others/part.tex"] = local["sections/others/part.tex"]
+    engine = _engine(sample_git_repo, config_dir, _remote_server(remote, set()))
+
+    run = {
+        "push": engine.mirror_push,
+        "force_push": lambda: engine.mirror_push(force=True),
+        "pull": engine.mirror_pull,
+        "pull_no_backup": lambda: engine.mirror_pull(backup=False),
+        "3way": lambda: engine.sync_bidirectional(push_github=False),
+    }[operation]
+    for _ in range(2):  # the second run has a recorded state and a merge base
+        run()
+        engine.sync_bidirectional(push_github=False)
+
+    for rel, data in local.items():
+        assert (sample_git_repo / rel).read_bytes() == data, rel
+    assert (sample_git_repo / "others" / "empty").is_dir()
+    assert not (sample_git_repo / "others" / "only_there.csv").exists()
+    assert {k: v for k, v in remote.items() if k.startswith("others/")} == there
+    assert "sections/others/part.tex" in remote  # only the top-level others/ is special
+
+
+def _remote_server_with_uploads(repo: Path, remote: dict[str, bytes]) -> OverleafClient:
+    """Real OverleafClient over a fake CLI supporting edit, upload, create-folder, zip, delete."""
+    client = _remote_server(remote, set())
+    base_run = client._run
+
+    def run(args: list[str], stdin: str | None = None) -> str:
+        if args[0] == "create-folder":
+            return json.dumps({"_id": args[2]})
+        if args[0] == "upload":
+            local = Path(args[2])
+            remote[local.relative_to(repo).as_posix()] = local.read_bytes()
+            return json.dumps({"success": True})
+        return base_run(args, stdin)
+
+    client._run = run  # type: ignore[method-assign]
+    return client
+
+
+@pytest.mark.parametrize("operation", ["push", "force_push", "pull", "pull_no_backup", "3way"])
+def test_git_ignored_files_never_sent_or_deleted_while_tracked_and_figures_sync(
+    sample_git_repo: Path, config_dir: Path, operation: str
+) -> None:
+    (sample_git_repo / "main.tex").write_text(
+        "\\documentclass{article}\n\\begin{document}\n"
+        "\\includegraphics{images/fig}\n\\end{document}\n",
+        encoding="utf-8",
+    )
+    (sample_git_repo / ".gitignore").write_text(
+        ".leafgit/\n.env\n.env.*\n*.pdf\ntracked.txt\n", encoding="utf-8"
+    )
+    (sample_git_repo / "tracked.txt").write_text("tracked v1\n", encoding="utf-8")
+    (sample_git_repo / "images").mkdir()
+    (sample_git_repo / "images" / "fig.pdf").write_bytes(b"%PDF-referenced")
+    (sample_git_repo / "images" / "unused.pdf").write_bytes(b"%PDF-unused")
+    _git(sample_git_repo, "add", "main.tex", ".gitignore")
+    _git(sample_git_repo, "add", "-f", "tracked.txt")
+    _git(sample_git_repo, "commit", "-m", "setup gitignore and tracked file")
+
+    # Local-only gitignored .env and a gitignored .env.shared also present on Overleaf.
+    (sample_git_repo / ".env").write_text("LOCAL_SECRET=1\n", encoding="utf-8")
+    (sample_git_repo / ".env.shared").write_text("LOCAL_SHARED=1\n", encoding="utf-8")
+    remote: dict[str, bytes] = {
+        "main.tex": (sample_git_repo / "main.tex").read_bytes(),
+        "refs.bib": (sample_git_repo / "refs.bib").read_bytes(),
+        ".env.shared": b"REMOTE_SHARED=1\n",
+        "tracked.txt": b"tracked v1\n",
+    }
+    engine = _engine(
+        sample_git_repo, config_dir, _remote_server_with_uploads(sample_git_repo, remote)
+    )
+
+    run = {
+        "push": engine.mirror_push,
+        "force_push": lambda: engine.mirror_push(force=True),
+        "pull": engine.mirror_pull,
+        "pull_no_backup": lambda: engine.mirror_pull(backup=False),
+        "3way": lambda: engine.sync_bidirectional(push_github=False),
+    }[operation]
+
+    for _ in range(2):
+        run()
+        assert engine.sync_bidirectional(push_github=False).status == "synced"
+
+    # Git-ignored .env files are never sent, overwritten, deleted, or committed.
+    assert (sample_git_repo / ".env").read_text(encoding="utf-8") == "LOCAL_SECRET=1\n"
+    assert (sample_git_repo / ".env.shared").read_text(encoding="utf-8") == "LOCAL_SHARED=1\n"
+    assert ".env" not in remote
+    assert remote[".env.shared"] == b"REMOTE_SHARED=1\n"
+    tracked_ls = set(engine.git._run(["ls-files"]).splitlines())
+    assert ".env" not in tracked_ls and ".env.shared" not in tracked_ls
+
+    # Referenced PDF figure IS synced despite *.pdf in .gitignore; unused PDF is untouched.
+    assert remote["images/fig.pdf"] == b"%PDF-referenced"
+    assert "images/unused.pdf" not in remote
+    assert (sample_git_repo / "images" / "unused.pdf").read_bytes() == b"%PDF-unused"
+
+    # Tracked file matching .gitignore IS still synced in both directions.
+    if operation in ("push", "force_push", "3way"):
+        (sample_git_repo / "tracked.txt").write_text("tracked v2\n", encoding="utf-8")
+        run()
+        assert remote["tracked.txt"] == b"tracked v2\n"
+    else:
+        remote["tracked.txt"] = b"tracked remote\n"
+        run()
+        assert (sample_git_repo / "tracked.txt").read_bytes() == b"tracked remote\n"
+
+
+@pytest.mark.parametrize("operation", ["push", "force_push", "pull", "pull_no_backup", "3way"])
+def test_top_level_agent_notes_are_never_sent_overwritten_or_deleted(
+    sample_git_repo: Path, config_dir: Path, operation: str
+) -> None:
+    (sample_git_repo / "AGENT.md").write_text("local agent\n", encoding="utf-8")
+    (sample_git_repo / "AGENTS.md").write_text("local agents\n", encoding="utf-8")
+    (sample_git_repo / "sections").mkdir()
+    (sample_git_repo / "sections" / "CLAUDE.md").write_text("nested note\n", encoding="utf-8")
+    _git(sample_git_repo, "add", "-A")
+    _git(sample_git_repo, "commit", "-m", "add agent notes")
+
+    remote: dict[str, bytes] = {
+        "main.tex": (sample_git_repo / "main.tex").read_bytes(),
+        "refs.bib": (sample_git_repo / "refs.bib").read_bytes(),
+        "AGENT.md": b"remote agent\n",
+        "CLAUDE.md": b"remote claude\n",
+        "sections/CLAUDE.md": b"nested note\n",
+    }
+    engine = _engine(
+        sample_git_repo, config_dir, _remote_server_with_uploads(sample_git_repo, remote)
+    )
+
+    run = {
+        "push": engine.mirror_push,
+        "force_push": lambda: engine.mirror_push(force=True),
+        "pull": engine.mirror_pull,
+        "pull_no_backup": lambda: engine.mirror_pull(backup=False),
+        "3way": lambda: engine.sync_bidirectional(push_github=False),
+    }[operation]
+
+    for _ in range(2):
+        run()
+        assert engine.sync_bidirectional(push_github=False).status == "synced"
+
+    # Local top-level notes survive untouched; remote-only CLAUDE.md is never pulled locally.
+    assert (sample_git_repo / "AGENT.md").read_text(encoding="utf-8") == "local agent\n"
+    assert (sample_git_repo / "AGENTS.md").read_text(encoding="utf-8") == "local agents\n"
+    assert not (sample_git_repo / "CLAUDE.md").exists()
+
+    # Remote top-level notes survive untouched; local-only AGENTS.md is never sent remotely.
+    assert remote["AGENT.md"] == b"remote agent\n"
+    assert remote["CLAUDE.md"] == b"remote claude\n"
+    assert "AGENTS.md" not in remote
+
+    # Only top-level AGENT.md/AGENTS.md/CLAUDE.md are excluded; nested ones sync normally.
+    assert remote["sections/CLAUDE.md"] == b"nested note\n"
+
+    # Also verify a local top-level CLAUDE.md is never sent, overwritten, or deleted.
+    (sample_git_repo / "CLAUDE.md").write_text("local claude\n", encoding="utf-8")
+    run()
+    assert (sample_git_repo / "CLAUDE.md").read_text(encoding="utf-8") == "local claude\n"
+    assert remote["CLAUDE.md"] == b"remote claude\n"
+
+
 def _with_uploads(repo: Path, remote: dict[str, bytes]) -> OverleafClient:
     """`_remote_server` that also accepts new folders and binary uploads."""
     client = _remote_server(remote, set())
@@ -1649,6 +1840,135 @@ def test_an_ignored_figure_replaced_on_overleaf_is_never_overwritten(
     engine.mirror_push(force=True)
     assert remote["figs/plot.pdf"] == b"%PDF mine 3"
     assert engine.sync_bidirectional(push_github=False).changed_on_overleaf == []
+
+
+def _meanwhile(client: OverleafClient, command: str, nth: int, change: Callable[[], None]) -> None:
+    """Run `change` just before the nth `command` from now on: someone is on Overleaf."""
+    run = client._run
+    seen = [0]
+
+    def wrapped(args: list[str], stdin: str | None = None) -> str:
+        if args[0] == command:
+            seen[0] += 1
+            if seen[0] == nth or nth == 0:
+                change()
+        return run(args, stdin)
+
+    client._run = wrapped  # type: ignore[method-assign]
+
+
+def _synced_paper(repo: Path, config_dir: Path) -> tuple[SyncEngine, dict[str, bytes]]:
+    (repo / "main.tex").write_text("one\ntwo\nthree\nfour\nfive\n", encoding="utf-8")
+    (repo / "plot.png").write_bytes(b"PNG v1")
+    (repo / "old.tex").write_text("old\n", encoding="utf-8")
+    remote = {"main.tex": (repo / "main.tex").read_bytes()}
+    engine = _engine(repo, config_dir, _with_uploads(repo, remote))
+    assert engine.sync_bidirectional(push_github=False).status == "synced"
+    return engine, remote
+
+
+def test_text_typed_on_overleaf_during_a_sync_is_merged_not_overwritten(
+    sample_git_repo: Path, config_dir: Path
+) -> None:
+    engine, remote = _synced_paper(sample_git_repo, config_dir)
+    main = sample_git_repo / "main.tex"
+    main.write_text("ONE local\ntwo\nthree\nfour\nfive\n", encoding="utf-8")
+    typed = b"one\ntwo\nthree\nfour\nFIVE typed\n"
+    _meanwhile(engine.overleaf, "edit", 1, lambda: remote.update({"main.tex": typed}))
+
+    report = engine.sync_bidirectional(push_github=False)
+
+    merged = "ONE local\ntwo\nthree\nfour\nFIVE typed\n"
+    assert report.status == "synced" and report.changed_on_overleaf == [], report.message
+    assert remote["main.tex"] == merged.encode() and main.read_text("utf-8") == merged
+    assert "main.tex" in report.pushed_files
+
+
+def test_overlapping_text_typed_during_a_sync_is_a_conflict(
+    sample_git_repo: Path, config_dir: Path
+) -> None:
+    engine, remote = _synced_paper(sample_git_repo, config_dir)
+    main = sample_git_repo / "main.tex"
+    main.write_text("ONE local\ntwo\nthree\nfour\nfive\n", encoding="utf-8")
+    typed = b"ONE typed\ntwo\nthree\nfour\nfive\n"
+    _meanwhile(engine.overleaf, "edit", 1, lambda: remote.update({"main.tex": typed}))
+
+    report = engine.sync_bidirectional(push_github=False)
+
+    assert report.status == "conflict" and report.conflicts == ["main.tex"]
+    assert remote["main.tex"] == typed
+    assert main.read_text("utf-8").startswith("ONE local\n")
+
+
+def test_endless_typing_is_reported_and_never_overwritten(
+    sample_git_repo: Path, config_dir: Path
+) -> None:
+    engine, remote = _synced_paper(sample_git_repo, config_dir)
+    main = sample_git_repo / "main.tex"
+    main.write_text("ONE local\ntwo\nthree\nfour\nfive\n", encoding="utf-8")
+    keys = iter("abcdefgh")
+    _meanwhile(
+        engine.overleaf,
+        "edit",
+        0,
+        lambda: remote.update({"main.tex": remote["main.tex"] + next(keys).encode()}),
+    )
+
+    report = engine.sync_bidirectional(push_github=False)
+
+    assert report.status == "synced" and report.changed_on_overleaf == ["main.tex"]
+    assert "edited on Overleaf during the sync" in report.message
+    assert remote["main.tex"].startswith(b"one\n") and remote["main.tex"].endswith(b"abc")
+    assert main.read_text("utf-8").startswith("ONE local\n")
+
+
+@pytest.mark.parametrize("what", ["figure replaced", "removed file edited"])
+def test_a_file_changed_during_a_sync_is_not_replaced_or_deleted(
+    sample_git_repo: Path, config_dir: Path, what: str
+) -> None:
+    engine, remote = _synced_paper(sample_git_repo, config_dir)
+    if what == "figure replaced":
+        name, theirs = "plot.png", b"PNG theirs"
+        (sample_git_repo / name).write_bytes(b"PNG mine")
+    else:
+        name, theirs = "old.tex", b"old but edited\n"
+        (sample_git_repo / name).unlink()
+    # The first download is the merge's; the second is the look right before writing.
+    _meanwhile(engine.overleaf, "zip", 2, lambda: remote.update({name: theirs}))
+
+    report = engine.sync_bidirectional(push_github=False)
+
+    assert report.status == "conflict" and report.conflicts == [name], report.message
+    assert remote[name] == theirs
+
+
+def test_one_way_push_leaves_text_typed_meanwhile_unless_forced(
+    sample_git_repo: Path, config_dir: Path
+) -> None:
+    engine, remote = _synced_paper(sample_git_repo, config_dir)
+    main = sample_git_repo / "main.tex"
+    main.write_text("ONE local\ntwo\nthree\nfour\nfive\n", encoding="utf-8")
+    typed = b"one\ntwo\nthree\nfour\nFIVE typed\n"
+    _meanwhile(engine.overleaf, "edit", 1, lambda: remote.update({"main.tex": typed}))
+
+    assert engine.mirror_push() == []
+    assert engine.changed_on_overleaf == ["main.tex"] and remote["main.tex"] == typed
+
+    assert engine.sync_bidirectional(push_github=False).status == "synced"
+    assert remote["main.tex"] == b"ONE local\ntwo\nthree\nfour\nFIVE typed\n"
+
+    remote["main.tex"] = b"theirs\n"
+    engine.mirror_push(force=True)
+    assert remote["main.tex"] == main.read_bytes()
+
+
+def test_a_document_deleted_on_overleaf_meanwhile_is_not_recreated(sample_git_repo: Path) -> None:
+    remote: dict[str, bytes] = {}
+    client = _remote_server(remote, set())
+    seen = {"main.tex": b"was there\n"}
+
+    assert client.push("ol", sample_git_repo, files=["main.tex"], expected=seen) == []
+    assert client.stale == ["main.tex"] and remote == {}
 
 
 @pytest.mark.parametrize("synced_before", [True, False])

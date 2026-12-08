@@ -33,6 +33,7 @@ from leafgit.overleaf_wrapper import (
 from leafgit.registry import ProjectRegistry
 
 OVERLEAF_BRANCH = "leafgit/overleaf-remote"
+STALE_RETRIES = 2  # extra rounds when Overleaf is edited while a sync writes to it
 
 
 class SyncState(BaseModel):
@@ -103,6 +104,10 @@ def compute_file_hashes(repo_root: Path) -> dict[str, str]:
     return hashes
 
 
+def _read_files(root: Path, rels: list[str]) -> dict[str, bytes]:
+    return {rel: path.read_bytes() for rel in rels if (path := root / rel).is_file()}
+
+
 class SyncEngine:
     """Coordinates 3-way Git merge + incremental SHA-256 sync with Overleaf."""
 
@@ -129,6 +134,8 @@ class SyncEngine:
         self.verified = True
         # Overleaf's hash of each Git-ignored file the last download also found here.
         self._ignored_on_remote: dict[str, str] = {}
+        self._seen: dict[str, bytes] = {}  # Overleaf's files at the last download of a sync
+        self.stale: list[str] = []  # changed there while syncing: not overwritten
         self.deleted_any = False
         self.state_path = self.repo_path / ".leafgit" / "sync_state.json"
 
@@ -204,7 +211,9 @@ class SyncEngine:
             and (self.repo_path / rel).is_file()
         }
 
-    def _remote_hashes(self, wanted: set[str]) -> dict[str, str]:
+    def _remote_hashes(
+        self, wanted: set[str], contents: dict[str, bytes] | None = None
+    ) -> dict[str, str]:
         """Download Overleaf and hash its files, including any of `wanted` it holds."""
         with tempfile.TemporaryDirectory(prefix="leafgit_verify_") as tmp:
             self.overleaf.pull(self.overleaf_id, Path(tmp), mirror=False)
@@ -212,7 +221,21 @@ class SyncEngine:
             for rel in wanted - set(remote):
                 if (path := Path(tmp) / rel).is_file():
                     remote[rel] = _file_hash(path, path.read_bytes())
+            if contents is not None:
+                contents.update(_read_files(Path(tmp), list(remote)))
         return remote
+
+    def _moved(self, rels: list[str]) -> set[str]:
+        """Which of these files Overleaf no longer holds as this sync downloaded them."""
+        if not rels:
+            return set()
+        now = self._remote_hashes(set(rels))
+        return {
+            rel
+            for rel in rels
+            if now.get(rel)
+            != (_file_hash(Path(rel), self._seen[rel]) if rel in self._seen else None)
+        }
 
     def _unverified(self, hashes: dict[str, str]) -> list[str]:
         """Download Overleaf again and list local files it does not hold as they are here.
@@ -267,6 +290,7 @@ class SyncEngine:
         try:
             pulled = self._pull_keeping_crlf()
             self._note_remote_copies(ignored, pulled)
+            self._seen = _read_files(self.repo_path, pulled)
             # Never commit locally ignored paths on the tracking branch, or the merge refuses them.
             for rel in ignored:
                 (self.repo_path / rel).unlink(missing_ok=True)
@@ -439,14 +463,24 @@ class SyncEngine:
             for rel in _changed_since(prev_hashes, curr_hashes, remote)
             if rel not in self.changed_on_overleaf
         ]
-        pushed = (
-            self.overleaf.push(self.overleaf_id, self.repo_path, files=changed, mirror=False)
-            if changed
-            else []
+        # An upload replaces a file whatever it holds, so look at Overleaf again first.
+        stale = self._moved(
+            [r for r in changed if r in remote and Path(r).suffix.lower() not in TEXT_SUFFIXES]
         )
+        changed = [rel for rel in changed if rel not in stale]
+        pushed: list[str] = []
+        if changed:
+            pushed = self.overleaf.push(
+                self.overleaf_id,
+                self.repo_path,
+                files=changed,
+                mirror=False,
+                expected=self._seen,
+            )
+            stale |= set(getattr(self.overleaf, "stale", []))
 
         unsynced: list[str] = list(getattr(self.overleaf, "skipped", []))
-        for rel in [*unsynced, *self.changed_on_overleaf]:
+        for rel in [*unsynced, *self.changed_on_overleaf, *stale]:
             curr_hashes.pop(rel, None)  # retry on the next sync
         # The mirror never deletes local-only files, so failing to send one is harmless.
         unsynced = [r for r in unsynced if r in remote or not is_local_only(r)]
@@ -461,14 +495,18 @@ class SyncEngine:
             if path in seen
             and path not in curr_hashes
             and path not in unsynced
+            and path not in stale
             and not is_ignored_path(path)
         ]
         absent = [p for p in remote if p not in curr_hashes and not is_ignored_path(p)]
         ignored = self._git_ignored(absent)
         self.ignored_on_overleaf = sorted(ignored)
         deleted: list[str] = []
+        edited = self._moved([path for path in gone if path not in ignored])
+        stale |= edited
+        self.stale = sorted(stale)
         for remote_path in gone:
-            if remote_path in ignored:
+            if remote_path in ignored or remote_path in edited:
                 continue
             args = OverleafClient.delete_args(self.overleaf_id, remote[remote_path])
             if args is None:
@@ -476,7 +514,7 @@ class SyncEngine:
                 continue
             self.overleaf._run(args)
             deleted.append(remote_path)
-        return pushed, sorted(deleted), curr_hashes, sorted(unsynced)
+        return pushed, sorted(deleted), curr_hashes, sorted({*unsynced, *stale})
 
     def _lock(self) -> FileLock:
         # Web requests, the daemon and the CLI all switch branches: allow one sync per repo.
@@ -648,18 +686,26 @@ class SyncEngine:
         with self._lock():
             self._ensure_gitignore_leafgit()
             # Overleaf first: if it cannot be read, nothing may be sent.
-            remote = self._remote_hashes(set(compute_file_hashes(self.repo_path)))
+            seen: dict[str, bytes] = {}
+            remote = self._remote_hashes(set(compute_file_hashes(self.repo_path)), seen)
             local = self._local_hashes()
             base = self._merged_base()
             blocked = set() if force else self._changed_on_overleaf(base, local, remote)
             due = sorted(r for r, d in local.items() if remote.get(r) != d and r not in blocked)
             files: list[str] = []
             skipped: list[str] = []
+            stale: set[str] = set()
             self.too_large = []
             if due:
                 files = self.overleaf.push(
-                    self.overleaf_id, self.repo_path, files=due, mirror=False
+                    self.overleaf_id,
+                    self.repo_path,
+                    files=due,
+                    mirror=False,
+                    expected=None if force else seen,
                 )
+                stale = set(getattr(self.overleaf, "stale", []))
+                blocked |= stale
                 skipped = list(getattr(self.overleaf, "skipped", []))
                 self.too_large = list(getattr(self.overleaf, "too_large", []))
             self.changed_on_overleaf = sorted(blocked)
@@ -695,9 +741,16 @@ class SyncEngine:
     def sync_bidirectional(self, push_github: bool = True) -> SyncReport:
         """Perform 3-way Git merge between local branch and Overleaf, then incremental push."""
         with self._lock():
-            return self._sync_locked(push_github)
+            report = self._sync_locked(push_github, None)
+            for _ in range(STALE_RETRIES):
+                if report.status != "synced" or not self.stale or not self.verified:
+                    break
+                # Overleaf was edited under us: download it again, merge, and send the rest.
+                report = self._sync_locked(push_github, report)
+            return report
 
-    def _sync_locked(self, push_github: bool) -> SyncReport:
+    def _sync_locked(self, push_github: bool, earlier: SyncReport | None) -> SyncReport:
+        self.stale = []
         self._ensure_gitignore_leafgit()
         user_branch = self.git.status().branch
         if user_branch in ("HEAD", OVERLEAF_BRANCH):
@@ -724,6 +777,7 @@ class SyncEngine:
             verified = True
         except OverleafError:
             missing, verified = [], False
+        self.verified = verified
         for rel in missing:
             del hashes[rel]  # push it again next time
         unsynced = sorted({*unsynced, *missing})
@@ -736,10 +790,15 @@ class SyncEngine:
                 self.git.push(branch=user_branch)
         large = [r for r in getattr(self.overleaf, "too_large", []) if r in unsynced]
         changed, leaked = self.changed_on_overleaf, self.ignored_on_overleaf
+        unsynced = [r for r in unsynced if r not in self.stale]
+        if earlier:
+            pulled = sorted({*earlier.pulled_files, *pulled})
+            pushed = sorted({*earlier.pushed_files, *pushed})
+            deleted = sorted({*earlier.deleted_remote, *deleted})
         report = SyncReport(
             status="synced",
             project=self.project_name,
-            changed_on_overleaf=changed,
+            changed_on_overleaf=sorted({*changed, *self.stale}),
             ignored_on_overleaf=leaked,
             pulled_files=pulled,
             pushed_files=pushed,
@@ -753,6 +812,12 @@ class SyncEngine:
                     f"; CONFLICT, changed on Overleaf and not overwritten: {', '.join(changed)} "
                     "(take theirs: delete the local file and sync; keep yours: push --force)"
                     if changed
+                    else ""
+                )
+                + (
+                    "; edited on Overleaf during the sync and not overwritten "
+                    f"(sync again): {', '.join(self.stale)}"
+                    if self.stale
                     else ""
                 )
                 + (

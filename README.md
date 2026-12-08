@@ -1,130 +1,151 @@
-# 🍃 LeafGit (`lgit`)
+# LeafGit (`lgit`)
 
-**Local-first LaTeX authoring, GitHub version control, and Overleaf Free sync platform** — packaged inside a rootless **Podman Container** with:
+**Local-first LaTeX authoring, GitHub version control, and Overleaf Free sync platform** — packaged as a Fedora RPM wrapping a rootless **Podman Quadlet** container with:
 
-1. **CLI (`lgit`)**: Manage multiple local GitHub LaTeX paper repos, auto-backup Git commits before Overleaf pulls, compile locally with TeX Live, and sync bidirectionally with Overleaf Free (powered by [`dylantmoore/overleaf-cli`](https://github.com/dylantmoore/overleaf-cli)).
-2. **MCP Server (`FastMCP` over `stdio`)**: Lets AI Agents (Claude Code, Antigravity) read/write `.tex`/`.bib` files, compile locally and inspect structured TeX diagnostics, commit/push to GitHub, and pull/push Overleaf.
-3. **Web IDE & Sync Dashboard (`FastAPI` + `WebSocket`)**:
-   - **Tab 1 — LaTeX IDE & PDF**: Overleaf-style split pane (file tree + CodeMirror 6 editor + live PDF preview + `Ctrl+S` save & compile + Find/Grep/Replace + error diagnostics).
-   - **Tab 2 — Git & Sync Monitor**: 3-Way Git <-> Overleaf sync, worktree parity, GitTree graph, commit/push form, and real-time WebSocket event feed.
-   - **Tab 3 — MCP Server Playground**: 30 official Dual-Mode MCP tools (`stdio` + `/mcp/sse`).
-   - **Tab 4 — Visual Reference Manager**: Google Scholar BibTeX sync/normalizer, Semantic Scholar / Crossref enrichment, `pypdf` paper reader & citation verifier.
-   - **Tab 5 — AI Sessions & Live Model Pool**: Claude Web / Antigravity-style multimodal chat (paste images, drag-drop files, live Model Pool for Claude / Antigravity / Codex, Remote Web Sessions & interactive PTY terminal).
-   - **Tab 6 — PaperOrchestra, Skills & Reviewer Revision Matrix**: 5-stage scientific writing pipeline, `.paper_materials/` & `skills/` Overleaf isolation, standalone TikZ `images/` generator, and 4-column Point-by-Point Revision Matrix.
+1. **CLI (`leafgit` / `lgit`)**: Manage the container (`leafgit`), register local Git paper repos (`lgit register`), compile locally with TeX Live, lint/initialize repo layouts (`lgit repo init` / `check`), and run safe 3-way Git <-> Overleaf Free sync (powered by [`dylantmoore/overleaf-cli`](https://github.com/dylantmoore/overleaf-cli)).
+2. **MCP Server (`FastMCP`, 55 tools)**: Serves Streamable HTTP (`/mcp`, `/mcp/http`), SSE (`/mcp/sse`), and `stdio` so AI agents (Claude Code, Antigravity, Codex) can read/write `.tex`/`.bib`, compile locally, check repo layout, commit/push to GitHub, and sync with Overleaf.
+3. **Web IDE & Sync Dashboard (`FastAPI` + `WebSocket`, 7 Tabs)**: LaTeX IDE + live PDF preview, 3-Way Git & Overleaf Sync Monitor, MCP Playground, Visual Reference Manager (Google/Semantic Scholar), AI Sessions & Live Model Pool, PaperOrchestra / Skills / Reviewer Revision Matrix, and NotebookLM 3-Pane Studio.
 
-> **📖 Tài liệu hướng dẫn sử dụng đầy đủ (kèm 9 ảnh chụp màn hình & sổ tay CLI `lgit`):** xem tại **[`docs/USER_GUIDE.md`](docs/USER_GUIDE.md)**.
+> **Documentation:**
+> - System architecture (Vietnamese): [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md)
+> - Full User Guide (Vietnamese, with screenshots & CLI reference): [`docs/USER_GUIDE.md`](docs/USER_GUIDE.md)
+> - Standard Paper & Thesis Repository Layout (Vietnamese): [`docs/PROJECT_LAYOUT.md`](docs/PROJECT_LAYOUT.md)
+> - Instructions for AI agents writing papers: [`AGENT.md`](AGENT.md)
 
 ---
 
-## 1. Build & Run with Rootless Podman
+## 1. Install (Fedora RPM — Recommended)
 
-### Build the Container Image
+Download the `.noarch.rpm` from the latest [GitHub Release](https://github.com/Duy-Huan/leafgit/releases) and install it on your Fedora host (requires `podman` and `python3`):
 
 ```bash
-podman build -t localhost/leafgit:latest -f Containerfile .
+sudo dnf install ./leafgit-*.noarch.rpm
 ```
 
-> **Fedora NVMe storage tip:** The image uses `texlive-scheme-medium` + IEEE/ACM/Elsevier/BibLaTeX/Biber packages (~1.8 GB instead of ~6 GB for `texlive-full`). If your root partition is small, configure Podman `graphroot` on `/mnt/nvme1n1p1/` in `~/.config/containers/storage.conf`.
+If you run AI CLIs inside a Fedora **Toolbx** container (e.g. `ai-agents`), create two symlinks inside that Toolbx once so `leafgit` and `lgit` forward to the host via `flatpak-spawn --host`:
 
-### Mount Multiple Paper Repositories (`docker-compose.yml`)
-
-Edit `docker-compose.yml` to mount any host folders containing your local GitHub LaTeX repos:
-
-```yaml
-volumes:
-  - /mnt/nvme1n1p1/papers:/workspace/papers:Z
-  - /home/user/thesis-repo:/workspace/thesis:Z
+```bash
+sudo ln -s /run/host/usr/bin/leafgit /usr/local/bin/leafgit
+sudo ln -s /run/host/usr/bin/lgit /usr/local/bin/lgit
 ```
 
-Podman does not create missing bind-mount sources, so create them once (`~/.gitconfig` and `~/.ssh` must exist too):
+> **Maintainer note:** On first release, set the GitHub Container Registry package (`ghcr.io/duy-huan/leafgit`) visibility to **Public** once in GitHub package settings so users can pull the image without authenticating to GHCR.
+
+---
+
+## 2. Start & Manage LeafGit
+
+```bash
+leafgit up           # Generate mounts, start container & host bridge
+leafgit status       # Container state, Web UI/MCP health, registered repos
+leafgit logs -f      # Follow container logs
+leafgit update       # Pull ghcr.io/duy-huan/leafgit:latest and restart
+leafgit down         # Stop container and bridge units
+leafgit mcp-config   # Print MCP config snippets for Claude Code & Antigravity
+```
+
+- **Web UI:** `http://127.0.0.1:8080`
+- **MCP (Streamable HTTP):** `http://127.0.0.1:8090/mcp`
+- `leafgit status` shows **container** status; `lgit status` (or `leafgit -- status`) shows the active **paper's** Git and Overleaf status.
+
+### Register & Inspect Paper Repositories
+
+Only explicitly registered Git repositories are mounted into the container. Run `lgit register` inside each paper repo (or use **Open Project…** in the Web UI):
+
+```bash
+cd ~/papers/my-paper
+lgit register --name my-paper --overleaf-id <OVERLEAF_PROJECT_ID>
+lgit ps               # List registered projects (state, branch, changes, Overleaf link, path; * = active)
+lgit ps --json        # Machine-readable project list for scripts and AI agents
+# Pick the paper's existing Overleaf project / NotebookLM notebook; the choice is locked
+lgit link overleaf -p my-paper
+lgit link notebooklm -p my-paper
+# Later, to stop mounting a repo (files on disk are untouched):
+lgit unregister
+```
+
+Registering or unregistering updates `~/.config/containers/systemd/leafgit.container.d/mounts.conf` and **restarts the container** (waiting for any active sync lock to finish). Registered repos must be Git repositories (or Git worktrees) under `$HOME` or `/mnt`, with no spaces/special characters, no hidden parent directories, and on a SELinux-labelled filesystem (`btrfs`, `ext2`, `ext3`, `ext4`, or `xfs`) when SELinux is enforcing.
+
+---
+
+## 3. Sign In (GitHub, Overleaf, NotebookLM)
+
+Open **🔐 Accounts** in the top bar of the Web UI (`http://127.0.0.1:8080`):
+
+- **GitHub:** Uses **`gh auth login` only** (no Personal Access Tokens anywhere). Click **Sign in with Firefox** in the Accounts modal to start the device flow (opens Firefox to `https://github.com/login/device` and shows the one-time code), or run:
+  ```bash
+  lgit auth github          # Sign in via gh device flow
+  lgit auth github --logout # Sign out
+  ```
+- **Overleaf & NotebookLM:** Click **Sign in with Firefox** in the Accounts modal. LeafGit opens Firefox with an isolated profile (`~/.local/share/leafgit/firefox`), verifies the session, and imports cookies without touching your personal browser profile.
+  - For Overleaf, pasting an `overleaf_session2` cookie manually in the Web UI or via `lgit auth overleaf --cookie "overleaf_session2=..."` still works.
+
+---
+
+## 4. Repository Layout & Sync Rules
+
+Initialize or verify a paper or thesis repository layout at any time:
+
+```bash
+lgit repo init --title "My Paper"              # or --type thesis (never overwrites existing files)
+lgit repo check                                # check layout rules; --strict fails on warnings too
+lgit repo init-lfs                             # configure Git LFS for .paper_materials/ and others/
+```
+
+**What goes to GitHub vs Overleaf:**
+
+- **Git-ignored files** never go to Overleaf — **except** PDF figures included by `\includegraphics` (e.g. `images/fig1.pdf`).
+- **`others/`**, **`.paper_materials/`**, **`skills/`**, **`.claude/`**, **`AGENT.md`**, **`AGENTS.md`**, and **`CLAUDE.md`** never go to Overleaf.
+- All of the above (except Git-ignored files) **do** go to GitHub.
+
+See [`docs/PROJECT_LAYOUT.md`](docs/PROJECT_LAYOUT.md) for the full paper/thesis tree and every `lgit repo check` rule.
+
+---
+
+## 5. MCP Integration (Claude Code / Antigravity)
+
+Run `leafgit mcp-config` to print the exact configuration for your client:
+
+- **Claude Code:**
+  ```bash
+  claude mcp add --transport http leafgit "http://127.0.0.1:8090/mcp?agent=claude"
+  ```
+- **Antigravity (`agy`):** add to `mcp_config.json`:
+  ```json
+  {
+    "mcpServers": {
+      "leafgit": {
+        "type": "http",
+        "url": "http://127.0.0.1:8090/mcp?agent=agy"
+      }
+    }
+  }
+  ```
+
+---
+
+## 6. Uninstall
+
+```bash
+leafgit down
+sudo dnf remove leafgit
+podman rmi ghcr.io/duy-huan/leafgit:latest
+```
+
+Your paper repositories and `~/.config/leafgit` are left untouched. If you created Toolbx symlinks, remove `/usr/local/bin/leafgit` and `/usr/local/bin/lgit` inside the Toolbx container.
+
+---
+
+## 7. Local Development & Testing
+
+For development, `docker-compose.yml` builds `Containerfile` locally and mounts `./papers` (Web UI & MCP on `http://localhost:8765`):
 
 ```bash
 mkdir -p ~/.config/leafgit ~/.config/overleaf-cli ./papers
+podman-compose up -d --build
 ```
 
-Start the container in the background (exposes Web UI on port `8765`):
-
-```bash
-podman-compose up -d
-```
-
-Open `http://localhost:8765` in your browser.
-
----
-
-## 2. Authenticate Overleaf Free (`overleaf_session2` Cookie)
-
-1. Sign in to [overleaf.com](https://www.overleaf.com) in your browser.
-2. Open DevTools → **Application** (Chrome) or **Storage** (Firefox) → **Cookies** → `https://www.overleaf.com`.
-3. Copy the value of `overleaf_session2` (starts with `s%3A...`).
-4. Save it via CLI (inside container) or in **Tab 2 (Git & Sync Monitor)** of the Web UI:
-
-```bash
-podman exec -it leafgit lgit login --cookie "overleaf_session2=s%3A..."
-```
-
----
-
-## 3. CLI (`lgit`) Quick Reference
-
-```bash
-# Register multiple local GitHub LaTeX repositories
-lgit project add icml2026 /workspace/papers/icml2026 --overleaf-id 65f0a1b2c3d4e5f6a7b8c9d0 --engine pdflatex
-lgit project add thesis   /workspace/thesis          --overleaf-id 65f0a1b2c3d4e5f6a7b8c9d1 --engine xelatex
-
-# List & switch active project
-lgit project list
-lgit project use icml2026
-
-# Check Overleaf session & Git status
-lgit status
-
-# Compile locally with TeX Live
-lgit compile
-
-# Pull from Overleaf (auto-creates Git safety backup commit first)
-lgit pull
-
-# Commit, push to GitHub, and push to Overleaf
-lgit push -m "Refine methodology section"
-
-# Bidirectional sync
-lgit sync --direction both -m "Sync paper"
-
-# Start Web IDE & Sync Dashboard
-lgit ui --host 0.0.0.0 --port 8765
-
-# Start FastMCP stdio server
-lgit mcp
-```
-
----
-
-## 4. MCP Integration (Claude Code / Antigravity)
-
-Add `leafgit` to your MCP client configuration (e.g. `.mcp.json` or Claude Code settings) so AI Agents can run tools inside the running Podman container:
-
-```json
-{
-  "mcpServers": {
-    "leafgit": {
-      "command": "podman",
-      "args": ["exec", "-i", "leafgit", "lgit", "mcp"]
-    }
-  }
-}
-```
-
-### Available MCP Tools
-- `list_projects` / `switch_project`
-- `read_latex_file` / `write_latex_file`
-- `compile_project`
-- `git_status_and_diff` / `git_commit_and_push`
-- `sync_pull_overleaf` / `sync_push_overleaf`
-
----
-
-## 5. Local Development & Testing (TDD, 100% Coverage)
+Run checks and tests locally (100% coverage across `leafgit/` and `packaging/`):
 
 ```bash
 python3 -m venv .venv
@@ -133,6 +154,6 @@ pip install -e ".[dev]"
 
 ruff check .
 ruff format --check .
-mypy leafgit
+mypy leafgit packaging/leafgit_host.py
 pytest
 ```

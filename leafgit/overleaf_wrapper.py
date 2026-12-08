@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import re
 import stat
 import subprocess
@@ -74,6 +75,16 @@ _READ_ONLY = {"projects", "files", "tree", "read", "zip"}
 
 # Overleaf refuses longer documents, leaving an empty one behind.
 MAX_DOC_CHARS = 2 * 1024 * 1024
+DATA_DIR = "others"  # data of a project, at its top level: kept in Git, never on Overleaf
+AGENT_NOTES = {"AGENT.md", "AGENTS.md", "CLAUDE.md"}  # for agents, not for co-authors
+
+
+def _is_private(parts: tuple[str, ...]) -> bool:
+    """Whether sync never reads or writes this repo path."""
+    if len(parts) == 1 and parts[0] in AGENT_NOTES:
+        return True
+    return bool(parts) and (parts[0] == DATA_DIR or any(part in IGNORED_DIRS for part in parts))
+
 
 _GRAPHICS_RE = re.compile(r"\\includegraphics\*?\s*(?:\[[^\]]*\])?\s*\{([^}]+)\}")
 _GRAPHICSPATH_RE = re.compile(r"\\graphicspath\s*\{((?:\s*\{[^}]*\})+)\s*\}")
@@ -86,7 +97,7 @@ def is_ignored_path(rel_posix: str) -> bool:
     """Return True for paths intentionally excluded from Overleaf sync."""
     rel = Path(rel_posix)
     return (
-        any(part in IGNORED_DIRS for part in rel.parts)
+        _is_private(rel.parts)
         or rel.name.endswith(".synctex.gz")
         or rel.suffix.lower() in IGNORED_SUFFIXES
     )
@@ -98,7 +109,7 @@ def referenced_pdfs(root: Path) -> set[str]:
     sources = [
         (path, _COMMENT_RE.sub("", path.read_text(encoding="utf-8", errors="replace")))
         for path in root.rglob("*.tex")
-        if path.is_file() and not any(p in IGNORED_DIRS for p in path.relative_to(root).parts)
+        if path.is_file() and not _is_private(path.relative_to(root).parts)
     ]
     prefixes = [""]
     for _, text in sources:
@@ -115,7 +126,7 @@ def referenced_pdfs(root: Path) -> set[str]:
                     target = (base / prefix / wanted).resolve()
                     if target.is_relative_to(root) and target.is_file():
                         rel = target.relative_to(root)
-                        if not any(part in IGNORED_DIRS for part in rel.parts):
+                        if not _is_private(rel.parts):
                             found.add(rel.as_posix())
     return found
 
@@ -134,6 +145,10 @@ def withheld_files(root: Path) -> set[str]:
         check=False,
     )
     if proc.returncode != 0:
+        dot_git = root / ".git"
+        if dot_git.is_file() or (dot_git / "HEAD").is_file():
+            # A repository Git cannot read: sending anything could send a secret.
+            raise OverleafCommandError(f"git ls-files failed: {proc.stderr[:200]}")
         return set()  # not a Git repository
     found: set[str] = set()
     for entry in filter(None, proc.stdout.split("\0")):
@@ -162,7 +177,9 @@ def _redact_cmd(cmd: list[str]) -> list[str]:
 def is_local_only(rel_posix: str) -> bool:
     """Repository files Overleaf does not keep; mirroring a snapshot must not delete them."""
     parts = Path(rel_posix).parts
-    return any(part.startswith(".") for part in parts) or rel_posix in {"README.md", "LICENSE"}
+    if any(part.startswith(".") for part in parts) or parts[:1] == (DATA_DIR,):
+        return True
+    return rel_posix in {"README.md", "LICENSE", *AGENT_NOTES}
 
 
 def _validate_project_id(project_id: str) -> str:
@@ -198,12 +215,16 @@ class OverleafCommandError(OverleafError):
 class OverleafClient:
     """Subprocess wrapper for the `overleaf` CLI (dylantmoore/overleaf-cli)."""
 
-    def __init__(self, binary: str = "overleaf", timeout: int = 120) -> None:
+    def __init__(
+        self, binary: str = "overleaf", timeout: int = 120, home: Path | None = None
+    ) -> None:
         self.binary = binary
+        self.home = home  # where overleaf-cli keeps its session, when not the real home
         self.timeout = timeout
         self.skipped: list[str] = []  # files the last push could not place
         self.folders: dict[str, str] = {}  # folder path -> id, from the last list_files()
         self.too_large: list[str] = []  # documents the last push left out for their size
+        self.stale: list[str] = []  # changed on Overleaf since the caller read them
 
     def _run(self, args: list[str], stdin: str | None = None) -> str:
         for _ in range(_CONNECT_ATTEMPTS - 1):
@@ -225,6 +246,7 @@ class OverleafClient:
                 input=stdin,
                 timeout=self.timeout,
                 check=False,
+                env={**os.environ, "HOME": str(self.home)} if self.home else None,
             )
         except FileNotFoundError as exc:
             raise OverleafCommandError(
@@ -338,7 +360,7 @@ class OverleafClient:
             reverse=True,
         ):
             rel_parts = directory.relative_to(root).parts
-            if any(part in IGNORED_DIRS for part in rel_parts):
+            if _is_private(rel_parts):
                 continue
             if not any(directory.iterdir()):
                 directory.rmdir()
@@ -368,7 +390,7 @@ class OverleafClient:
                     if stat.S_ISLNK(info.external_attr >> 16):
                         raise OverleafCommandError(f"Unsafe symlink in archive: {info.filename}")
                     rel_parts = Path(info.filename).parts
-                    if any(part in IGNORED_DIRS for part in rel_parts):
+                    if _is_private(rel_parts):
                         continue
                     target = (dest_root / info.filename).resolve()
                     if not target.is_relative_to(dest_root):
@@ -434,7 +456,27 @@ class OverleafClient:
             only_remote=only_remote,
         )
 
-    def _send(self, project_id: str, local_file: Path, rel_posix: str, exists: bool) -> bool:
+    def _edit(self, project_id: str, rel_posix: str, content: str, known: bytes | None) -> None:
+        """Replace a document's text, only if it still holds `known` when that is given."""
+        args = ["edit", project_id, rel_posix]
+        # stdin, because argv rejects arguments larger than 128 KiB
+        if known is None:
+            self._run(args, stdin=content)
+            return
+        with tempfile.NamedTemporaryFile(prefix="leafgit_expect_") as expect:
+            expect.write(known)
+            expect.flush()
+            # Added by container/patch_overleaf_cli.py, which checks before it writes.
+            self._run([*args, "--expect-file", expect.name], stdin=content)
+
+    def _send(
+        self,
+        project_id: str,
+        local_file: Path,
+        rel_posix: str,
+        exists: bool,
+        known: bytes | None = None,
+    ) -> bool:
         """Create or replace one remote file; False if Overleaf cannot take it."""
         is_text = local_file.suffix.lower() in TEXT_SUFFIXES
         content = ""
@@ -460,8 +502,7 @@ class OverleafClient:
             return self._upload(project_id, local_file, parent)
         if not exists:
             self._run(["create-doc", project_id, name, *parent])
-        # stdin, because argv rejects arguments larger than 128 KiB
-        self._run(["edit", project_id, rel_posix], stdin=content)
+        self._edit(project_id, rel_posix, content, known)
         return True
 
     def push(
@@ -470,8 +511,13 @@ class OverleafClient:
         src_dir: Path,
         files: list[str] | None = None,
         mirror: bool = True,
+        expected: dict[str, bytes] | None = None,
     ) -> list[str]:
-        """Push local LaTeX and asset files to Overleaf, mirroring deletions when mirror=True."""
+        """Push local LaTeX and asset files to Overleaf, mirroring deletions when mirror=True.
+
+        `expected` holds what the caller last read from Overleaf. A document that no longer
+        matches it, or a file deleted there since, is left alone and listed in `stale`.
+        """
         clean_id = _validate_project_id(project_id)
         src_root = src_dir.resolve()
         remote_files = self.list_files(clean_id)
@@ -481,6 +527,7 @@ class OverleafClient:
 
         self.skipped = []
         self.too_large = []
+        self.stale = []
         local_files = self._collect_local_files(src_root, files)
         withheld: set[str] = set()
         if files is None:
@@ -494,9 +541,18 @@ class OverleafClient:
         for local_file in local_files:
             rel_posix = local_file.relative_to(src_root).as_posix()
             local_rel_set.add(rel_posix)
+            exists = rel_posix in remote_by_path
+            if expected is not None and not exists and rel_posix in expected:
+                self.stale.append(rel_posix)  # deleted there: do not bring it back
+                continue
+            # A document the caller has not seen must still be empty.
+            known = None if expected is None else expected.get(rel_posix, b"")
             try:
-                sent = self._send(clean_id, local_file, rel_posix, rel_posix in remote_by_path)
+                sent = self._send(clean_id, local_file, rel_posix, exists, known)
             except OverleafCommandError as exc:
+                if "CHANGED_ON_OVERLEAF" in str(exc):
+                    self.stale.append(rel_posix)
+                    continue
                 raise OverleafCommandError(f"{rel_posix}: {exc}") from exc
             if not sent:
                 self.skipped.append(rel_posix)
