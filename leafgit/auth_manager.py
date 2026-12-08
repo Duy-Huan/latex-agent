@@ -49,6 +49,11 @@ class AuthManager:
     def _save(self, data: dict[str, Any]) -> None:
         atomic_write_text(self.creds_path, json.dumps(data, indent=2) + "\n", mode=0o600)
 
+    def _git_credentials_path(self) -> Path:
+        """The container points this at a volume so the PAT survives re-creation."""
+        override = os.environ.get("LEAFGIT_GIT_CREDENTIALS", "").strip()
+        return Path(override) if override else self.home_dir / ".git-credentials"
+
     def _set_git_config(self, key: str, value: str) -> None:
         env = {**os.environ, "HOME": str(self.home_dir)}
         try:
@@ -96,7 +101,7 @@ class AuthManager:
         }
         self._save(data)
 
-        git_creds = self.home_dir / ".git-credentials"
+        git_creds = self._git_credentials_path()
         existing_lines = (
             git_creds.read_text(encoding="utf-8", errors="replace").splitlines()
             if git_creds.is_file()
@@ -107,7 +112,10 @@ class AuthManager:
         filtered.append(cred_line)
         atomic_write_text(git_creds, "\n".join(filtered) + "\n", mode=0o600)
 
-        self._set_git_config("credential.helper", "store")
+        helper = "store"
+        if git_creds != self.home_dir / ".git-credentials":
+            helper = f"store --file={git_creds}"
+        self._set_git_config("credential.helper", helper)
         if username.strip():
             self._set_git_config("user.name", username.strip())
         if clean_email:
@@ -126,7 +134,7 @@ class AuthManager:
         data = self._load()
         data.pop("github", None)
         self._save(data)
-        git_creds = self.home_dir / ".git-credentials"
+        git_creds = self._git_credentials_path()
         if git_creds.is_file():
             kept = [
                 ln

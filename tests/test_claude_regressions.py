@@ -16,6 +16,7 @@ from typer.testing import CliRunner
 
 from leafgit import cli
 from leafgit.agent_sessions import AgentSessionStore
+from leafgit.auth_manager import AuthManager
 from leafgit.compiler import LatexCompiler
 from leafgit.event_bus import EventBus, SyncEvent
 from leafgit.git_ops import GitError, GitManager
@@ -734,3 +735,18 @@ def test_sync_brings_in_commits_pushed_from_another_machine(
         assert (sample_git_repo / "laptop.tex").is_file()
         assert remote["laptop.tex"] == b"from laptop\n"
         _git(laptop, "pull", "origin", "main")
+
+
+def test_github_token_can_be_kept_on_a_volume(
+    tmp_path: Path, config_dir: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    creds = tmp_path / "volume" / "git-credentials"
+    creds.parent.mkdir()
+    monkeypatch.setenv("LEAFGIT_GIT_CREDENTIALS", str(creds))
+    manager = AuthManager(config_dir=config_dir, home_dir=tmp_path)
+    manager.save_github_auth("tok123", username="u")
+    assert "tok123" in creds.read_text(encoding="utf-8")
+    assert creds.stat().st_mode & 0o777 == 0o600
+    assert f"store --file={creds}" in (tmp_path / ".gitconfig").read_text(encoding="utf-8")
+    manager.clear_github_auth()
+    assert "tok123" not in creds.read_text(encoding="utf-8")

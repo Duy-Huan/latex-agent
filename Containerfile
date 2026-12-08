@@ -8,6 +8,8 @@ FROM fedora:41
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     LEAFGIT_CONFIG_DIR=/home/leafgit/.config/leafgit \
+    NOTEBOOKLM_HOME=/home/leafgit/.config/leafgit/notebooklm \
+    LEAFGIT_GIT_CREDENTIALS=/home/leafgit/.config/leafgit/git-credentials \
     LEAFGIT_HOST=0.0.0.0 \
     LEAFGIT_PORT=8765
 
@@ -59,7 +61,10 @@ COPY --chown=leafgit:leafgit pyproject.toml README.md ./
 COPY --chown=leafgit:leafgit leafgit ./leafgit
 
 RUN pip3 install --no-cache-dir --upgrade pip \
-    && pip3 install --no-cache-dir .
+    && pip3 install --no-cache-dir '.[notebooklm]'
+
+# Sign-ins live on the config volume, so they survive re-creating the container
+RUN git config --system credential.helper "store --file=$LEAFGIT_GIT_CREDENTIALS"
 
 USER leafgit
 
