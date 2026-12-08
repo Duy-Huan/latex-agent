@@ -14,7 +14,13 @@ from mcp import ClientSession
 from mcp.client.sse import sse_client
 from mcp.client.streamable_http import streamablehttp_client
 
+from leafgit.agent_sessions import AgentSessionStore
 from leafgit.web.app import create_app
+
+
+def _audited() -> list[tuple[str, str, bool]]:
+    actions = AgentSessionStore().list_actions()
+    return sorted((a.agent_source, a.tool_name, a.success) for a in actions)
 
 
 @pytest.fixture
@@ -64,6 +70,7 @@ async def test_sse_client_can_initialize_and_call_a_tool(
 
     assert "compile_project" in names
     assert is_error is False
+    assert _audited() == [("claude", "list_projects", True)]
 
 
 async def test_streamable_http_client_can_call_a_tool(
@@ -84,6 +91,9 @@ async def test_streamable_http_client_can_call_a_tool(
             await session.initialize()
             tools = await session.list_tools()
             result = await session.call_tool("list_projects", {})
+            failed = await session.call_tool("read_latex_file", {"rel_path": "x", "project": "no"})
+            assert failed.isError
             return "list_projects" in [t.name for t in tools.tools], bool(result.isError)
 
     assert await asyncio.wait_for(talk(), timeout=20) == (True, False)
+    assert _audited() == [("agy", "list_projects", True), ("agy", "read_latex_file", False)]

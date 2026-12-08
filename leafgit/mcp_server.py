@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import time
 from pathlib import Path
 from typing import Any
 
@@ -15,9 +16,50 @@ from leafgit.git_ops import GitManager
 from leafgit.overleaf_wrapper import OverleafClient
 from leafgit.registry import ProjectConfig, ProjectRegistry
 
-mcp = FastMCP("leafgit")
-
 _SENSITIVE_ARG_TOKENS = ("token", "secret", "password", "cookie", "api_key", "auth")
+
+
+def _record_tool_action(
+    tool_name: str,
+    arguments: dict[str, Any],
+    result: Any,
+    summary: str,
+    success: bool,
+    start: float,
+) -> None:
+    """Write one tool call to the audit trail, attributed to the calling agent."""
+    from leafgit.agent_sessions import AgentSessionStore, current_agent_source
+
+    project = result.get("project") if isinstance(result, dict) else None
+    AgentSessionStore().record_tool_action(
+        project=project or arguments.get("project"),
+        agent_source=current_agent_source.get(),
+        tool_name=tool_name,
+        arguments=_redact_arguments(arguments),
+        result_summary=summary,
+        success=success,
+        duration_ms=int((time.monotonic() - start) * 1000),
+    )
+
+
+class _AuditedFastMCP(FastMCP):
+    """FastMCP that audits the calls of MCP clients (stdio, SSE and Streamable HTTP)."""
+
+    async def call_tool(self, name: str, arguments: dict[str, Any]) -> Any:
+        start = time.monotonic()
+        try:
+            result = await super().call_tool(name, arguments)
+        except Exception as exc:
+            _record_tool_action(name, arguments, None, str(exc), False, start)
+            raise
+        # (content blocks, structured result) for annotated tools, content blocks otherwise
+        structured = result[1] if isinstance(result, tuple) else None
+        summary = str(structured if structured is not None else result)[:300]
+        _record_tool_action(name, arguments, structured, summary, True, start)
+        return result
+
+
+mcp = _AuditedFastMCP("leafgit")
 
 
 def _resolve_project(project: str | None = None) -> ProjectConfig:
@@ -1169,42 +1211,15 @@ def get_mcp_tools_manifest() -> list[dict[str, Any]]:
 
 def invoke_mcp_tool(tool_name: str, arguments: dict[str, Any]) -> Any:
     """Invoke a registered LeafGit MCP tool by name with audit logging."""
-    import time
-
-    from leafgit.agent_sessions import AgentSessionStore, current_agent_source
-
     if tool_name not in MCP_TOOL_FUNCTIONS:
         raise KeyError(f"Unknown MCP tool: {tool_name}")
-    fn = MCP_TOOL_FUNCTIONS[tool_name]
-    source = current_agent_source.get()
-    safe_args = _redact_arguments(arguments)
     start = time.monotonic()
     try:
-        result = fn(**arguments)
+        result = MCP_TOOL_FUNCTIONS[tool_name](**arguments)
     except Exception as exc:
-        duration_ms = int((time.monotonic() - start) * 1000)
-        AgentSessionStore().record_tool_action(
-            project=arguments.get("project"),
-            agent_source=source,
-            tool_name=tool_name,
-            arguments=safe_args,
-            result_summary=str(exc),
-            success=False,
-            duration_ms=duration_ms,
-        )
+        _record_tool_action(tool_name, arguments, None, str(exc), False, start)
         raise
-
-    duration_ms = int((time.monotonic() - start) * 1000)
-    proj_name = result.get("project") if isinstance(result, dict) else arguments.get("project")
-    AgentSessionStore().record_tool_action(
-        project=proj_name,
-        agent_source=source,
-        tool_name=tool_name,
-        arguments=safe_args,
-        result_summary=str(result)[:300],
-        success=True,
-        duration_ms=duration_ms,
-    )
+    _record_tool_action(tool_name, arguments, result, str(result)[:300], True, start)
     return result
 
 
