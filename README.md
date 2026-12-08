@@ -188,6 +188,19 @@ See [`docs/PROJECT_LAYOUT.md`](docs/PROJECT_LAYOUT.md) for the full paper/thesis
 
 ---
 
+## When Overleaf or NotebookLM Breaks
+
+Both are reached through unofficial tools, so either can stop working at any time. Writing does not stop with them:
+
+| What broke | What still works | What to do |
+|---|---|---|
+| Overleaf sign-in or `overleaf-cli` | Editing, compiling, checks, commits. `lgit sync` still pushes your commits to GitHub, then reports the Overleaf error. | `lgit export-zip` (or **Sync → Download zip**) packs the sources and figures; upload the zip to Overleaf by hand (**New Project → Upload Project**). |
+| NotebookLM sign-in or `notebooklm-py` | Everything else. `notebooklm_query` / `lgit nlm ask` answer from the repository's `.bib` files and `materials/REFERENCES.md` (or `.paper_materials/REFERENCES.md`) and say why. | Sign in again in **Settings → Accounts** when convenient. |
+
+`lgit export-zip [-o FILE] [-p PROJECT]` leaves out what a sync leaves out (`others/`, agent notes, Git-ignored files) and dotfiles.
+
+---
+
 ## 5. MCP Integration (Claude Code / Antigravity)
 
 `lgit mcp-config` prints these:
