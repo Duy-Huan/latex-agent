@@ -277,28 +277,28 @@
 
     <!-- Center: Clean Minimalist Segmented Navigation -->
     <nav class="flex items-center gap-0.5 shrink-0 whitespace-nowrap bg-[#0e0e11] rounded-xl p-1 border border-zinc-800/80">
-      <button id="tabBtnIde" onclick="switchTab('ide')" class="px-3 py-1 text-xs font-medium rounded-lg bg-zinc-100 text-zinc-950 transition">
+      <button id="tabBtnIde" onclick="switchTab('ide')" class="px-2 py-1 text-xs font-medium rounded-lg bg-zinc-100 text-zinc-950 transition">
         IDE
       </button>
-      <button id="tabBtnSync" onclick="switchTab('sync')" class="px-3 py-1 text-xs font-medium rounded-lg text-zinc-400 hover:text-zinc-100 transition">
+      <button id="tabBtnSync" onclick="switchTab('sync')" class="px-2 py-1 text-xs font-medium rounded-lg text-zinc-400 hover:text-zinc-100 transition">
         Git &amp; Sync
       </button>
-      <button id="tabBtnMcp" onclick="switchTab('mcp')" class="px-3 py-1 text-xs font-medium rounded-lg text-zinc-400 hover:text-zinc-100 transition">
+      <button id="tabBtnMcp" onclick="switchTab('mcp')" class="px-2 py-1 text-xs font-medium rounded-lg text-zinc-400 hover:text-zinc-100 transition">
         MCP
       </button>
-      <button id="tabBtnBib" onclick="switchTab('bib')" class="px-3 py-1 text-xs font-medium rounded-lg text-zinc-400 hover:text-zinc-100 transition">
+      <button id="tabBtnBib" onclick="switchTab('bib')" class="px-2 py-1 text-xs font-medium rounded-lg text-zinc-400 hover:text-zinc-100 transition">
         References
       </button>
-      <button id="tabBtnAgents" onclick="switchTab('agents')" class="px-3 py-1 text-xs font-medium rounded-lg text-zinc-400 hover:text-zinc-100 transition">
+      <button id="tabBtnAgents" onclick="switchTab('agents')" class="px-2 py-1 text-xs font-medium rounded-lg text-zinc-400 hover:text-zinc-100 transition">
         Sessions
       </button>
-      <button id="tabBtnOrchestra" onclick="switchTab('orchestra')" class="px-3 py-1 text-xs font-medium rounded-lg text-zinc-400 hover:text-zinc-100 transition">
+      <button id="tabBtnOrchestra" onclick="switchTab('orchestra')" class="px-2 py-1 text-xs font-medium rounded-lg text-zinc-400 hover:text-zinc-100 transition">
         Orchestra
       </button>
-      <button id="tabBtnNotebookLM" onclick="switchTab('notebooklm')" class="px-3 py-1 text-xs font-medium rounded-lg text-zinc-400 hover:text-zinc-100 transition">
+      <button id="tabBtnNotebookLM" onclick="switchTab('notebooklm')" class="px-2 py-1 text-xs font-medium rounded-lg text-zinc-400 hover:text-zinc-100 transition">
         NotebookLM
       </button>
-      <button id="tabBtnIssues" onclick="switchTab('issues')" class="px-3 py-1 text-xs font-medium rounded-lg text-zinc-400 hover:text-zinc-100 transition">
+      <button id="tabBtnIssues" onclick="switchTab('issues')" class="px-2 py-1 text-xs font-medium rounded-lg text-zinc-400 hover:text-zinc-100 transition">
         Issues
       </button>
     </nav>
@@ -1697,8 +1697,8 @@
         const active = key === tab;
         document.getElementById(tabs[key]).classList.toggle('hidden', !active);
         document.getElementById(btns[key]).className = active
-          ? 'px-3 py-1 text-xs font-medium rounded-lg bg-zinc-100 text-zinc-950 transition'
-          : 'px-3 py-1 text-xs font-medium rounded-lg text-zinc-400 hover:text-zinc-100 transition';
+          ? 'px-2 py-1 text-xs font-medium rounded-lg bg-zinc-100 text-zinc-950 transition'
+          : 'px-2 py-1 text-xs font-medium rounded-lg text-zinc-400 hover:text-zinc-100 transition';
       }
       if (tab === 'sync') {
         loadGitStatus();
