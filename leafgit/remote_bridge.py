@@ -298,6 +298,7 @@ import sys
 import time
 import urllib.parse
 import urllib.request
+import uuid
 
 
 def _api_request(base_url: str, path: str, payload: dict | None = None) -> dict:
@@ -314,21 +315,34 @@ def _api_request(base_url: str, path: str, payload: dict | None = None) -> dict:
         return json.loads(resp.read().decode("utf-8"))
 
 
+def _claude_commands(prompt: str, session_uid: str, model: str | None) -> list[list[str]]:
+    """Resume the chat's Claude conversation; on its first turn, create it under that id."""
+    base = ["claude", "-p"]
+    if model and not model.startswith("-"):
+        base.extend(["--model", model])
+    tail = ["--", prompt]  # everything after "--" is read as prompt text
+    try:
+        sid = str(uuid.UUID(session_uid))  # LeafGit chat ids are UUIDs without dashes
+    except ValueError:
+        return [base + tail]
+    return [base + ["--resume", sid] + tail, base + ["--session-id", sid] + tail]
+
+
 def _run_native_cli(provider: str, prompt: str, session_uid: str, model: str | None) -> str:
     timeout_s = int(os.environ.get("LEAFGIT_BRIDGE_TIMEOUT", "300"))
     if provider == "claude":
-        cmd = ["claude", "-p"]
-        if session_uid and not session_uid.startswith("-"):
-            cmd.extend(["--resume", session_uid])
-        if model and not model.startswith("-"):
-            cmd.extend(["--model", model])
-        cmd.extend(["--", prompt])  # everything after "--" is read as prompt text
+        commands = _claude_commands(prompt, session_uid, model)
     elif provider == "codex":
-        cmd = ["codex", "exec", "--", prompt]
+        commands = [["codex", "exec", "--", prompt]]
     else:
-        cmd = ["agy", "-p", prompt]  # agy rejects positional prompts
+        commands = [["agy", "-p", prompt]]  # agy rejects positional prompts
     try:
-        proc = subprocess.run(cmd, text=True, capture_output=True, timeout=timeout_s, check=False)
+        for cmd in commands:
+            proc = subprocess.run(
+                cmd, text=True, capture_output=True, timeout=timeout_s, check=False
+            )
+            if proc.returncode == 0 or "No conversation found" not in proc.stderr + proc.stdout:
+                break
     except FileNotFoundError:
         return f"({provider} CLI binary not found in PATH)"
     except subprocess.TimeoutExpired:

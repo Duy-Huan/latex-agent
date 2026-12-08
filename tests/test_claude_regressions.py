@@ -257,21 +257,31 @@ def test_exited_pty_sessions_are_closed_once(tmp_path: Path) -> None:
     assert manager.list_sessions() == []
 
 
-@pytest.mark.parametrize(
-    ("provider", "expected"),
-    [
-        ("claude", ["claude", "-p", "--resume", "uid", "--model", "m", "--", "hi"]),
-        ("agy", ["agy", "-p", "hi"]),
-    ],
-)
-def test_bridge_passes_options_the_cli_can_read(provider: str, expected: list[str]) -> None:
+def _bridge_calls(provider: str, session_uid: str, *results: tuple[int, str]) -> list[list[str]]:
     namespace: dict[str, object] = {"__name__": "bridge"}
     exec(AGENT_BRIDGE_SCRIPT.replace("__LEAFGIT_URL_JSON__", '"http://x"'), namespace)
     fake = MagicMock()
-    fake.run.return_value = MagicMock(stdout="ok", stderr="", returncode=0)
+    fake.run.side_effect = [MagicMock(returncode=rc, stdout="", stderr=err) for rc, err in results]
     namespace["subprocess"] = fake
-    namespace["_run_native_cli"](provider, "hi", "uid", "m")  # type: ignore[operator]
-    assert fake.run.call_args.args[0] == expected
+    namespace["_run_native_cli"](provider, "hi", session_uid, "m")  # type: ignore[operator]
+    return [call.args[0] for call in fake.run.call_args_list]
+
+
+def test_bridge_passes_options_the_cli_can_read() -> None:
+    assert _bridge_calls("agy", "uid", (0, "")) == [["agy", "-p", "hi"]]
+    assert _bridge_calls("claude", "-x", (0, "")) == [["claude", "-p", "--model", "m", "--", "hi"]]
+
+
+def test_bridge_creates_the_claude_session_on_first_turn() -> None:
+    """A LeafGit chat id is unknown to claude until a session is created under it."""
+    uid, sid = "0" * 31 + "1", "00000000-0000-0000-0000-000000000001"
+    base = ["claude", "-p", "--model", "m"]
+    resume = [*base, "--resume", sid, "--", "hi"]
+    create = [*base, "--session-id", sid, "--", "hi"]
+    missing = (1, f"No conversation found with session ID: {sid}")
+    assert _bridge_calls("claude", uid, missing, (0, "")) == [resume, create]
+    assert _bridge_calls("claude", uid, (0, "")) == [resume]
+    assert _bridge_calls("claude", uid, (1, "rate limited")) == [resume]
 
 
 def test_orca_token_is_never_committed(sample_git_repo: Path) -> None:
