@@ -248,7 +248,8 @@ class ScholarBibClient:
             raise ScholarError(f"Google Scholar HTTP error {resp.status_code}.")
         text = resp.text
         lowered = text.lower()
-        if "not a robot" in lowered or "gs_captcha" in lowered or "/sorry/" in lowered:
+        blocked = ("not a robot", "gs_captcha", "/sorry/", "<title>verifying")
+        if any(marker in lowered for marker in blocked):
             raise ScholarRateLimitError(
                 "Google Scholar requested human verification (CAPTCHA). Configure a proxy or retry."
             )

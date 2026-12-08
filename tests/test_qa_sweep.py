@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import httpx
 import pytest
 from fastapi.testclient import TestClient
 from typer.testing import CliRunner
@@ -11,7 +12,12 @@ from typer.testing import CliRunner
 from leafgit import mcp_server
 from leafgit.agent_sessions import AgentSessionStore, load_active_remotes, save_active_remote
 from leafgit.auth_manager import AuthManager
-from leafgit.bib_manager import PaperReader, verify_citations
+from leafgit.bib_manager import (
+    PaperReader,
+    ScholarBibClient,
+    ScholarRateLimitError,
+    verify_citations,
+)
 from leafgit.cli import app as cli_app
 from leafgit.git_ops import GitError, GitManager
 from leafgit.materials import MaterialsManager
@@ -139,3 +145,10 @@ def test_cli_mistakes(project: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     )
     res = runner.invoke(cli_app, ["bib", "read", "k"])
     assert res.exit_code == 1 and "not in refs.bib" in res.output
+
+
+def test_scholar_verification_page_is_not_reported_as_no_match() -> None:
+    page = httpx.Response(200, text="<html><title>Verifying...</title></html>")
+    client = httpx.Client(transport=httpx.MockTransport(lambda request: page))
+    with pytest.raises(ScholarRateLimitError):
+        ScholarBibClient()._get_checked(client, "https://scholar.google.com/scholar?q=x")

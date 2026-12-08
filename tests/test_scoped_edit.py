@@ -188,9 +188,19 @@ def test_scoped_edit_store_hard_lock_and_errors(tmp_path: Path, monkeypatch: Any
     assert "refined sentence" in updated_lines[3]
     assert updated_lines[4] == "Keep this untouched line verbatim."
 
-    # Drift protection: accepting again when original_latex no longer matches fails cleanly
-    with pytest.raises(ValueError, match="changed outside locked span"):
+    # An applied task cannot be applied again
+    with pytest.raises(ValueError, match="already accepted"):
         store.accept_task(task.edit_id)
+
+    # Drift protection: the locked lines changed after the proposal
+    drift = store.create_task("icml2026", "main.tex", 5, 5, "Will drift")
+    store.submit_proposal(drift.edit_id, "Proposed line 5.")
+    text = (repo_dir / "main.tex").read_text(encoding="utf-8")
+    (repo_dir / "main.tex").write_text(
+        text.replace("Keep this untouched line verbatim.", "Edited by hand."), encoding="utf-8"
+    )
+    with pytest.raises(ValueError, match="changed outside locked span"):
+        store.accept_task(drift.edit_id)
 
     # Auto-apply task + Reject task
     auto_task = store.create_task("icml2026", "main.tex", 5, 5, "Tweak line 5", auto_apply=True)
