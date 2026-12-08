@@ -2429,13 +2429,13 @@
       const data = await res.json();
       document.getElementById('branchBadge').textContent = `branch: ${data.status.branch}`;
       document.getElementById('gitSummary').innerHTML = `
-        <div>Branch: <strong class="text-slate-100">${data.status.branch}</strong> (${data.status.clean ? 'clean' : 'modified'})</div>
-        <div>Modified: ${data.status.modified.join(', ') || 'none'}</div>
-        <div>Untracked: ${data.status.untracked.join(', ') || 'none'}</div>
+        <div>Branch: <strong class="text-slate-100">${escHtml(data.status.branch)}</strong> (${data.status.clean ? 'clean' : 'modified'})</div>
+        <div>Modified: ${escHtml(data.status.modified.join(', ')) || 'none'}</div>
+        <div>Untracked: ${escHtml(data.status.untracked.join(', ')) || 'none'}</div>
       `;
       document.getElementById('gitDiff').textContent = data.diff || '(working tree clean)';
       document.getElementById('gitLog').innerHTML = data.log
-        .map(c => `<li><span class="text-emerald-400">${c.sha}</span> <span class="text-slate-500">${c.date}</span> ${c.message}</li>`)
+        .map(c => `<li><span class="text-emerald-400">${escHtml(c.sha)}</span> <span class="text-slate-500">${escHtml(c.date)}</span> ${escHtml(c.message)}</li>`)
         .join('');
       await loadGitTree();
       await loadDaemonStatus();
@@ -2514,10 +2514,10 @@
           b === data.current_branch
             ? 'bg-emerald-900/60 text-emerald-300 border border-emerald-600/60 font-semibold'
             : 'bg-slate-800 text-slate-300 border border-slate-700'
-        }">⎇ ${b}</span>`
+        }">⎇ ${escHtml(b)}</span>`
       );
       const tagPills = (data.tags || []).map(t =>
-        `<span class="px-2 py-0.5 rounded bg-amber-900/50 text-amber-300 border border-amber-700/50">🏷 ${t}</span>`
+        `<span class="px-2 py-0.5 rounded bg-amber-900/50 text-amber-300 border border-amber-700/50">🏷 ${escHtml(t)}</span>`
       );
       btEl.innerHTML = [...branchPills, ...tagPills].join('');
 
@@ -2533,15 +2533,15 @@
             const cls = isTag
               ? 'bg-amber-900/60 text-amber-300 border-amber-700/60'
               : 'bg-emerald-900/60 text-emerald-300 border-emerald-700/60';
-            return `<span class="px-1.5 py-0.2 rounded border text-[10px] ${cls}">${r}</span>`;
+            return `<span class="px-1.5 py-0.2 rounded border text-[10px] ${cls}">${escHtml(r)}</span>`;
           }).join(' ');
         const topo = (entry.graph || '* ').replace(/\*/g, '●').replace(/\|/g, '│');
         return `<div class="flex items-center gap-2 py-1 px-1.5 rounded hover:bg-slate-900/80">
           <span class="text-emerald-400 whitespace-pre select-none font-bold">${topo}</span>
-          <span class="text-amber-300 shrink-0">${entry.sha}</span>
+          <span class="text-amber-300 shrink-0">${escHtml(entry.sha)}</span>
           ${refBadges}
-          <span class="text-slate-100 truncate flex-1">${entry.message}</span>
-          <span class="text-slate-500 shrink-0">${entry.date}</span>
+          <span class="text-slate-100 truncate flex-1">${escHtml(entry.message)}</span>
+          <span class="text-slate-500 shrink-0">${escHtml(entry.date)}</span>
         </div>`;
       }).join('') || '<div class="text-slate-500">No commits yet.</div>';
 
@@ -2556,7 +2556,7 @@
       };
       document.getElementById('gitWorktreeList').innerHTML = wt.map(item =>
         `<li class="flex items-center justify-between gap-2 py-1 px-1.5 rounded hover:bg-slate-900">
-          <span class="truncate text-slate-200">${item.path}</span>
+          <span class="truncate text-slate-200">${escHtml(item.path)}</span>
           ${badgeMap[item.status] || ''}
         </li>`
       ).join('');
@@ -2581,13 +2581,16 @@
       const name = document.getElementById('newProjName').value.trim();
       const local_path = document.getElementById('newProjPath').value.trim();
       const overleaf_id = document.getElementById('newProjOlId').value.trim();
-      if (!name || !local_path || !overleaf_id) return showToast('Fill all fields', true);
+      if (!name || !local_path) return showToast('Enter a name and a folder', true);
       const res = await fetch('/api/projects', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ name, local_path, overleaf_id }),
+        body: JSON.stringify({ name, local_path, overleaf_id: overleaf_id || 'local_only' }),
       });
-      if (!res.ok) return showToast('Could not add project', true);
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        return showToast(typeof err.detail === 'string' ? err.detail : 'Could not add project', true);
+      }
       showToast(`Added project ${name}`);
       loadProjects();
     }
@@ -2596,7 +2599,7 @@
       const ul = document.getElementById('eventLog');
       const li = document.createElement('li');
       li.className = 'p-1.5 rounded bg-slate-950 border border-slate-800';
-      li.innerHTML = `<span class="text-emerald-400">[${ev.event_type}]</span> <span class="text-slate-400">${ev.project || '-'}</span> ${ev.message}`;
+      li.innerHTML = `<span class="text-emerald-400">[${escHtml(ev.event_type)}]</span> <span class="text-slate-400">${escHtml(ev.project) || '-'}</span> ${escHtml(ev.message)}`;
       ul.prepend(li);
     }
 
@@ -3126,8 +3129,8 @@
       const box = document.getElementById('bibVerifyBox');
       box.classList.remove('hidden');
       box.innerHTML = d.all_valid
-        ? `<span class="text-emerald-400">✓ All ${d.valid_keys.length} cited keys verified in ${bib_file}</span> (metadata verified: ${d.verified_metadata.length})`
-        : `<span class="text-rose-400">✗ Missing in ${bib_file}: ${d.missing_in_bib.join(', ')}</span> | Valid: ${d.valid_keys.length}`;
+        ? `<span class="text-emerald-400">✓ All ${d.valid_keys.length} cited keys verified in ${escHtml(bib_file)}</span> (metadata verified: ${d.verified_metadata.length})`
+        : `<span class="text-rose-400">✗ Missing in ${escHtml(bib_file)}: ${escHtml(d.missing_in_bib.join(', '))}</span> | Valid: ${d.valid_keys.length}`;
     }
 
     async function readSelectedPaper() {
@@ -4189,8 +4192,10 @@
         badge.textContent = `live: ${cmd}`;
         badge.className = 'text-[10px] px-2 py-0.5 rounded-full bg-emerald-950 text-emerald-300 border border-emerald-700/70';
         document.getElementById('chatForwardPtyHint').textContent = `Live -> ${cmd} PTY`;
-        ptySocket.send(JSON.stringify({ type: 'resize', cols: 72, rows: 24 }));
+        // The shell must wrap at the width the terminal really has.
+        ptySocket.send(JSON.stringify({ type: 'resize', cols: ptyTerm?.cols || 80, rows: ptyTerm?.rows || 24 }));
         if (useXterm && ptyTerm) {
+          ptyTerm.focus();
           ptyTerm.onData(d => { if (ptySocket && ptySocket.readyState === 1) ptySocket.send(d); });
         }
       };
@@ -4251,8 +4256,8 @@
         document.getElementById('materialsList').innerHTML = mats.map(m =>
           `<li class="flex items-center justify-between gap-2 p-2 rounded bg-slate-950 border border-slate-800 hover:border-slate-700">
             <button onclick="openMaterial(${jsArg(m.kind)}, ${jsArg(m.name)})" class="text-left flex-1 truncate">
-              <span class="px-1.5 py-0.5 rounded bg-slate-800 text-sky-300 text-[10px] mr-1.5">${m.kind}</span>
-              <span class="text-slate-100">${m.name}</span>
+              <span class="px-1.5 py-0.5 rounded bg-slate-800 text-sky-300 text-[10px] mr-1.5">${escHtml(m.kind)}</span>
+              <span class="text-slate-100">${escHtml(m.name)}</span>
             </button>
             <button onclick="deleteMaterial(${jsArg(m.kind)}, ${jsArg(m.name)})" class="text-rose-400 hover:text-rose-300 text-[11px]">✕</button>
           </li>`
@@ -4281,8 +4286,8 @@
         revBox.innerHTML = reviews.length ? reviews.map(r => {
           const cls = r.verdict === 'improvement' ? 'text-emerald-400' : (r.verdict === 'degradation' ? 'text-rose-400' : 'text-amber-300');
           return `<div class="p-2 rounded bg-slate-900 border border-slate-800">
-            <div class="flex justify-between"><span class="font-semibold ${cls}">Round ${r.round}: ${r.verdict}${r.rolled_back ? ' (Auto-Rolled Back)' : ''}</span><span class="text-slate-500">score: ${r.score ?? '-'}</span></div>
-            <div class="text-slate-300 mt-0.5">${r.feedback}</div>
+            <div class="flex justify-between"><span class="font-semibold ${cls}">Round ${escHtml(r.round)}: ${escHtml(r.verdict)}${r.rolled_back ? ' (Auto-Rolled Back)' : ''}</span><span class="text-slate-500">score: ${escHtml(String(r.score ?? '-'))}</span></div>
+            <div class="text-slate-300 mt-0.5">${escHtml(r.feedback)}</div>
           </div>`;
         }).join('') : '<div class="text-slate-500">No review rounds recorded yet.</div>';
       }
