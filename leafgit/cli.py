@@ -6,6 +6,7 @@ import contextlib
 import json
 import logging
 import re
+import subprocess
 import sys
 from collections.abc import Iterator
 from pathlib import Path
@@ -30,7 +31,9 @@ from leafgit.registry import (
     ProjectNotFoundError,
     ProjectRegistry,
     RegistryError,
+    register_repo,
 )
+from leafgit.server import setup_env
 
 app = typer.Typer(
     name="lgit",
@@ -511,14 +514,14 @@ def auth_github_cmd(
 ) -> None:
     """Sign in to GitHub with `gh auth login` (or out); LeafGit's Git then uses it."""
     from leafgit.auth_manager import AuthManager
-    from leafgit.host_bridge import HostBridge, HostBridgeError
+    from leafgit.desktop import Desktop, DesktopError
 
     if logout:
         AuthManager().clear_github_auth()
         console.print("Signed out of GitHub.")
         return
-    with _cli_errors(HostBridgeError):
-        user = HostBridge().github_login(
+    with _cli_errors(DesktopError):
+        user = Desktop().github_login(
             lambda text: console.print(text, markup=False, soft_wrap=True)
         )
     console.print(f"[green]Signed in to GitHub as {user}.[/green]")
@@ -534,18 +537,6 @@ def auth_overleaf_cmd(
     with _cli_errors(ValueError, OverleafError):
         res = AuthManager().save_overleaf_auth(cookie=cookie)
     console.print(f"[green]Overleaf cookie saved[/green] ({res['cookie_masked']})")
-
-
-@auth_app.command("import-browser", hidden=True)
-def auth_import_browser_cmd(
-    provider: str = typer.Argument(..., help="overleaf|notebooklm"),
-) -> None:
-    """Save a session from browser cookies (JSON on stdin); used by the host's Firefox sign-in."""
-    from leafgit.host_bridge import HostBridge, HostBridgeError
-
-    with _cli_errors(HostBridgeError):
-        HostBridge().import_cookies(provider, sys.stdin.read())
-    console.print(f"[green]Signed in to {provider}.[/green]")
 
 
 @review_app.command("import")
@@ -1013,7 +1004,7 @@ def monitor(
 
 @app.command("ui")
 def ui(
-    host: str = typer.Option("0.0.0.0", "--host", help="Bind host."),
+    host: str = typer.Option("127.0.0.1", "--host", help="Bind host."),
     port: int = typer.Option(8765, "--port", help="Bind port."),
 ) -> None:
     """Start the LeafGit Web IDE & Sync Dashboard server."""
@@ -1468,11 +1459,122 @@ def orca_send_cmd(
     console.print(f"[green]Sent follow-up to {dispatch_id}[/green]")
 
 
+@app.command("up")
+def up_cmd(
+    port: int | None = typer.Option(None, "--port", help="Port (default 8765)."),
+) -> None:
+    """Start the Web IDE and MCP server in the background, on localhost only."""
+    from leafgit import server
+
+    with _cli_errors(server.ServiceError):
+        port = server.up(port)
+    if server.SKILLS_INSTALLER.is_file() and (Path.home() / ".agents/global-skills").is_dir():
+        subprocess.run([str(server.SKILLS_INSTALLER)], capture_output=True, check=False)
+    console.print(f"Web UI: {server.url(port)}", soft_wrap=True)
+    console.print(f"MCP:    {server.url(port)}/mcp", soft_wrap=True)
+
+
+@app.command("down")
+def down_cmd() -> None:
+    """Stop the background server (waits for a running sync)."""
+    from leafgit import server
+
+    with _cli_errors(server.ServiceError):
+        stopped = server.down()
+    console.print("Stopped." if stopped else "It was not running.")
+
+
+@app.command("info")
+def info_cmd() -> None:
+    """Version and state of the background server."""
+    from leafgit import __version__, server
+
+    state = server.running()
+    console.print(f"LeafGit {__version__}")
+    where = server.url(state["port"]) if state else "stopped (`lgit up`)"
+    console.print(f"Server: {where}", soft_wrap=True)
+    console.print(f"Log:    {server.log_file()}", markup=False, soft_wrap=True)
+
+
+@app.command("logs")
+def logs_cmd(
+    follow: bool = typer.Option(False, "--follow", "-f", help="Keep printing."),
+) -> None:
+    """Show the server log."""
+    from leafgit import server
+
+    if not server.log_file().is_file():
+        console.print("No log yet.")
+        return
+    subprocess.run(["tail", "-n", "100", *(["-f"] if follow else []), str(server.log_file())])
+
+
+@app.command("update")
+def update_cmd(
+    check_only: bool = typer.Option(False, "--check", help="Only say whether one exists."),
+) -> None:
+    """Install the newest release with dnf (asks for the toolbox password)."""
+    from leafgit import __version__, updates
+    from leafgit.server import ServiceError
+
+    with _cli_errors(updates.UpdateError, ServiceError):
+        if check_only:
+            version = updates.latest_release()[0]
+            console.print(f"Installed {__version__}, newest release {version}.")
+        else:
+            updates.update(lambda text: console.print(text, markup=False, soft_wrap=True))
+
+
+@app.command("register")
+def register_cmd(
+    path: Path = typer.Argument(Path("."), help="Folder in the repo (default: here)."),
+    name: str = typer.Option("", "--name", help="Project name (default: folder name)."),
+    overleaf_id: str = typer.Option("", "--overleaf-id", help="Overleaf project ID."),
+) -> None:
+    """Add the Git repo you are in to LeafGit's projects."""
+    with _cli_errors(RegistryError, ValueError):
+        project = register_repo(ProjectRegistry(), path, name, overleaf_id)
+    console.print(f"Registered '{project.name}' -> {project.local_path}", soft_wrap=True)
+
+
+@app.command("unregister")
+def unregister_cmd(
+    path: Path = typer.Argument(Path("."), help="Folder in the repo (default: here)."),
+) -> None:
+    """Forget the project of a folder; its files are untouched."""
+    registry = ProjectRegistry()
+    real = path.expanduser().resolve()
+    found = [p for p in registry.list_projects() if real.is_relative_to(p.local_path)]
+    if not found:
+        console.print(f"[red]Error:[/red] {real} is not registered.")
+        raise typer.Exit(code=1)
+    for project in found:
+        registry.remove_project(project.name)
+        console.print(f"Removed '{project.name}'.")
+
+
+@app.command("mcp-config")
+def mcp_config_cmd() -> None:
+    """Print how to connect agents to LeafGit."""
+    typer.echo("# Claude Code (no server needed)")
+    typer.echo("claude mcp add leafgit -- lgit mcp\n")
+    typer.echo("# Any client that reads JSON (agy: mcp_config.json)")
+    typer.echo(
+        json.dumps({"mcpServers": {"leafgit": {"command": "lgit", "args": ["mcp"]}}}, indent=2)
+    )
+    typer.echo("\n# Or over HTTP while `lgit up` runs: http://127.0.0.1:8765/mcp?agent=<name>")
+
+
 def main() -> None:
     """Console script entrypoint for `lgit`."""
+    setup_env()
     logging.getLogger("httpx").setLevel(logging.WARNING)  # one line per request otherwise
     try:
         app()
     except (OverleafError, GitError) as exc:
         console.print(f"[red]Error:[/red] {exc}")
         raise SystemExit(1) from exc
+
+
+if __name__ == "__main__":
+    main()

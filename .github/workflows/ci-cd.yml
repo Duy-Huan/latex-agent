@@ -40,9 +40,9 @@ jobs:
       - name: Ruff format check
         run: ruff format --check .
       - name: Mypy type check
-        run: mypy leafgit packaging/leafgit_host.py packaging/leafgit_update_root.py
+        run: mypy leafgit
       - name: Shellcheck
-        run: shellcheck global-skills/install-global-skills.sh
+        run: shellcheck global-skills/install-global-skills.sh packaging/build_rpm.sh
       - name: Global skills frontmatter
         run: python global-skills/verify_global_skills.py --source-only
 
@@ -119,16 +119,11 @@ jobs:
           sudo tar -xzf "/tmp/${TARBALL}" -C /usr/local/bin nfpm
           rm -f "/tmp/${TARBALL}"
           nfpm --version
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
       - name: Build noarch RPM
-        env:
-          LEAFGIT_VERSION: ${{ steps.version.outputs.version }}
-        run: |
-          mkdir -p dist build
-          sed "s|^Image=ghcr.io/duy-huan/leafgit:latest$|Image=ghcr.io/duy-huan/leafgit:${LEAFGIT_VERSION}|" \
-            packaging/leafgit.container > build/leafgit.container
-          grep -Fxq "Image=ghcr.io/duy-huan/leafgit:${LEAFGIT_VERSION}" build/leafgit.container
-          nfpm package --config nfpm.yaml --packager rpm --target dist
-          ls -la dist
+        run: bash packaging/build_rpm.sh
       - name: Verify RPM arch and contents
         run: |
           sudo apt-get update -qq
@@ -149,15 +144,14 @@ jobs:
           FILES=$(rpm -qpl "$RPM_FILE")
           echo "$FILES"
           for expected in \
-            /usr/bin/leafgit \
             /usr/bin/lgit \
-            /usr/share/containers/systemd/users/leafgit.container \
-            /usr/lib/systemd/user/leafgit-bridge.path \
-            /usr/lib/systemd/user/leafgit-bridge.service \
-            /usr/lib/systemd/user/leafgit-update-check.service \
-            /usr/lib/systemd/user/leafgit-update-check.timer \
-            /usr/libexec/leafgit/leafgit-update-root \
-            /usr/share/polkit-1/actions/io.github.duyhuan.leafgit.policy \
+            /usr/bin/leafgit \
+            /usr/lib/leafgit/lgit.py \
+            /usr/lib/leafgit/leafgit/web/static/index.html \
+            /usr/lib/leafgit/bin/overleaf \
+            /usr/lib/leafgit/bin/notebooklm \
+            /usr/lib/leafgit/node_modules/overleaf-cli/bin/overleaf.mjs \
+            /usr/lib/leafgit/vendor/notebooklm/notebooklm_cli.py \
             /usr/share/leafgit/global-skills/install-global-skills.sh \
             /usr/share/leafgit/global-skills/paper-workflow-orchestrator/SKILL.md; do
             if ! grep -Fxq "$expected" <<< "$FILES"; then
@@ -172,44 +166,32 @@ jobs:
           path: dist/*.rpm
           retention-days: 14
 
-  image:
-    name: Build & Push Container Image
-    needs: [lint-and-typecheck, test, e2e-playwright, rpm]
-    if: >-
-      github.event_name == 'push' &&
-      github.ref == 'refs/heads/main' &&
-      needs.rpm.outputs.tag_exists != 'true'
-    permissions:
-      packages: write
-      contents: read
+  install:
+    name: Install RPM in Fedora Toolbx image
+    needs: [rpm]
     runs-on: ubuntu-latest
+    container: registry.fedoraproject.org/fedora-toolbox:45
     steps:
-      - uses: actions/checkout@v4
-      - name: Free disk space
+      - uses: actions/download-artifact@v4
+        with:
+          name: leafgit-rpm
+          path: dist
+      - name: Install, run and remove
         run: |
-          df -h
-          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
-          df -h
-      - uses: docker/setup-buildx-action@v3
-      - name: Log in to GitHub Container Registry
-        uses: docker/login-action@v3
-        with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
-      - name: Build and push container image
-        uses: docker/build-push-action@v6
-        with:
-          context: .
-          file: Containerfile
-          push: true
-          tags: |
-            ghcr.io/duy-huan/leafgit:${{ needs.rpm.outputs.version }}
-            ghcr.io/duy-huan/leafgit:latest
+          dnf install -y --setopt=install_weak_deps=False ./dist/*.rpm
+          lgit --help
+          lgit mcp-config
+          overleaf --help >/dev/null 2>&1 || /usr/lib/leafgit/bin/overleaf --help
+          /usr/lib/leafgit/bin/notebooklm --version
+          lgit up
+          curl -fsS http://127.0.0.1:8765/ >/dev/null
+          lgit down
+          dnf remove -y leafgit
+          test ! -e /usr/lib/leafgit/lgit.py
 
   release:
     name: Auto Tag & GitHub Release
-    needs: [lint-and-typecheck, test, e2e-playwright, rpm, image]
+    needs: [lint-and-typecheck, test, e2e-playwright, rpm, install]
     if: >-
       always() && !cancelled() &&
       github.event_name == 'push' && github.ref == 'refs/heads/main' &&
@@ -217,7 +199,7 @@ jobs:
       needs.test.result == 'success' &&
       needs.e2e-playwright.result == 'success' &&
       needs.rpm.result == 'success' &&
-      (needs.image.result == 'success' || needs.image.result == 'skipped')
+      needs.install.result == 'success'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

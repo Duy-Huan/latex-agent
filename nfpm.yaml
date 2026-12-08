@@ -1,3 +1,4 @@
+# Installed inside a Fedora Toolbx. `dnf remove leafgit` also removes what it pulled in.
 name: leafgit
 arch: all
 platform: linux
@@ -7,46 +8,78 @@ homepage: https://github.com/Duy-Huan/leafgit
 maintainer: "LeafGit Contributors <noreply@github.com>"
 description: "Local-first LaTeX authoring, GitHub version control, and Overleaf Free sync platform."
 depends:
-  - podman
-  - python3
-  - polkit
+  - python3 >= 3.11
+  - python3-fastapi
+  - python3-uvicorn
+  - python3-websockets
+  - python3-python-multipart
+  - python3-typer
+  - python3-rich
+  - python3-pyyaml
+  - python3-pydantic
+  - python3-mcp
+  - python3-httpx
+  - python3-pypdf
+  # needed by the bundled notebooklm
+  - python3-click
+  - python3-filelock
+  - python3-idna
+  - python3-typing-extensions
+  - nodejs
+  - git
+  - git-lfs
+  - gh
+  - ripgrep
+  - openssh-clients
+  - zenity
+  - flatpak-spawn
+  - texlive-scheme-medium
+  - latexmk
+  - texlive-synctex
+  - texlive-xetex
+  - texlive-luatex
+  - texlive-biblatex
+  - biber
+  - texlive-ieeetran
+  - texlive-acmart
+  - texlive-elsarticle
+  - texlive-algorithm2e
+  - texlive-algorithmicx
+  - texlive-booktabs
+  - texlive-hyperref
+  - texlive-pgf
+  - texlive-standalone
+  - texlive-subfig
+  - texlive-xcolor
+  - texlive-collection-fontsrecommended
 contents:
-  - src: packaging/leafgit_host.py
-    dst: /usr/bin/leafgit
+  # Filled by packaging/build_rpm.sh
+  - src: build/leafgit/
+    dst: /usr/lib/leafgit/leafgit
+    type: tree
+  - src: build/vendor/
+    dst: /usr/lib/leafgit/vendor
+    type: tree
+  - src: build/node/lib/node_modules/
+    dst: /usr/lib/leafgit/node_modules
+    type: tree
+  - src: packaging/lgit.py
+    dst: /usr/lib/leafgit/lgit.py
     file_info:
       mode: 0755
-  - src: /usr/bin/leafgit
+  - src: packaging/notebooklm.py
+    dst: /usr/lib/leafgit/bin/notebooklm
+    file_info:
+      mode: 0755
+  - src: ../node_modules/overleaf-cli/bin/overleaf.mjs
+    dst: /usr/lib/leafgit/bin/overleaf
+    type: symlink
+  - src: ../lib/leafgit/lgit.py
     dst: /usr/bin/lgit
     type: symlink
-  # Built from packaging/leafgit.container with the image tag set to this version.
-  - src: build/leafgit.container
-    dst: /usr/share/containers/systemd/users/leafgit.container
-    file_info:
-      mode: 0644
-  - src: packaging/leafgit-bridge.path
-    dst: /usr/lib/systemd/user/leafgit-bridge.path
-    file_info:
-      mode: 0644
-  - src: packaging/leafgit-bridge.service
-    dst: /usr/lib/systemd/user/leafgit-bridge.service
-    file_info:
-      mode: 0644
-  - src: packaging/leafgit-update-check.service
-    dst: /usr/lib/systemd/user/leafgit-update-check.service
-    file_info:
-      mode: 0644
-  - src: packaging/leafgit-update-check.timer
-    dst: /usr/lib/systemd/user/leafgit-update-check.timer
-    file_info:
-      mode: 0644
-  - src: packaging/leafgit_update_root.py
-    dst: /usr/libexec/leafgit/leafgit-update-root
-    file_info:
-      mode: 0755
-  - src: packaging/io.github.duyhuan.leafgit.policy
-    dst: /usr/share/polkit-1/actions/io.github.duyhuan.leafgit.policy
-    file_info:
-      mode: 0644
+  - src: ../lib/leafgit/lgit.py
+    dst: /usr/bin/leafgit
+    type: symlink
   - src: global-skills/
     dst: /usr/share/leafgit/global-skills
     type: tree

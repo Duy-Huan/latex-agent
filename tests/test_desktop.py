@@ -1,9 +1,10 @@
-"""Unit and integration tests for leafgit.host_bridge and `lgit auth import-browser`."""
+"""Sign-ins, the folder picker and their status (leafgit.desktop)."""
 
 from __future__ import annotations
 
 import json
 import os
+import sqlite3
 import stat
 import sys
 import time
@@ -11,18 +12,11 @@ from collections.abc import Callable
 from pathlib import Path
 
 import pytest
-from typer.testing import CliRunner
 
+from leafgit import desktop as desktop_module
 from leafgit.auth_manager import AuthManager
-from leafgit.cli import app as cli_app
-from leafgit.host_bridge import LOGIN_TIMEOUT, HostBridge, HostBridgeError
-
-runner = CliRunner()
-
-
-def _make_ready(bridge: HostBridge) -> None:
-    bridge.root.mkdir(parents=True, exist_ok=True)
-    (bridge.root / "ready").write_text("ok\n", encoding="utf-8")
+from leafgit.desktop import LOGIN_TIMEOUT, Desktop, DesktopError
+from leafgit.registry import ProjectRegistry
 
 
 def _write_executable(directory: Path, name: str, body: str) -> Path:
@@ -49,22 +43,24 @@ def _isolate_home_and_path(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, bin_
     return home
 
 
-def test_available_and_default_config_dir(config_dir: Path) -> None:
-    bridge = HostBridge()
-    assert bridge.config_dir == config_dir
-    assert bridge.available is False
+def test_available_needs_a_display(config_dir: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("DISPLAY", raising=False)
+    monkeypatch.delenv("WAYLAND_DISPLAY", raising=False)
+    assert Desktop().config_dir == config_dir
+    assert Desktop().available is False
+    monkeypatch.setenv("WAYLAND_DISPLAY", "wayland-0")
+    assert Desktop().available is True
 
-    # A directory named "ready" does not count as a ready marker file.
-    (bridge.root / "ready").mkdir(parents=True)
-    assert bridge.available is False
-    (bridge.root / "ready").rmdir()
 
-    _make_ready(bridge)
-    assert bridge.available is True
+def test_age_of_a_status(config_dir: Path) -> None:
+    desktop = Desktop(config_dir)
+    assert desktop.age("version") == float("inf")
+    desktop.set_status("version", "success")
+    assert 0 <= desktop.age("version") < 60
 
 
 def test_status_idle_stored_stale_and_corrupt(config_dir: Path) -> None:
-    bridge = HostBridge(config_dir)
+    bridge = Desktop(config_dir)
 
     # Idle when no status file exists.
     assert bridge.status("login-overleaf") == {
@@ -85,7 +81,7 @@ def test_status_idle_stored_stale_and_corrupt(config_dir: Path) -> None:
         "name": "paper1",
         "path": "/work/paper1",
     }
-    status_file = bridge.root / "status" / "open-project.json"
+    status_file = bridge.root / "open-project.json"
     assert stat.S_IMODE(status_file.stat().st_mode) == 0o600
 
     # Fresh pending / waiting stay busy.
@@ -102,12 +98,10 @@ def test_status_idle_stored_stale_and_corrupt(config_dir: Path) -> None:
             "user_code": "ABCD-1234",
             "updated": time.time() - LOGIN_TIMEOUT - 10,
         }
-        (bridge.root / "status" / "login-github.json").write_text(
-            json.dumps(stale_payload), encoding="utf-8"
-        )
+        (bridge.root / "login-github.json").write_text(json.dumps(stale_payload), encoding="utf-8")
         assert bridge.status("login-github") == {
             "state": "error",
-            "message": "The host did not answer in time.",
+            "message": "It did not finish in time.",
             "user_code": None,
             "name": None,
             "path": None,
@@ -119,13 +113,11 @@ def test_status_idle_stored_stale_and_corrupt(config_dir: Path) -> None:
         "message": "Done",
         "updated": time.time() - LOGIN_TIMEOUT - 60,
     }
-    (bridge.root / "status" / "login-overleaf.json").write_text(
-        json.dumps(old_ok), encoding="utf-8"
-    )
+    (bridge.root / "login-overleaf.json").write_text(json.dumps(old_ok), encoding="utf-8")
     assert bridge.status("login-overleaf")["state"] == "success"
 
     # Corrupt / wrong-type JSON files fall back to idle.
-    bad_file = bridge.root / "status" / "login-notebooklm.json"
+    bad_file = bridge.root / "login-notebooklm.json"
     for raw in (
         "{not valid json",
         "[1, 2, 3]",
@@ -146,8 +138,8 @@ def test_status_idle_stored_stale_and_corrupt(config_dir: Path) -> None:
 
 def test_status_dict_missing_state_key_falls_back_to_idle(config_dir: Path) -> None:
     """A corrupt status JSON with a valid 'updated' timestamp but no 'state' must return idle."""
-    bridge = HostBridge(config_dir)
-    status_file = bridge.root / "status" / "login-overleaf.json"
+    bridge = Desktop(config_dir)
+    status_file = bridge.root / "login-overleaf.json"
     status_file.parent.mkdir(parents=True, exist_ok=True)
     status_file.write_text(json.dumps({"updated": time.time(), "extra": "x"}), encoding="utf-8")
 
@@ -160,84 +152,182 @@ def test_status_dict_missing_state_key_falls_back_to_idle(config_dir: Path) -> N
     }
 
 
-def test_request_written_atomically_with_documented_fields(
-    config_dir: Path, monkeypatch: pytest.MonkeyPatch
+def test_one_action_at_a_time(config_dir: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("DISPLAY", raising=False)
+    monkeypatch.delenv("WAYLAND_DISPLAY", raising=False)
+    desktop = Desktop(config_dir)
+    with pytest.raises(DesktopError, match="No desktop session"):
+        desktop.open_project(None, None, None)
+    with pytest.raises(DesktopError, match="No desktop session"):
+        desktop.start_login("overleaf")
+
+    monkeypatch.setenv("DISPLAY", ":0")
+    ran: list[str] = []
+    desktop.begin("open-project", lambda: ran.append("yes"))
+    _wait_until(lambda: ran == ["yes"])
+    with pytest.raises(DesktopError, match="already in progress"):
+        desktop.open_project("/another", "p2", None)
+
+
+def _status_after(desktop: Desktop, key: str) -> dict[str, object]:
+    _wait_until(lambda: desktop.status(key)["state"] in ("success", "error"))
+    return desktop.status(key)
+
+
+def test_open_project_by_path_and_by_picker(
+    config_dir: Path, sample_git_repo: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    bridge = HostBridge(config_dir)
-    _make_ready(bridge)
+    desktop = Desktop(config_dir)
+    desktop.open_project(str(sample_git_repo), "paper1", "ol123")
+    done = _status_after(desktop, "open-project")
+    assert (done["state"], done["name"]) == ("success", "paper1")
+    assert ProjectRegistry(config_dir).get_project("paper1").overleaf_id == "ol123"
 
-    replace_calls: list[tuple[Path, Path]] = []
-    real_replace = os.replace
+    desktop.open_project("relative/path", None, None)
+    assert "full path" in str(_status_after(desktop, "open-project")["message"])
 
-    def spy_replace(src: str | os.PathLike[str], dst: str | os.PathLike[str]) -> None:
-        replace_calls.append((Path(src), Path(dst)))
-        real_replace(src, dst)
+    bin_dir = tmp_path / "bin"
+    monkeypatch.setenv("DISPLAY", ":0")
+    monkeypatch.setenv("PATH", f"{bin_dir}{os.pathsep}{os.environ['PATH']}")
+    _write_executable(bin_dir, "zenity", f"print({str(sample_git_repo)!r})\n")
+    desktop.open_project(None, None, None)
+    assert _status_after(desktop, "open-project")["name"] == "paper1"  # already registered
 
-    monkeypatch.setattr(os, "replace", spy_replace)
+    _write_executable(bin_dir, "zenity", "raise SystemExit(1)\n")
+    desktop.open_project(None, None, None)
+    assert "No folder" in str(_status_after(desktop, "open-project")["message"])
 
-    bridge.open_project("/work/paper", "paper1", "ol_123")
-
-    req_files = list((bridge.root / "requests").glob("*.json"))
-    assert len(req_files) == 1
-    req_file = req_files[0]
-    assert stat.S_IMODE(req_file.stat().st_mode) == 0o600
-    assert json.loads(req_file.read_text(encoding="utf-8")) == {
-        "kind": "open",
-        "path": "/work/paper",
-        "name": "paper1",
-        "overleaf_id": "ol_123",
-    }
-
-    # Verify the request was staged outside bridge/requests and moved in via os.replace.
-    request_replaces = [(s, d) for s, d in replace_calls if d == req_file]
-    assert len(request_replaces) == 1
-    src_path, dst_path = request_replaces[0]
-    assert src_path.parent == bridge.root
-    assert dst_path.parent == bridge.root / "requests"
-    assert not src_path.exists()
-
-    # Non-GitHub browser login writes exact login request fields.
-    bridge.start_login("overleaf")
-    login_reqs = [
-        json.loads(p.read_text(encoding="utf-8")) for p in (bridge.root / "requests").glob("*.json")
-    ]
-    assert {"kind": "login", "provider": "overleaf"} in login_reqs
-    assert bridge.status("login-overleaf")["state"] == "pending"
+    monkeypatch.setattr(desktop_module.shutil, "which", lambda name: None)
+    desktop.open_project(None, None, None)
+    assert "zenity is missing" in str(_status_after(desktop, "open-project")["message"])
 
 
-def test_errors_when_bridge_absent_or_action_busy(config_dir: Path) -> None:
-    bridge = HostBridge(config_dir)
+def test_firefox_command(monkeypatch: pytest.MonkeyPatch) -> None:
+    found = {"firefox": "/usr/bin/firefox", "flatpak-spawn": "/usr/bin/flatpak-spawn"}
+    monkeypatch.setattr(desktop_module.shutil, "which", found.get)
+    assert desktop_module.firefox_command() == ["/usr/bin/firefox"]
+    del found["firefox"]
+    assert desktop_module.firefox_command()[:2] == ["flatpak-spawn", "--host"]
+    found.clear()
+    with pytest.raises(DesktopError, match="not found"):
+        desktop_module.firefox_command()
 
-    with pytest.raises(HostBridgeError, match="host helper is not running"):
-        bridge.open_project(None, None, None)
-    with pytest.raises(HostBridgeError, match="host helper is not running"):
-        bridge.start_login("overleaf")
-    assert not (bridge.root / "requests").exists()
 
-    _make_ready(bridge)
-    bridge.open_project(None, None, None)
-    with pytest.raises(HostBridgeError, match="already in progress"):
-        bridge.open_project("/another", "p2", None)
-
-    bridge.set_status("login-overleaf", "waiting", "In browser")
-    with pytest.raises(HostBridgeError, match="already in progress"):
-        bridge.start_login("overleaf")
-
-    # Once a busy state becomes stale, starting again is allowed.
-    stale_status = {
-        "state": "pending",
-        "message": "Old",
-        "updated": time.time() - LOGIN_TIMEOUT - 5,
-    }
-    (bridge.root / "status" / "login-overleaf.json").write_text(
-        json.dumps(stale_status), encoding="utf-8"
+def _cookie_db(folder: Path, rows: list[tuple[str, str, str, int]]) -> None:
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / "cookies.sqlite").unlink(missing_ok=True)
+    db = sqlite3.connect(folder / "cookies.sqlite")
+    db.execute(
+        "CREATE TABLE moz_cookies (name, value, host, path, expiry, isSecure, isHttpOnly,"
+        " originAttributes)"
     )
-    bridge.start_login("overleaf")
-    assert bridge.status("login-overleaf")["state"] == "pending"
+    db.executemany("INSERT INTO moz_cookies VALUES (?, ?, ?, '/', ?, 1, 1, '')", rows)
+    db.commit()
+    db.close()
+
+
+def test_cookies_of_the_leafgit_profile(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("LEAFGIT_APP_DIR", str(tmp_path / "app"))
+    assert desktop_module.read_cookies("overleaf") == []  # no database yet
+    _cookie_db(
+        desktop_module.firefox_profile(),
+        [
+            ("overleaf_session2", "v", ".overleaf.com", 2_000_000_000_000),
+            ("overleaf_session2", "x", "evil.example", 1),
+            ("SID", "s", ".google.com", 5),
+            ("__Secure-1PSIDTS", "t", "accounts.google.com", 5),
+        ],
+    )
+    overleaf = desktop_module.read_cookies("overleaf")
+    assert [(c["value"], c["expires"]) for c in overleaf] == [("v", 2_000_000_000)]
+    google = desktop_module.read_cookies("notebooklm")
+    assert desktop_module.complete("notebooklm", google)
+    assert not desktop_module.complete("notebooklm", google[:1])
+    assert desktop_module.complete("overleaf", overleaf)
+    assert not desktop_module.wants("github", "github.com", "SID")
+
+
+class _Firefox:
+    def __init__(self, closed_after: int, stubborn: bool = False) -> None:
+        self.polls = closed_after
+        self.stubborn = stubborn
+        self.events: list[str] = []
+
+    def poll(self) -> int | None:
+        self.polls -= 1
+        return None if self.polls > 0 else 0
+
+    def terminate(self) -> None:
+        self.events.append("terminate")
+
+    def wait(self, timeout: float) -> int:
+        if self.stubborn:
+            raise desktop_module.subprocess.TimeoutExpired("firefox", timeout)
+        return 0
+
+    def kill(self) -> None:
+        self.events.append("kill")
+
+
+@pytest.fixture
+def fake_firefox(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> list[_Firefox]:
+    monkeypatch.setenv("LEAFGIT_APP_DIR", str(tmp_path / "app"))
+    monkeypatch.setenv("DISPLAY", ":0")
+    monkeypatch.setattr(desktop_module, "firefox_command", lambda: ["firefox"])
+    monkeypatch.setattr(desktop_module.time, "sleep", lambda s: None)
+    windows: list[_Firefox] = [_Firefox(3)]
+    real_popen = desktop_module.subprocess.Popen
+
+    def popen(command: list[str], *args: object, **kwargs: object) -> object:
+        if command[0] != "firefox":
+            return real_popen(command, *args, **kwargs)  # type: ignore[call-overload]
+        assert command[1:3] == ["--new-instance", "--profile"]
+        return windows[0]
+
+    monkeypatch.setattr(desktop_module.subprocess, "Popen", popen)
+    return windows
+
+
+def test_browser_sign_in(
+    config_dir: Path, fake_firefox: list[_Firefox], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    desktop = Desktop(config_dir)
+    tries: list[str] = []
+
+    def import_cookies(self: Desktop, provider: str, raw: str) -> None:
+        tries.append(raw)
+        if len(tries) == 1:
+            raise DesktopError("not yet")
+        self.set_status(f"login-{provider}", "success", "Signed in.")
+
+    cookies = iter([[{"name": "overleaf_session2", "value": v}] for v in "aab"])
+    monkeypatch.setattr(desktop_module, "read_cookies", lambda provider: next(cookies))
+    monkeypatch.setattr(Desktop, "import_cookies", import_cookies)
+    fake_firefox[0] = _Firefox(9, stubborn=True)
+    desktop.start_login("overleaf")
+    assert _status_after(desktop, "login-overleaf")["state"] == "success"
+    assert len(tries) == 2  # the same cookies are not tested twice
+    _wait_until(lambda: fake_firefox[0].events == ["terminate", "kill"])
+
+
+def test_browser_sign_in_given_up(
+    config_dir: Path, fake_firefox: list[_Firefox], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    desktop = Desktop(config_dir)
+    monkeypatch.setattr(desktop_module, "read_cookies", lambda provider: [])
+    desktop.browser_login("overleaf")
+    assert "closed, or time ran out" in desktop.status("login-overleaf")["message"]
+    monkeypatch.delenv("DISPLAY")
+    monkeypatch.delenv("WAYLAND_DISPLAY", raising=False)
+    desktop.browser_login("overleaf")
+    assert "No desktop session" in desktop.status("login-overleaf")["message"]
 
 
 def test_github_device_flow_success_and_isolation(
-    config_dir: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    config_dir: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    fake_firefox: list[_Firefox],
 ) -> None:
     import subprocess
 
@@ -308,22 +398,15 @@ sys.exit(1)
 """,
     )
 
-    bridge = HostBridge(config_dir)
-    _make_ready(bridge)
+    bridge = Desktop(config_dir)
     bridge.start_login("github")
 
     # Wait until the device code is published in status.
     _wait_until(lambda: bridge.status("login-github")["state"] == "waiting")
     waiting = bridge.status("login-github")
     assert waiting["user_code"] == "ABCD-1234"
-    req_files = list((bridge.root / "requests").glob("*.json"))
-    assert len(req_files) == 1
-    assert json.loads(req_files[0].read_text(encoding="utf-8")) == {
-        "kind": "login",
-        "provider": "github",
-    }
 
-    # Let fake gh finish (printing a second code line that must NOT send another request).
+    # Let fake gh finish (printing a second code line that must NOT open another window).
     gate_path.write_text("go", encoding="utf-8")
     _wait_until(lambda: bridge.status("login-github")["state"] == "success")
 
@@ -331,8 +414,7 @@ sys.exit(1)
     assert done["message"] == "Signed in as octocat."
     assert done["user_code"] is None
 
-    # Host request was sent exactly once.
-    assert len(list((bridge.root / "requests").glob("*.json"))) == 1
+    _wait_until(lambda: fake_firefox[0].events == ["terminate"])
 
     # Old saved token was forgotten from credentials.json and .git-credentials.
     creds = json.loads((config_dir / "credentials.json").read_text(encoding="utf-8"))
@@ -386,7 +468,7 @@ sys.exit(1)
         assert call["git_config_global"] is None
 
 
-def test_github_login_works_without_host_helper_and_announces_code(
+def test_github_login_works_without_a_desktop_and_announces_code(
     config_dir: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     import subprocess
@@ -414,7 +496,9 @@ sys.exit(1)
 """,
     )
 
-    bridge = HostBridge(config_dir)
+    monkeypatch.delenv("DISPLAY", raising=False)
+    monkeypatch.delenv("WAYLAND_DISPLAY", raising=False)
+    bridge = Desktop(config_dir)
     assert bridge.available is False
 
     announced: list[str] = []
@@ -422,7 +506,6 @@ sys.exit(1)
     assert user == "solo_user"
     assert announced == ["Type this code at https://github.com/login/device : FACE-5678"]
     assert bridge.status("login-github")["state"] == "success"
-    assert not (bridge.root / "requests").exists()
 
     # Missing user.name and user.email were both populated with the GitHub noreply email.
     git_env = {**os.environ, "HOME": str(home)}
@@ -447,10 +530,9 @@ sys.exit(1)
         == "77+solo_user@users.noreply.github.com"
     )
 
-    # Async start_login("github") also works without the host helper ready marker.
+    # Async start_login("github") also works without a desktop.
     bridge.start_login("github")
     _wait_until(lambda: bridge.status("login-github")["state"] == "success")
-    assert not (bridge.root / "requests").exists()
 
 
 def test_github_device_flow_failure_and_missing_gh(
@@ -481,8 +563,7 @@ print("device flow rejected", flush=True)
 sys.exit(1)
 """,
     )
-    bridge = HostBridge(config_dir)
-    _make_ready(bridge)
+    bridge = Desktop(config_dir)
     bridge.start_login("github")
     _wait_until(lambda: bridge.status("login-github")["state"] == "error")
     assert bridge.status("login-github")["message"] == "device flow rejected"
@@ -511,7 +592,7 @@ if args == ["api", "user"]:
 sys.exit(1)
 """,
     )
-    with pytest.raises(HostBridgeError, match="gh auth setup-git"):
+    with pytest.raises(DesktopError, match="gh auth setup-git"):
         bridge.github_login()
     assert bridge.status("login-github")["state"] == "error"
     _assert_legacy_intact()
@@ -555,7 +636,7 @@ print(json.dumps({{"ok": True}}))
 """,
     )
 
-    bridge = HostBridge(config_dir)
+    bridge = Desktop(config_dir)
     cookies_json = json.dumps(
         [
             {"name": "other", "value": "ignored"},
@@ -570,7 +651,7 @@ print(json.dumps({{"ok": True}}))
         encoding="utf-8",
     )
     mode_file.write_text("fail", encoding="utf-8")
-    with pytest.raises(HostBridgeError, match="Not signed in to overleaf yet."):
+    with pytest.raises(DesktopError, match="Not signed in to overleaf yet."):
         bridge.import_cookies("overleaf", cookies_json)
 
     fail_calls = [json.loads(ln) for ln in log_path.read_text(encoding="utf-8").splitlines()]
@@ -642,7 +723,7 @@ else:
 """,
     )
 
-    bridge = HostBridge(config_dir)
+    bridge = Desktop(config_dir)
     cookies_payload = [{"name": "SID", "value": "nlm_cookie_val"}]
     cookies_json = json.dumps(cookies_payload)
 
@@ -650,7 +731,7 @@ else:
     real_store = real_home / ".nlm_real_storage.json"
     real_store.write_text("existing-nlm-session", encoding="utf-8")
     mode_file.write_text("fail_check", encoding="utf-8")
-    with pytest.raises(HostBridgeError, match="Not signed in to notebooklm yet."):
+    with pytest.raises(DesktopError, match="Not signed in to notebooklm yet."):
         bridge.import_cookies("notebooklm", cookies_json)
 
     fail_calls = [json.loads(ln) for ln in log_path.read_text(encoding="utf-8").splitlines()]
@@ -692,41 +773,19 @@ else:
 
 
 def test_import_cookies_validation_errors(config_dir: Path) -> None:
-    bridge = HostBridge(config_dir)
+    bridge = Desktop(config_dir)
 
-    with pytest.raises(HostBridgeError, match="Bad sign-in data"):
+    with pytest.raises(DesktopError, match="Bad sign-in data"):
         bridge.import_cookies("overleaf", "{not-json")
 
-    with pytest.raises(HostBridgeError, match="expected a list"):
+    with pytest.raises(DesktopError, match="expected a list"):
         bridge.import_cookies("overleaf", json.dumps({"name": "overleaf_session2", "value": "x"}))
 
-    with pytest.raises(HostBridgeError, match="Bad sign-in data"):
+    with pytest.raises(DesktopError, match="Bad sign-in data"):
         bridge.import_cookies("overleaf", json.dumps(["not-a-dict"]))
 
-    with pytest.raises(HostBridgeError, match="overleaf_session2"):
+    with pytest.raises(DesktopError, match="overleaf_session2"):
         bridge.import_cookies("overleaf", json.dumps([{"name": "other", "value": "x"}]))
 
-    with pytest.raises(HostBridgeError, match="unknown service 'gitlab'"):
+    with pytest.raises(DesktopError, match="unknown service 'gitlab'"):
         bridge.import_cookies("gitlab", json.dumps([]))
-
-
-def test_cli_auth_import_browser_success_and_failure(
-    config_dir: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    bin_dir = tmp_path / "bin"
-    _isolate_home_and_path(tmp_path, monkeypatch, bin_dir)
-    _write_executable(
-        bin_dir,
-        "overleaf",
-        'import json\nprint(json.dumps({"ok": True}))\n',
-    )
-
-    good = json.dumps([{"name": "overleaf_session2", "value": "s%3Acli_cookie_12345"}])
-    res_ok = runner.invoke(cli_app, ["auth", "import-browser", "overleaf"], input=good)
-    assert res_ok.exit_code == 0
-    assert "Signed in to overleaf." in res_ok.stdout
-    assert HostBridge(config_dir).status("login-overleaf")["state"] == "success"
-
-    res_bad = runner.invoke(cli_app, ["auth", "import-browser", "overleaf"], input="{bad-json")
-    assert res_bad.exit_code == 1
-    assert "Bad sign-in data" in res_bad.output

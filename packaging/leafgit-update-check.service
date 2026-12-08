@@ -1,6 +1,0 @@
-[Unit]
-Description=Check for a new LeafGit release
-
-[Service]
-Type=oneshot
-ExecStart=/usr/bin/leafgit _update-check

@@ -317,7 +317,7 @@ class OverleafClient:
         return self._extract_list(data, key)
 
     def _tree(self, project_id: str) -> list[dict[str, Any]] | None:
-        """Files from `tree` (added by container/patch_overleaf_cli.py), or None without it."""
+        """Files from `tree` (added by packaging/patch_overleaf_cli.py), or None without it."""
         try:
             data = self._parse_json(self._run(["tree", project_id]))
         except OverleafCommandError as exc:
@@ -466,7 +466,7 @@ class OverleafClient:
         with tempfile.NamedTemporaryFile(prefix="leafgit_expect_") as expect:
             expect.write(known)
             expect.flush()
-            # Added by container/patch_overleaf_cli.py, which checks before it writes.
+            # Added by packaging/patch_overleaf_cli.py, which checks before it writes.
             self._run([*args, "--expect-file", expect.name], stdin=content)
 
     def _send(
