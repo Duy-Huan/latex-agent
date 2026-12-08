@@ -125,3 +125,18 @@ def test_parse_latex_log_reports_overfull_boxes() -> None:
     assert errors == []
     assert [w.line for w in warnings] == [40, None, 88]
     assert all(w.message.startswith("Overfull") for w in warnings)
+
+
+def test_each_warning_is_reported_once(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A single engine pass prints to stdout what it also writes to the .log."""
+    line = "LaTeX Warning: Reference `x' on page 1 undefined on input line 5."
+    (tmp_path / "main.tex").write_text("x", encoding="utf-8")
+
+    def fake_run(cmd: list[str], **_: object) -> subprocess.CompletedProcess[str]:
+        (tmp_path / "main.log").write_text(line + "\n", encoding="utf-8")
+        (tmp_path / "main.pdf").write_bytes(b"%PDF")
+        return subprocess.CompletedProcess(cmd, 0, line + "\n", "")
+
+    monkeypatch.setattr(subprocess, "run", fake_run)
+    result = LatexCompiler().compile(project_dir=tmp_path, main_tex="main.tex", engine="pdflatex")
+    assert [w.line for w in result.warnings] == [5]
