@@ -9,6 +9,13 @@ services:
     container_name: leafgit
     restart: unless-stopped
     userns_mode: keep-id
+    # "/" needs no token, so this stays healthy when LEAFGIT_AUTH_TOKEN is set.
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "http://127.0.0.1:8765/"]
+      interval: 30s
+      timeout: 5s
+      start_period: 10s
+      retries: 3
     ports:
       - "${LEAFGIT_PORT:-8765}:8765"
     environment:

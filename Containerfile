@@ -1,5 +1,6 @@
 # syntax=docker/dockerfile:1
 # Rootless Podman / OCI Containerfile for LeafGit
+# Note: Podman ignores HEALTHCHECK for OCI images; docker-compose.yml repeats it.
 # Includes: Python 3.12+, Node.js 20+, dylantmoore/overleaf-cli, TeX Live (Overleaf-compatible), git, ripgrep
 
 FROM fedora:41
@@ -22,11 +23,11 @@ RUN dnf -y install --setopt=install_weak_deps=False \
         curl \
         ca-certificates \
         texlive-scheme-medium \
-        texlive-latexmk \
+        latexmk \
         texlive-xetex \
         texlive-luatex \
         texlive-biblatex \
-        texlive-biber \
+        biber \
         texlive-ieeetran \
         texlive-acmart \
         texlive-elsarticle \
@@ -35,6 +36,7 @@ RUN dnf -y install --setopt=install_weak_deps=False \
         texlive-booktabs \
         texlive-hyperref \
         texlive-pgf \
+        texlive-standalone \
         texlive-subfig \
         texlive-xcolor \
         texlive-collection-fontsrecommended \
@@ -64,6 +66,6 @@ USER leafgit
 EXPOSE 8765
 
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
-    CMD curl -fsS http://127.0.0.1:${LEAFGIT_PORT}/api/projects || exit 1
+    CMD curl -fsS -o /dev/null http://127.0.0.1:${LEAFGIT_PORT}/ || exit 1
 
 CMD ["lgit", "ui", "--host", "0.0.0.0", "--port", "8765"]

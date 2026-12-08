@@ -36,6 +36,12 @@ volumes:
   - /home/user/thesis-repo:/workspace/thesis:Z
 ```
 
+Podman does not create missing bind-mount sources, so create them once (`~/.gitconfig` and `~/.ssh` must exist too):
+
+```bash
+mkdir -p ~/.config/leafgit ~/.config/overleaf-cli ./papers
+```
+
 Start the container in the background (exposes Web UI on port `8765`):
 
 ```bash
