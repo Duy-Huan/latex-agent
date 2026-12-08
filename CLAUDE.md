@@ -71,11 +71,11 @@ Which Overleaf project and NotebookLM notebook a paper uses is picked by the aut
   - **Stdlib only**: it runs with system `/usr/bin/python3` on the host and must never import `leafgit` or third-party packages.
   - Inside a Toolbx (`/run/.toolboxenv`), it re-execs itself on the host via `flatpak-spawn --host`.
   - Manages the container (`up`, `down`, `status`, `logs`, `update`, `mcp-config`), registers/unregisters repos by writing `~/.config/containers/systemd/leafgit.container.d/mounts.conf` and restarting `leafgit.service` (holding `sync-*.lock`), and forwards other `lgit` commands into the container.
-  - **Security boundary — never trust `~/.config/leafgit`:** because the container has write access to `~/.config/leafgit`, **nothing read from `~/.config/leafgit` is trusted by the host**. Every path read from `projects.json` or bridge request files is re-validated on every run (`allowed`, `labelled`, `git_folder`, symlink/type checks in `shared_dir`, `O_NOFOLLOW` in `read_json`, atomic temp-file `os.replace` in `write_file`). Bridge requests may only invoke fixed internal commands (`_login`, `_open`) via `systemd-run`.
+  - **Security boundary — never trust `~/.config/leafgit`:** because the container has write access to `~/.config/leafgit`, **nothing read from `~/.config/leafgit` is trusted by the host**. The mount list is therefore kept outside it (`~/.local/share/leafgit/mounts.json`), and a path named by a bridge request needs a `zenity` confirmation on the host (`confirm_mount`). Paths are re-validated on every run (`allowed`, `labelled`, `git_folder`, symlink/type checks in `shared_dir`, `O_NOFOLLOW` in `read_json`, atomic temp-file `os.replace` in `write_file`). Bridge requests may only invoke fixed internal commands (`_login`, `_open`) via `systemd-run`.
 - **Host bridge (`leafgit/host_bridge.py`, tested in `tests/test_host_bridge.py`)**: container-side file-based IPC under `<config>/bridge/` (`ready`, `requests/*.json`, `status/*.json`) watched by `leafgit-bridge.path`.
   - GitHub sign-in uses **`gh auth login` device flow only** (`lgit auth github [--logout]` or Accounts button; `AuthManager.adopt_gh_login()` runs `gh auth setup-git` and fills missing Git identity; no PAT input in CLI or Web UI).
   - Overleaf and NotebookLM sign-in launch host Firefox with a dedicated profile (`~/.local/share/leafgit/firefox`), extract matching cookies from `cookies.sqlite`, and pipe them via stdin to `lgit auth import-browser <provider>`, which validates in a temporary directory before replacing stored credentials.
-  - Project opening (`open_project`) uses host `zenity` folder selection (or an explicit absolute path) and calls `register()`.
+  - Project opening (`open_project`) uses host `zenity` folder selection (or an explicit absolute path, confirmed on the host) and calls `register()`.
 
 ### Repo layout (`leafgit/repo_layout.py`, tested in `tests/test_repo_layout.py`)
 
@@ -83,7 +83,7 @@ Defines the standard paper (`sections/`) and thesis (`frontmatter/`, `chapters/`
 
 ### State lives in two places
 
-- **Per machine**, in `LEAFGIT_CONFIG_DIR` (default `~/.config/leafgit`): `projects.yaml` (`registry.py`: projects, active project, node role), `projects.json` (host wrapper registered mount paths), `bridge/` (host bridge IPC), `gh/` (`GH_CONFIG_DIR`), `agent_sessions.db` (SQLite WAL) and `events.jsonl` (`event_bus.py`).
+- **Per machine**, in `LEAFGIT_CONFIG_DIR` (default `~/.config/leafgit`): `projects.yaml` (`registry.py`: projects, active project, node role), `bridge/` (host bridge IPC), `gh/` (`GH_CONFIG_DIR`), `agent_sessions.db` (SQLite WAL) and `events.jsonl` (`event_bus.py`). The host wrapper's mount list is not here: see the security boundary above.
 - **Per paper repo**: `.leafgit/sync_state.json` (SHA-256 snapshot), `.paper_materials/` (materials, orchestra state, reviews, agent session log), `others/` (project data/scripts), and `skills/`.
 
 MCP tools construct `ProjectRegistry()` with no arguments, so they find config through the environment. This is why `/api/mcp/call` temporarily sets `LEAFGIT_CONFIG_DIR`.

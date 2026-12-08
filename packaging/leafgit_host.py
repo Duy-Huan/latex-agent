@@ -8,7 +8,9 @@ lgit ps [--json]                                      registered projects and th
 Anything else runs `lgit` inside the container (`leafgit -- status` for the paper's status).
 
 Only the standard library is used. The container can write to ~/.config/leafgit, so nothing
-read from there is trusted: paths are checked again every time mounts are generated.
+read from there is trusted. The list of mounted repos is kept where the container cannot
+write, its paths are checked again every time mounts are generated, and a folder named by the
+container is mounted only after the user agrees on the host.
 """
 
 from __future__ import annotations
@@ -36,6 +38,8 @@ CONFIG = HOME / ".config/leafgit"
 BRIDGE = CONFIG / "bridge"
 DROPIN = HOME / ".config/containers/systemd/leafgit.container.d/mounts.conf"
 FIREFOX_PROFILE = HOME / ".local/share/leafgit/firefox"
+# Never in CONFIG: whoever can write this list decides what the container sees.
+MOUNT_LIST = HOME / ".local/share/leafgit/mounts.json"
 RUNTIME = Path(os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}")
 TOOLBOX_MARKER = Path("/run/.toolboxenv")
 SELINUX = Path("/sys/fs/selinux/enforce")
@@ -167,11 +171,18 @@ def git_folder(repo: Path) -> Path | None:
     text = dot_git.read_text(encoding="utf-8", errors="replace").strip()
     private = (repo / text.removeprefix("gitdir:").strip()).resolve()
     common = private.parent.parent
+    try:
+        back = (private / "gitdir").read_text(encoding="utf-8", errors="replace").strip()
+    except OSError:
+        back = ""
     # The container can edit this file, so accept nothing but a real worktree of a real repo.
     if not (
         text.startswith("gitdir:")
         and private.parent.name == "worktrees"
         and common.name == ".git"
+        # Otherwise this file could name a worktree of any other repo.
+        and back
+        and (private / back).resolve() == dot_git
         and (private / "commondir").is_file()
         and (common / "HEAD").is_file()
         and (common / "objects").is_dir()
@@ -194,13 +205,14 @@ def mounts_for(repo: Path) -> list[Path]:
 
 
 def registered() -> list[str]:
-    data = read_json(CONFIG / "projects.json")
+    data = read_json(MOUNT_LIST)
     paths = data.get("mounts") if isinstance(data, dict) else None
     return [p for p in paths if isinstance(p, str)] if isinstance(paths, list) else []
 
 
 def save_registered(paths: list[str]) -> None:
-    write_file(shared_dir(CONFIG) / "projects.json", json.dumps({"mounts": paths}, indent=2) + "\n")
+    MOUNT_LIST.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    write_file(MOUNT_LIST, json.dumps({"mounts": paths}, indent=2) + "\n")
 
 
 def outermost(paths: set[Path]) -> list[Path]:
@@ -213,6 +225,9 @@ def write_mounts() -> bool:
     wanted: set[Path] = set()
     for path in registered():
         try:
+            # Stored resolved: a link here now means the folder was swapped.
+            if str(Path(path).resolve()) != path:
+                raise HostError(f"{path} now leads somewhere else; register it again.")
             wanted.update(mounts_for(Path(path)))
         except (HostError, OSError, ValueError) as exc:
             say(f"Skipped: {exc}")
@@ -382,9 +397,13 @@ def top_level(path: Path) -> Path:
     raise HostError(f"{real} is not in a Git repository on the host.")
 
 
-def register(path: Path, name: str, overleaf_id: str) -> tuple[str, Path]:
+def register(
+    path: Path, name: str, overleaf_id: str, expected: Path | None = None
+) -> tuple[str, Path]:
     """Mount a repo and add it to LeafGit's projects."""
     repo = top_level(path)
+    if expected is not None and repo != expected:
+        raise HostError("The folder changed while waiting for your answer; try again.")
     name = name or re.sub(r"[^A-Za-z0-9._-]", "-", repo.name)
     if not _NAME.fullmatch(name):
         raise HostError("The project name may only have letters, digits, '.', '_' and '-'.")
@@ -448,21 +467,41 @@ def bridge() -> None:
                 set_status(key, "error", "Another window of LeafGit is still open on the host.")
 
 
+def confirm_mount(path: Path) -> Path:
+    """Ask on the host before mounting a folder that the container named; return its repo."""
+    repo = top_level(path)
+    folders = "\n".join(map(str, mounts_for(repo)))
+    if not shutil.which("zenity"):
+        raise HostError("zenity is not installed on the host; run `lgit register` in a terminal.")
+    set_status("open-project", "waiting", "Confirm in the window on the host.")
+    question = ["zenity", "--question", "--no-markup", "--default-cancel"]
+    question.append("--title=Open a project in LeafGit")
+    question.append(f"--text=Let LeafGit read and change these folders?\n\n{folders}")
+    if run(*question, check=False).returncode != 0:
+        raise HostError("Not confirmed on the host, so nothing was opened.")
+    return repo
+
+
 def open_project(path: str, name: str, overleaf_id: str) -> None:
     """Mount a project for the Web UI, letting the user pick its folder."""
     try:
+        expected = None
         if not path:
             set_status("open-project", "waiting", "Choose the folder in the window on the host.")
             if not shutil.which("zenity"):
-                raise HostError("zenity is not installed on the host; type the path instead.")
+                raise HostError(
+                    "zenity is not installed on the host; run `lgit register` in a terminal."
+                )
             title = "--title=Open a project in LeafGit"
             picked = run("zenity", "--file-selection", "--directory", title, check=False)
             path = picked.stdout.strip()
             if not path:
                 raise HostError("No folder was chosen.")
-        if not os.path.isabs(path):
+        elif not os.path.isabs(path):
             raise HostError("Type the full path of the folder.")
-        name, repo = register(Path(path), name, overleaf_id)
+        else:
+            expected = confirm_mount(Path(path))
+        name, repo = register(Path(path), name, overleaf_id, expected)
         set_status("open-project", "success", f"Opened {name}.", name=name, path=str(repo))
     except (HostError, OSError, ValueError) as exc:
         set_status("open-project", "error", str(exc))
