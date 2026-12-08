@@ -2075,6 +2075,15 @@ def create_app(config_dir: Path | None = None, auth_token: str | None = None) ->
 
         return {"provider": provider, **Desktop(config_dir).status(f"login-{provider}")}
 
+    @fastapi_app.get("/api/host/folders")
+    def folders_api(path: str = "") -> dict[str, Any]:
+        from leafgit.desktop import DesktopError, list_folders
+
+        try:
+            return list_folders(path)
+        except DesktopError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
     @fastapi_app.post("/api/host/open-project", status_code=202)
     def open_project_api(req: OpenProjectRequest) -> dict[str, str]:
         from leafgit.desktop import Desktop, DesktopError

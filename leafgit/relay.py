@@ -2,6 +2,7 @@
 
 It answers `/api/hosts...` itself and forwards everything else to the SSH tunnel, adding the
 server's token. It never does the server's work here: without a tunnel the answer is an error.
+A tunnel that drops (sleep, another network) is opened again; one the user closed is not.
 
 Because it adds the credential, it refuses what web/app.py refuses: unknown host names and
 requests that a browser makes for another site.
@@ -13,9 +14,11 @@ import argparse
 import asyncio
 import contextlib
 import html
+import importlib
 import ipaddress
 import os
-from collections.abc import Mapping, Sequence
+import sys
+from collections.abc import AsyncIterator, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qsl, urlencode, urlsplit
@@ -49,6 +52,8 @@ _HOP_BY_HOP = {
 }
 _TOKEN_HEADER = "x-leafgit-token"
 _METHODS = ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"]
+CHECK_EVERY = 2.0  # seconds between looks at the tunnel
+MAX_DELAY = 60.0  # the longest wait between two tries to reconnect
 
 
 def _same_origin(headers: Mapping[str, str]) -> bool:
@@ -83,6 +88,23 @@ def _local_url() -> str:
     return server.url(state["port"] if state else server.DEFAULT_PORT)
 
 
+async def _keep_connected(config_dir: Path, name: str) -> None:
+    """Reopen a dropped tunnel, waiting twice as long after each failure."""
+    remote: Any = importlib.import_module("leafgit.remote")
+    delay = CHECK_EVERY
+    while True:
+        await asyncio.sleep(delay)
+        try:
+            if await asyncio.to_thread(remote.reconnect, config_dir, name):
+                print(f"Reconnected to {name}.", file=sys.stderr, flush=True)
+            delay = CHECK_EVERY
+        except (remote.RemoteError, OSError) as exc:
+            delay = min(delay * 2, MAX_DELAY)
+            print(
+                f"Reconnect failed, next try in {delay:.0f} s: {exc}", file=sys.stderr, flush=True
+            )
+
+
 class _Relayed(StreamingResponse):
     """The server's answer, passed on as it arrives."""
 
@@ -106,7 +128,14 @@ def create_relay(name: str, upstream: int, token_file: Path, config_dir: Path) -
     """The relay for server `name`, whose tunnel starts at 127.0.0.1:`upstream`."""
     # Long compiles and event streams are normal; only a missing tunnel should fail fast.
     client = httpx.AsyncClient(timeout=httpx.Timeout(None, connect=5), trust_env=False)
-    app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
+
+    @contextlib.asynccontextmanager
+    async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
+        task = asyncio.create_task(_keep_connected(config_dir, name))
+        yield
+        task.cancel()
+
+    app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
 
     def _token() -> str:
         return token_file.read_text(encoding="utf-8").strip()
@@ -115,8 +144,16 @@ def create_relay(name: str, upstream: int, token_file: Path, config_dir: Path) -
         detail = f"Server '{name}' is not reachable: {reason}"
         if "text/html" not in request.headers.get("accept", ""):
             return JSONResponse({"detail": detail}, status_code=502)
+        # While the relay is reconnecting, the page comes back by itself.
+        remote: Any = importlib.import_module("leafgit.remote")
+        refresh = (
+            "<meta http-equiv='refresh' content='5'><p>Reconnecting…</p>"
+            if remote.dropped(config_dir, name)
+            else ""
+        )
         page = (
-            f"<!doctype html><meta charset='utf-8'><title>LeafGit</title><p>{html.escape(detail)}"
+            f"<!doctype html><meta charset='utf-8'><title>LeafGit</title>{refresh}"
+            f"<p>{html.escape(detail)}"
             f"</p><p>Nothing was run on this machine. <a href='{_local_url()}'>Back to this "
             f"machine</a>, or connect again: <code>lgit connect {html.escape(name)}</code></p>"
         )

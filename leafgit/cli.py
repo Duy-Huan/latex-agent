@@ -584,18 +584,19 @@ def auth_github_cmd(
     console.print(f"[green]Signed in to GitHub as {user}.[/green]")
 
 
-def _browser_sign_in(provider: str, label: str) -> None:
-    """Open Firefox and wait until the user has signed in there."""
-    from leafgit.desktop import Desktop
+def _browser_sign_in(provider: str, label: str, server: str = "") -> None:
+    """Open Firefox and wait until the user has signed in there, for here or for a server."""
+    from leafgit.desktop import Desktop, login_key
 
     desktop = Desktop()
     console.print(f"Opening Firefox: sign in to {label} in that window.")
-    desktop.browser_login(provider)
-    result = desktop.status(f"login-{provider}")
+    desktop.browser_login(provider, server)
+    result = desktop.status(login_key(provider, server))
     if result["state"] != "success":
         console.print(f"Error: {result['message']}", markup=False, soft_wrap=True)
         raise typer.Exit(1)
-    console.print(f"[green]Signed in to {label}.[/green]")
+    where = f" on {server}" if server else ""
+    console.print(f"[green]Signed in to {label}{where}.[/green]")
 
 
 @auth_app.command("overleaf")
@@ -1685,6 +1686,19 @@ def serve_projects_cmd() -> None:
         typer.echo(json.dumps(remote.local_projects(None)))
 
 
+@serve_app.command("import-cookies", hidden=True)
+def serve_import_cookies_cmd(provider: str = typer.Argument(...)) -> None:
+    """Test and store a browser session read from stdin; a laptop sends it through SSH."""
+    from leafgit import remote
+    from leafgit.desktop import Desktop, DesktopError
+
+    try:
+        Desktop().import_cookies(provider, sys.stdin.read())
+    except DesktopError as exc:
+        _say(str(exc))
+        raise typer.Exit(code=remote.REJECTED) from exc
+
+
 def _scan_file() -> Path:
     return get_default_config_dir() / "status" / "remote_scan.json"
 
@@ -1782,6 +1796,23 @@ def connect_remove_cmd(name: str = typer.Argument(...)) -> None:
     with _remote_errors():
         remote.remove_remote(None, name)
     _say(f"Removed {name}.")
+
+
+@connect_app.command("login")
+def connect_login_cmd(
+    name: str = typer.Argument(..., help="A saved server."),
+    service: str = typer.Argument(..., help="overleaf or notebooklm."),
+) -> None:
+    """Sign a server in to Overleaf or NotebookLM with this machine's Firefox."""
+    from leafgit import remote
+
+    labels = {"overleaf": "Overleaf", "notebooklm": "NotebookLM"}
+    if service not in labels:
+        _say("Choose overleaf or notebooklm.")
+        raise typer.Exit(code=2)
+    with _remote_errors():
+        remote.get_remote(None, name)
+    _browser_sign_in(service, labels[service], name)
 
 
 @connect_app.command("open", hidden=True)
