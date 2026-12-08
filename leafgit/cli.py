@@ -20,6 +20,7 @@ from rich.table import Table
 from rich.text import Text
 from typer.core import TyperGroup
 
+from leafgit.cli_issues import issue_app
 from leafgit.cli_new import new_cmd
 from leafgit.compiler import LatexCompiler
 from leafgit.event_bus import EventBus, SyncEvent
@@ -112,6 +113,7 @@ app.add_typer(orca_app, name="orca")
 
 serve_app = typer.Typer(help="On the PC: let a laptop work here over SSH.", no_args_is_help=True)
 app.add_typer(serve_app, name="serve")
+app.add_typer(issue_app, name="issue")
 
 
 class _ConnectGroup(TyperGroup):
