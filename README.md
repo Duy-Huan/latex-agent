@@ -124,6 +124,16 @@ Run `leafgit mcp-config` to print the exact configuration for your client:
 
 ---
 
+## Global Paper Skills
+
+`global-skills/` holds six skills that raise the quality of agent-written papers: workflow order, prose, facts and citations, figures and tables, adversarial review, and release safety. Install them for Claude Code, agy, Orca and Hermes Agent, then verify:
+
+```bash
+global-skills/install-global-skills.sh          # copies to ~/.agents/global-skills and links each agent
+global-skills/verify_global_skills.py           # frontmatter, copies, links (needs PyYAML)
+global-skills/verify_global_skills.py --live    # also asks the claude and agy CLIs (uses a little quota)
+```
+
 ## 6. Uninstall
 
 ```bash

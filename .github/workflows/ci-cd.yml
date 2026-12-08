@@ -41,6 +41,10 @@ jobs:
         run: ruff format --check .
       - name: Mypy type check
         run: mypy leafgit packaging/leafgit_host.py
+      - name: Shellcheck
+        run: shellcheck global-skills/install-global-skills.sh
+      - name: Global skills frontmatter
+        run: python global-skills/verify_global_skills.py --source-only
 
   test:
     name: Pytest (100% Coverage Gate)

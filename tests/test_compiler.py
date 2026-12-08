@@ -112,3 +112,16 @@ def test_compile_missing_tex_unsupported_engine_binary_missing_timeout(
     res_to = compiler.compile(tmp_path, main_tex="main.tex", engine="pdflatex", timeout=5)
     assert res_to.success is False
     assert "timed out" in res_to.errors[0].message
+
+
+def test_parse_latex_log_reports_overfull_boxes() -> None:
+    log = (
+        "Overfull \\hbox (12.5pt too wide) in paragraph at lines 40--42\n"
+        "Overfull \\vbox (3.0pt too high) has occurred while \\output is active []\n"
+        "Overfull \\hbox (7.1pt too wide) detected at line 88\n"
+        "Underfull \\hbox (badness 10000) in paragraph at lines 5--6\n"
+    )
+    errors, warnings = parse_latex_log(log)
+    assert errors == []
+    assert [w.line for w in warnings] == [40, None, 88]
+    assert all(w.message.startswith("Overfull") for w in warnings)

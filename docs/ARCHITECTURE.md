@@ -198,6 +198,10 @@ Danh sách lấy từ chính tài khoản đang đăng nhập. `link` chỉ nh�
 
 Không tool nào tạo, liên kết hay mở khóa project Overleaf và notebook.
 
+### Skill toàn cục (`global-skills/`)
+
+Ngoài skill theo từng repo (`skills/`), mã nguồn có 6 skill chung cho agent viết bài. Chúng không chạy trong container: `install-global-skills.sh` cài vào máy chạy agent (`~/.agents/global-skills/`, symlink tới thư mục skill của Claude Code, agy, Orca, Hermes). `critical-peer-reviewer` dựa vào cảnh báo của `compile_project`, gồm cả `Overfull \hbox`.
+
 ## 6. Quy tắc an toàn
 
 ### 6.1. Dữ liệu bài viết

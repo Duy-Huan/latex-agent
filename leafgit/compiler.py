@@ -18,6 +18,9 @@ _BANG_ERR_RE = re.compile(r"^!\s*(.+)$")
 _LINE_NUM_RE = re.compile(r"^l\.(\d+)\b")
 _WARNING_RE = re.compile(r"^(?:LaTeX|Package\s+\S+)\s+Warning:\s*(.+)$")
 _INPUT_LINE_RE = re.compile(r"on input line (\d+)")
+# Text past the margin is not a "Warning:" line, yet reviewers see it.
+_OVERFULL_RE = re.compile(r"^Overfull \\[hv]box .*")
+_BOX_LINE_RE = re.compile(r"at lines? (\d+)")
 
 
 LATEXMK_RC_NAMES = {".latexmkrc", "latexmkrc"}  # latexmk executes these as Perl
@@ -95,6 +98,17 @@ def parse_latex_log(log_text: str) -> tuple[list[CompileErrorItem], list[Compile
             )
             idx += 1
             continue
+
+        if _OVERFULL_RE.match(line):
+            at = _BOX_LINE_RE.search(line)
+            warnings.append(
+                CompileErrorItem(
+                    file=None,
+                    line=int(at.group(1)) if at else None,
+                    message=line,
+                    severity="warning",
+                )
+            )
 
         warn_match = _WARNING_RE.match(line)
         if warn_match:
