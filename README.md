@@ -101,6 +101,7 @@ There is no autostart: run `lgit up` again after a reboot. The toolbox sees the 
 **⚙ Settings → Updates** shows a dot when a newer release exists. In a toolbox terminal run:
 
 ```bash
+lgit --version         # what is installed
 lgit update --check    # only report
 lgit update            # download, check sha256, sudo dnf install, restart the server,
                        # then sudo dnf upgrade 'texlive*'
