@@ -750,3 +750,130 @@ def test_github_token_can_be_kept_on_a_volume(
     assert f"store --file={creds}" in (tmp_path / ".gitconfig").read_text(encoding="utf-8")
     manager.clear_github_auth()
     assert "tok123" not in creds.read_text(encoding="utf-8")
+
+
+@pytest.mark.parametrize("on_remote", [False, True])
+def test_gitignore_added_after_clean_sync_keeps_ignored_file(
+    sample_git_repo: Path, config_dir: Path, on_remote: bool
+) -> None:
+    main = sample_git_repo / "main.tex"
+    remote = {"main.tex": main.read_bytes()}
+    ol = _stateful_overleaf(sample_git_repo, remote, {"notes.txt"})
+    engine = _engine(sample_git_repo, config_dir, ol)
+
+    # Initial clean sync before .gitignore ignores notes.txt
+    assert engine.sync_bidirectional(push_github=False).status == "synced"
+
+    if on_remote:
+        remote["notes.txt"] = b"remote notes\n"
+    (sample_git_repo / ".gitignore").write_text(".leafgit/\nnotes.txt\n", encoding="utf-8")
+    (sample_git_repo / "notes.txt").write_text("my private notes\n", encoding="utf-8")
+
+    for i in range(1, 4):
+        main.write_text(f"revision {i}\n", encoding="utf-8")
+        report = engine.sync_bidirectional(push_github=False)
+        assert report.status == "synced", report.message
+        assert (sample_git_repo / "notes.txt").read_text(encoding="utf-8") == "my private notes\n"
+        assert remote["main.tex"] == f"revision {i}\n".encode()
+        if on_remote:
+            assert remote["notes.txt"] == b"remote notes\n"
+        else:
+            assert "notes.txt" not in remote
+
+
+def test_refused_upload_allows_repeated_edits_and_remote_updates(
+    sample_git_repo: Path, config_dir: Path
+) -> None:
+    main = sample_git_repo / "main.tex"
+    main.write_text("line1 v0\nline2 stable\nline3 tail\n", encoding="utf-8")
+    _git(sample_git_repo, "add", "-A")
+    _git(sample_git_repo, "commit", "-m", "initial")
+    remote = {"main.tex": main.read_bytes()}
+    ol = _stateful_overleaf(sample_git_repo, remote, {"blocked.bin"})
+    engine = _engine(sample_git_repo, config_dir, ol)
+
+    assert engine.sync_bidirectional(push_github=False).status == "synced"
+    (sample_git_repo / "blocked.bin").write_bytes(b"\x89PNG\r\n")
+
+    # Edit the same line three times with a sync after each: always synced, refused file stays.
+    for v in range(1, 4):
+        main.write_text(f"line1 v{v}\nline2 stable\nline3 tail\n", encoding="utf-8")
+        report = engine.sync_bidirectional(push_github=False)
+        assert report.status == "synced", report.message
+        assert "blocked.bin" in report.message
+        assert (sample_git_repo / "blocked.bin").read_bytes() == b"\x89PNG\r\n"
+        assert remote["main.tex"] == f"line1 v{v}\nline2 stable\nline3 tail\n".encode()
+        assert "blocked.bin" not in remote
+
+    # Remote collaborator edits another line and adds a new file: both arrive locally.
+    remote["main.tex"] = b"line1 v3\nline2 stable\nline3 from_overleaf\n"
+    remote["collab.tex"] = b"added on overleaf\n"
+    report = engine.sync_bidirectional(push_github=False)
+    assert report.status == "synced", report.message
+    assert main.read_text(encoding="utf-8") == "line1 v3\nline2 stable\nline3 from_overleaf\n"
+    assert (sample_git_repo / "collab.tex").read_text(encoding="utf-8") == "added on overleaf\n"
+    assert (sample_git_repo / "blocked.bin").read_bytes() == b"\x89PNG\r\n"
+    assert remote["main.tex"] == b"line1 v3\nline2 stable\nline3 from_overleaf\n"
+    assert remote["collab.tex"] == b"added on overleaf\n"
+
+
+def test_undeletable_remote_file_stays_deleted_locally(
+    sample_git_repo: Path, config_dir: Path
+) -> None:
+    main = sample_git_repo / "main.tex"
+    obsolete = sample_git_repo / "old.tex"
+    obsolete.write_text("to delete\n", encoding="utf-8")
+    _git(sample_git_repo, "add", "-A")
+    _git(sample_git_repo, "commit", "-m", "add old.tex")
+
+    remote = {"main.tex": main.read_bytes(), "old.tex": obsolete.read_bytes()}
+    # list_files omits "id", so Overleaf cannot delete old.tex remotely.
+    ol = _stateful_overleaf(sample_git_repo, remote, set())
+    engine = _engine(sample_git_repo, config_dir, ol)
+
+    assert engine.sync_bidirectional(push_github=False).status == "synced"
+    obsolete.unlink()
+
+    for v in range(1, 4):
+        main.write_text(f"main v{v}\n", encoding="utf-8")
+        report = engine.sync_bidirectional(push_github=False)
+        assert report.status == "synced", report.message
+        assert "old.tex" in report.message
+        assert not obsolete.exists()
+        assert remote["main.tex"] == f"main v{v}\n".encode()
+        assert remote["old.tex"] == b"to delete\n"
+
+
+def test_github_merge_failure_without_conflicts_raises_git_error(
+    sample_git_repo: Path, config_dir: Path, tmp_path: Path
+) -> None:
+    # Remote has an unrelated commit history: git merge fails with no unmerged paths.
+    other = tmp_path / "other"
+    other.mkdir()
+    _git(other, "init", "-b", "main")
+    _git(other, "config", "user.email", "l@example.com")
+    _git(other, "config", "user.name", "laptop")
+    (other / "README.md").write_text("unrelated\n", encoding="utf-8")
+    _git(other, "add", "-A")
+    _git(other, "commit", "-m", "unrelated root")
+    origin = tmp_path / "origin.git"
+    _git(other, "clone", "--bare", str(other), str(origin))
+    _git(sample_git_repo, "remote", "add", "origin", str(origin))
+
+    remote = {"main.tex": (sample_git_repo / "main.tex").read_bytes()}
+    engine = _engine(
+        sample_git_repo, config_dir, _stateful_overleaf(sample_git_repo, remote, set())
+    )
+    with pytest.raises(GitError, match="unrelated histories"):
+        engine.sync_bidirectional(push_github=True)
+
+
+def test_overleaf_merge_failure_without_conflicts_raises_git_error(
+    sample_git_repo: Path, config_dir: Path
+) -> None:
+    remote = {"main.tex": (sample_git_repo / "main.tex").read_bytes()}
+    engine = _engine(
+        sample_git_repo, config_dir, _stateful_overleaf(sample_git_repo, remote, set())
+    )
+    with pytest.raises(GitError, match="untracked"):
+        engine._abort_conflicted_merge(["main.tex"], "untracked working tree files")

@@ -6,6 +6,8 @@ import asyncio
 import contextlib
 import hashlib
 import json
+import os
+import subprocess
 import tempfile
 from collections.abc import Callable
 from datetime import UTC, datetime
@@ -182,14 +184,17 @@ class SyncEngine:
     def _pull_snapshot(self, user_branch: str) -> list[str]:
         """Commit the Overleaf snapshot on the tracking branch, then always return home."""
         exists = self._branch_exists(OVERLEAF_BRANCH)
+        # Capture ignored files on user_branch: the tracking branch may have an older .gitignore.
+        ignored = self._ignored_files()
         # A first snapshot shares no history with the user branch: differing files then
         # conflict instead of silently replacing newer local work with Overleaf's copy.
         self.git._run(["checkout", *([] if exists else ["--orphan"]), OVERLEAF_BRANCH])
-        # Git cannot merge ignored files, so the mirror must not delete or replace them.
-        ignored = self._ignored_files()
         discard = False
         try:
             pulled = self.overleaf.pull(self.overleaf_id, self.repo_path, mirror=True)
+            # Never commit locally ignored paths on the tracking branch, or the merge refuses them.
+            for rel in ignored:
+                (self.repo_path / rel).unlink(missing_ok=True)
             self.git.commit("sync(overleaf): pull snapshot from Overleaf", add_all=True)
         except BaseException:
             if exists:
@@ -208,10 +213,12 @@ class SyncEngine:
                 atomic_write_bytes(self.repo_path / rel, data)
         return pulled
 
-    def _abort_conflicted_merge(self, pulled: list[str]) -> SyncReport:
+    def _abort_conflicted_merge(self, pulled: list[str], error_detail: str = "") -> SyncReport:
         conflict_out = self.git._run(["diff", "--name-only", "--diff-filter=U"])
         conflicts = [line for line in conflict_out.splitlines() if line]
-        self.git._run(["merge", "--abort"])
+        self.git.run_raw(["merge", "--abort"])
+        if not conflicts:
+            raise GitError(error_detail or f"git merge {OVERLEAF_BRANCH} failed")
         report = SyncReport(
             status="conflict",
             project=self.project_name,
@@ -230,10 +237,17 @@ class SyncEngine:
         """Bring in commits pushed from other machines; return a report on conflict."""
         if self.git.run_raw(["fetch", "origin", branch]).returncode != 0:
             return None  # nothing to fetch yet; a real remote problem surfaces on push
-        if self.git.run_raw(["merge", "--no-edit", "FETCH_HEAD"]).returncode == 0:
+        proc = self.git.run_raw(["merge", "--no-edit", "FETCH_HEAD"])
+        if proc.returncode == 0:
             return None
-        conflicts = self.git._run(["diff", "--name-only", "--diff-filter=U"]).split()
+        conflicts = [
+            line
+            for line in self.git._run(["diff", "--name-only", "--diff-filter=U"]).splitlines()
+            if line
+        ]
         self.git.run_raw(["merge", "--abort"])
+        if not conflicts:
+            raise GitError(proc.stderr.strip() or proc.stdout.strip() or "git merge failed")
         report = SyncReport(
             status="conflict",
             project=self.project_name,
@@ -245,6 +259,61 @@ class SyncEngine:
         )
         self._publish("sync_conflict", report.message, {"conflicts": conflicts})
         return report
+
+    def _is_git_ignored(self, rel: str) -> bool:
+        return self.git.run_raw(["check-ignore", "--", rel]).returncode == 0
+
+    def _snapshot_blob(self, rel: str) -> tuple[str, str] | None:
+        raw = self.git.run_raw(["ls-tree", "-r", "-z", OVERLEAF_BRANCH, "--", rel]).stdout
+        for entry in (part for part in raw.split("\0") if part):
+            meta, path = entry.split("\t", 1)
+            if path == rel:
+                parts = meta.split()
+                return parts[0], parts[2]
+        return None
+
+    def _git_with_index(self, index_file: Path, args: list[str]) -> str:
+        env = {**os.environ, "GIT_INDEX_FILE": str(index_file)}
+        return subprocess.run(
+            ["git", "-C", str(self.repo_path), *args],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            env=env,
+            check=True,
+        ).stdout.strip()
+
+    def _advance_overleaf_base(self, unsynced: list[str]) -> None:
+        """Advance the tracking branch merge base to match what Overleaf actually holds."""
+        tracked = [rel for rel in unsynced if not self._is_git_ignored(rel)]
+        if not tracked:
+            # Overleaf now matches HEAD: make it the base of the next 3-way merge.
+            self.git._run(["branch", "-f", OVERLEAF_BRANCH, "HEAD"])
+            return
+
+        with tempfile.TemporaryDirectory(prefix="leafgit_idx_") as tmp:
+            index_file = Path(tmp) / "index"
+            self._git_with_index(index_file, ["read-tree", "HEAD"])
+            to_add: list[tuple[str, str, str]] = []
+            for rel in tracked:
+                blob = self._snapshot_blob(rel)
+                if blob is None:
+                    self._git_with_index(index_file, ["update-index", "--force-remove", "--", rel])
+                else:
+                    to_add.append((blob[0], blob[1], rel))
+            for mode, oid, rel in to_add:
+                self._git_with_index(
+                    index_file, ["update-index", "--add", "--cacheinfo", f"{mode},{oid},{rel}"]
+                )
+            tree = self._git_with_index(index_file, ["write-tree"])
+
+        base = self.git._run(
+            ["commit-tree", tree, "-p", "HEAD", "-m", "sync(overleaf): advance base for unsynced"]
+        )
+        # Make base an ancestor of both branches while keeping HEAD's tree untouched locally.
+        self.git._run(["merge", "-s", "ours", "--no-ff", "--no-edit", base])
+        self.git._run(["branch", "-f", OVERLEAF_BRANCH, base])
 
     def _push_to_overleaf(self) -> tuple[list[str], list[str], dict[str, str], list[str]]:
         """Push changes and mirror deletions; return (pushed, deleted, hashes, unsynced)."""
@@ -298,8 +367,11 @@ class SyncEngine:
 
         pulled = self._pull_snapshot(user_branch)
         merge = ["merge", "--no-edit", "--allow-unrelated-histories", OVERLEAF_BRANCH]
-        if self.git.run_raw(merge).returncode != 0:
-            return self._abort_conflicted_merge(pulled)
+        merge_proc = self.git.run_raw(merge)
+        if merge_proc.returncode != 0:
+            return self._abort_conflicted_merge(
+                pulled, merge_proc.stderr.strip() or merge_proc.stdout.strip()
+            )
 
         if push_github:
             self.git.push(branch=user_branch)
@@ -314,9 +386,8 @@ class SyncEngine:
             del hashes[rel]  # push it again next time
         unsynced = sorted({*unsynced, *missing})
         self.save_sync_state(hashes)
-        if verified and not unsynced:
-            # Overleaf now matches HEAD: make it the base of the next 3-way merge.
-            self.git._run(["branch", "-f", OVERLEAF_BRANCH, "HEAD"])
+        if verified:
+            self._advance_overleaf_base(unsynced)
         report = SyncReport(
             status="synced",
             project=self.project_name,

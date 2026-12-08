@@ -3,8 +3,11 @@
 from __future__ import annotations
 
 import json
+import queue
 import subprocess
+import threading
 from pathlib import Path
+from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
@@ -218,6 +221,26 @@ def test_agent_sessions_rest_and_commit_diff_api(config_dir: Path, sample_git_re
     assert "sse_agy" in tools_body["configs"]
 
 
+def _recv_text(ws: Any, timeout: float = 5.0) -> str:
+    """Receive one WebSocket text frame with a bounded wait so tests never hang."""
+    result: queue.Queue[tuple[str, Any]] = queue.Queue(maxsize=1)
+
+    def _worker() -> None:
+        try:
+            result.put(("ok", ws.receive_text()))
+        except BaseException as exc:
+            result.put(("err", exc))
+
+    threading.Thread(target=_worker, daemon=True).start()
+    try:
+        kind, payload = result.get(timeout=timeout)
+    except queue.Empty as exc:
+        raise TimeoutError(f"ws.receive_text() timed out after {timeout}s") from exc
+    if kind == "err":
+        raise payload
+    return str(payload)
+
+
 def test_websocket_pty_interactive_terminal_and_security(
     config_dir: Path, sample_git_repo: Path
 ) -> None:
@@ -240,7 +263,7 @@ def test_websocket_pty_interactive_terminal_and_security(
     from starlette.websockets import WebSocketDisconnect
 
     with pytest.raises(WebSocketDisconnect), client.websocket_connect("/ws/pty?cmd=rm") as ws:
-        ws.receive_text()
+        _recv_text(ws)
 
     # Allowed `sh` command works: send resize + echo + exit
     with client.websocket_connect("/ws/pty?cmd=sh&session_id=test_sh&persist=false") as ws:
@@ -250,10 +273,12 @@ def test_websocket_pty_interactive_terminal_and_security(
         collected = ""
         for _ in range(20):
             try:
-                chunk = ws.receive_text()
+                chunk = _recv_text(ws)
                 collected += chunk
                 if "LEAFGIT_PTY_OK" in collected:
                     break
+            except TimeoutError:
+                raise
             except Exception:
                 break
         assert "LEAFGIT_PTY_OK" in collected
@@ -263,14 +288,14 @@ def test_websocket_pty_interactive_terminal_and_security(
         ws.send_text("sleep 0.12 && echo PERSIST_ALIVE\n")
         collected_p = ""
         for _ in range(10):
-            collected_p += ws.receive_text()
+            collected_p += _recv_text(ws)
             if "PERSIST_ALIVE" in collected_p:
                 break
 
     # Re-attach to existing live session
     with client.websocket_connect("/ws/pty?cmd=sh&session_id=persist_sh&persist=true") as ws:
         ws.send_text("echo REATTACHED\n")
-        ws.receive_text()
+        _recv_text(ws)
 
     list_pty = client.get("/api/pty/sessions")
     assert list_pty.status_code == 200
@@ -284,7 +309,7 @@ def test_websocket_pty_interactive_terminal_and_security(
     sec_app = web_app_module.create_app(config_dir=config_dir, auth_token="tok123")
     sec_client = TestClient(sec_app)
     with pytest.raises(WebSocketDisconnect), sec_client.websocket_connect("/ws/pty?cmd=sh") as ws:
-        ws.receive_text()
+        _recv_text(ws)
 
     # Direct PtyManager validation & read_chunk timeout/EOF
     mgr = PtyManager()
