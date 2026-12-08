@@ -12,7 +12,9 @@ SKILLS=(
 
 usage() {
     cat <<'EOF'
-Usage: install-global-skills.sh [-h|--help]
+Usage: install-global-skills.sh [--uninstall] [-h|--help]
+
+--uninstall removes the links and installed copies made by earlier runs.
 
 Install the 6 global skills from this script's directory into:
   GLOBAL=${LEAFGIT_GLOBAL_SKILLS_DIR:-$HOME/.agents/global-skills}
@@ -31,8 +33,13 @@ they are reported and cause exit status 1.
 EOF
 }
 
+uninstall=0
 while [[ "$#" -gt 0 ]]; do
     case "$1" in
+        --uninstall)
+            uninstall=1
+            shift
+            ;;
         -h|--help)
             usage
             exit 0
@@ -51,6 +58,29 @@ if [[ -z "${HOME:-}" ]]; then
 fi
 
 src_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
+global_dir="${LEAFGIT_GLOBAL_SKILLS_DIR:-$HOME/.agents/global-skills}"
+
+# Every link ever made is listed here: a later run may have another CLAUDE_CONFIG_DIR.
+if [[ "$uninstall" -eq 1 ]]; then
+    [[ -d "$global_dir" ]] || exit 0
+    global_dir="$(cd -- "$global_dir" && pwd -P)"
+    if [[ -f "$global_dir/.links" ]]; then
+        while IFS= read -r link_path; do
+            if [[ -L "$link_path" && "$(readlink -- "$link_path")" == "$global_dir/"* ]]; then
+                rm -f -- "$link_path"
+                printf 'Removed link: %s\n' "$link_path"
+            fi
+        done <"$global_dir/.links"
+        rm -f -- "$global_dir/.links"
+    fi
+    if [[ "$src_dir" != "$global_dir" ]]; then
+        for skill in "${SKILLS[@]}"; do
+            rm -rf -- "${global_dir:?}/$skill"
+        done
+        rmdir -- "$global_dir" 2>/dev/null || true
+    fi
+    exit 0
+fi
 
 missing=0
 for skill in "${SKILLS[@]}"; do
@@ -63,7 +93,6 @@ if [[ "$missing" -ne 0 ]]; then
     exit 1
 fi
 
-global_dir="${LEAFGIT_GLOBAL_SKILLS_DIR:-$HOME/.agents/global-skills}"
 mkdir -p -- "$global_dir"
 global_dir="$(cd -- "$global_dir" && pwd -P)"
 
@@ -139,6 +168,7 @@ for target_dir in "${target_dirs[@]}"; do
         if [[ -L "$link_path" ]]; then
             actual_target="$(readlink -- "$link_path")"
             if [[ "$actual_target" == "$expected_target" ]]; then
+                printf '%s\n' "$link_path" >>"$global_dir/.links"
                 continue
             fi
             printf 'Conflict: %s -> %s (expected %s)\n' "$link_path" "$actual_target" "$expected_target" >&2
@@ -148,10 +178,15 @@ for target_dir in "${target_dirs[@]}"; do
             conflicts=$((conflicts + 1))
         else
             ln -s -- "$expected_target" "$link_path"
+            printf '%s\n' "$link_path" >>"$global_dir/.links"
             printf 'Linked: %s -> %s\n' "$link_path" "$expected_target"
         fi
     done
 done
+
+if [[ -f "$global_dir/.links" ]]; then
+    sort -u -o "$global_dir/.links" -- "$global_dir/.links"
+fi
 
 if [[ "$conflicts" -gt 0 ]]; then
     printf 'Completed with %d conflict(s); existing paths were left untouched.\n' "$conflicts" >&2

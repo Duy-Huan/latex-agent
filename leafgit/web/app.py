@@ -8,6 +8,7 @@ import ipaddress
 import os
 import re
 import shutil
+import threading
 from collections.abc import AsyncIterator, Callable, Mapping
 from pathlib import Path
 from typing import Any, Literal
@@ -401,7 +402,7 @@ def create_app(config_dir: Path | None = None, auth_token: str | None = None) ->
             yield
 
     fastapi_app = FastAPI(
-        title="LeafGit Web IDE & Sync Dashboard", version="1.7.0", lifespan=lifespan
+        title="LeafGit Web IDE & Sync Dashboard", version="1.8.0", lifespan=lifespan
     )
     bus = EventBus(config_dir=config_dir)
     session_store = AgentSessionStore(config_dir=config_dir)
@@ -1260,14 +1261,6 @@ def create_app(config_dir: Path | None = None, auth_token: str | None = None) ->
 
         from leafgit.mcp_server import get_mcp_tools_manifest
 
-        podman_cfg = {
-            "mcpServers": {
-                "leafgit": {
-                    "command": "podman",
-                    "args": ["exec", "-i", "leafgit", "lgit", "mcp"],
-                }
-            }
-        }
         local_cfg = {
             "mcpServers": {
                 "leafgit": {
@@ -1280,7 +1273,7 @@ def create_app(config_dir: Path | None = None, auth_token: str | None = None) ->
             "mcpServers": {
                 "leafgit": {
                     "type": "http",
-                    "url": "http://127.0.0.1:8090/mcp?agent=claude",
+                    "url": "http://127.0.0.1:8765/mcp?agent=claude",
                 }
             }
         }
@@ -1288,7 +1281,7 @@ def create_app(config_dir: Path | None = None, auth_token: str | None = None) ->
             "mcpServers": {
                 "leafgit": {
                     "type": "http",
-                    "url": "http://127.0.0.1:8090/mcp?agent=agy",
+                    "url": "http://127.0.0.1:8765/mcp?agent=agy",
                 }
             }
         }
@@ -1296,7 +1289,7 @@ def create_app(config_dir: Path | None = None, auth_token: str | None = None) ->
             "mcpServers": {
                 "leafgit": {
                     "type": "http",
-                    "url": "http://127.0.0.1:8090/mcp?agent=codex",
+                    "url": "http://127.0.0.1:8765/mcp?agent=codex",
                 }
             }
         }
@@ -1305,7 +1298,6 @@ def create_app(config_dir: Path | None = None, auth_token: str | None = None) ->
             "transport": "stdio + sse (/mcp/sse) + http (/mcp/http)",
             "tools": get_mcp_tools_manifest(),
             "configs": {
-                "podman": json.dumps(podman_cfg, indent=2),
                 "local": json.dumps(local_cfg, indent=2),
                 "sse_claude": json.dumps(sse_claude_cfg, indent=2),
                 "sse_agy": json.dumps(sse_agy_cfg, indent=2),
@@ -1966,68 +1958,59 @@ def create_app(config_dir: Path | None = None, auth_token: str | None = None) ->
 
     @fastapi_app.get("/api/host/status")
     def host_status_api() -> dict[str, bool]:
-        from leafgit.host_bridge import HostBridge
+        from leafgit.desktop import Desktop
 
-        return {"bridge": HostBridge(config_dir).available}
+        return {"bridge": Desktop(config_dir).available}
 
     @fastapi_app.post("/api/auth/browser-login", status_code=202)
     def browser_login_api(req: BrowserLoginRequest) -> dict[str, Any]:
-        from leafgit.host_bridge import HostBridge, HostBridgeError
+        from leafgit.desktop import Desktop, DesktopError
 
         try:
-            HostBridge(config_dir).start_login(req.provider)
-        except HostBridgeError as exc:
+            Desktop(config_dir).start_login(req.provider)
+        except DesktopError as exc:
             raise HTTPException(status_code=503, detail=str(exc)) from exc
         return {"provider": req.provider, "state": "pending"}
 
     @fastapi_app.get("/api/auth/browser-login/{provider}")
     def browser_login_status_api(provider: LoginProvider) -> dict[str, Any]:
-        from leafgit.host_bridge import HostBridge
+        from leafgit.desktop import Desktop
 
-        return {"provider": provider, **HostBridge(config_dir).status(f"login-{provider}")}
+        return {"provider": provider, **Desktop(config_dir).status(f"login-{provider}")}
 
     @fastapi_app.post("/api/host/open-project", status_code=202)
     def open_project_api(req: OpenProjectRequest) -> dict[str, str]:
-        from leafgit.host_bridge import HostBridge, HostBridgeError
+        from leafgit.desktop import Desktop, DesktopError
 
         try:
-            HostBridge(config_dir).open_project(req.path, req.name, req.overleaf_id)
-        except HostBridgeError as exc:
+            Desktop(config_dir).open_project(req.path, req.name, req.overleaf_id)
+        except DesktopError as exc:
             raise HTTPException(status_code=503, detail=str(exc)) from exc
         return {"state": "pending"}
 
     @fastapi_app.get("/api/host/open-project")
     def open_project_status_api() -> dict[str, Any]:
-        from leafgit.host_bridge import HostBridge
+        from leafgit.desktop import Desktop
 
-        return HostBridge(config_dir).status("open-project")
+        return Desktop(config_dir).status("open-project")
 
     @fastapi_app.get("/api/system/update")
     def update_status_api() -> dict[str, Any]:
-        from leafgit import __version__
-        from leafgit.host_bridge import HostBridge
+        from leafgit import __version__, updates
+        from leafgit.desktop import Desktop
+        from leafgit.server import is_installed
 
-        host = HostBridge(config_dir)
-        return {
-            "version": __version__,
-            "managed": host.available,  # false: not the RPM install, updated by hand
-            "release": host.status("version"),
-            "update": host.status("update"),
-        }
+        desktop = Desktop(config_dir)
+        managed = is_installed()  # false: a development checkout, updated with git
+        if managed and desktop.age("version") > updates.CHECK_EVERY:
+            threading.Thread(target=updates.check, args=(config_dir,), daemon=True).start()
+        return {"version": __version__, "managed": managed, "release": desktop.status("version")}
 
-    @fastapi_app.post("/api/system/update/{action}", status_code=202)
-    def update_action_api(action: Literal["check", "apply"]) -> dict[str, str]:
-        from leafgit.host_bridge import HostBridge, HostBridgeError
+    @fastapi_app.post("/api/system/update/check")
+    def update_check_api() -> dict[str, bool]:
+        from leafgit import updates
 
-        host = HostBridge(config_dir)
-        try:
-            if action == "check":
-                host.request_update_check()
-            else:
-                host.request_update()
-        except HostBridgeError as exc:
-            raise HTTPException(status_code=503, detail=str(exc)) from exc
-        return {"state": "pending"}
+        return {"available": updates.check(config_dir)}
 
     @fastapi_app.get("/api/system/node")
     def node_config_api() -> dict[str, str | None]:
@@ -2291,7 +2274,7 @@ def create_app(config_dir: Path | None = None, auth_token: str | None = None) ->
 
         return {
             "filename": "leafgit_orca_sidecar.py",
-            "command": "python3 leafgit_orca_sidecar.py --port 8766 --leafgit-url http://leafgit:8765",
+            "command": "python3 leafgit_orca_sidecar.py --port 8766 --leafgit-url http://127.0.0.1:8765",
             "script": ORCA_SIDECAR_SCRIPT,
         }
 

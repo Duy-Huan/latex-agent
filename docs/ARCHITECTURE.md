@@ -6,63 +6,50 @@ Tài liệu này mô tả LeafGit được ghép từ những gì, dữ liệu n
 
 LeafGit là công cụ viết LaTeX ưu tiên làm việc trên máy mình. Mỗi bài là một Git repo, nối tới GitHub, một project Overleaf (gói Free) và tùy chọn một notebook NotebookLM.
 
-Mô hình triển khai gồm 3 lớp:
+LeafGit là một gói RPM `noarch` cài **trong Fedora Toolbx** (ví dụ `ai-agents`), cạnh các agent CLI. Không cài gì lên host, không có container riêng.
 
 ```mermaid
 flowchart TB
-  subgraph HOST["Lớp 1: máy host Fedora"]
-    W["/usr/bin/leafgit (lgit)<br/>wrapper, chỉ dùng stdlib"]
-    BR["systemd --user<br/>leafgit-bridge.path / .service"]
-    Q["Quadlet leafgit.container<br/>+ mounts.conf sinh tự động"]
-    FF["Firefox (profile riêng)"]
-    REPOS[("Repo bài báo<br/>dưới $HOME hoặc /mnt")]
+  subgraph HOST["Máy host Fedora"]
+    BRW["Trình duyệt"]
+    FF["Firefox (profile riêng của LeafGit)"]
   end
-  subgraph TB2["Lớp 2: Toolbx ai-agents"]
+  subgraph TB2["Toolbx ai-agents (dùng chung home, mạng, màn hình với host)"]
     AG["claude / agy / codex CLI"]
-  end
-  subgraph CT["Lớp 3: container leafgit (rootless Podman)"]
-    UI["Web IDE + API (FastAPI)"]
-    MCP["MCP server (FastMCP)"]
-    CLI["lgit CLI"]
+    UI["lgit up: Web IDE + API + MCP (127.0.0.1:8765)"]
+    CLI["lgit CLI / lgit mcp (stdio)"]
     CORE["Module nghiệp vụ trong leafgit/"]
     BIN["TeX Live, git, gh, git-lfs,<br/>overleaf-cli (đã vá), notebooklm"]
   end
+  REPOS[("Repo bài báo")]
   EXT["GitHub · Overleaf · NotebookLM"]
 
-  AG -- "MCP http://127.0.0.1:8090/mcp" --> MCP
-  AG -- "lgit (flatpak-spawn --host)" --> W
-  W -- "podman exec" --> CLI
-  W --> Q
-  Q --> CT
-  REPOS -- "mount 1:1" --> CT
-  UI -- "ghi yêu cầu vào bridge/" --> BR
-  BR --> W
-  W --> FF
+  AG -- "MCP stdio / HTTP" --> CLI
+  BRW --> UI
+  UI -- "flatpak-spawn --host" --> FF
   UI --> CORE
-  MCP --> CORE
   CLI --> CORE
+  CORE --> REPOS
   CORE --> BIN --> EXT
 ```
 
-Container chỉ mở cổng trên `127.0.0.1`: `8080` (Web UI) và `8090` (MCP), cả hai trỏ vào cùng một tiến trình trong container (cổng 8765). Không có Podman lồng trong container, và image không nằm trong RPM.
-
 ## 2. Các thành phần
 
-### 2.1. Trên máy host
+### 2.1. Gói cài
 
-| Thành phần | Tệp nguồn | Vai trò |
-|---|---|---|
-| Wrapper `leafgit` / `lgit` | `packaging/leafgit_host.py` | Quản lý container, đăng ký mount, mở Firefox, chuyển các lệnh còn lại vào container. Chỉ dùng thư viện chuẩn. |
-| Quadlet | `packaging/leafgit.container` | Định nghĩa container. Không mount `$HOME` hay `/mnt`. |
-| Drop-in mount | `~/.config/containers/systemd/leafgit.container.d/mounts.conf` | Sinh tự động, mỗi repo một dòng `Volume=<đường dẫn>:<đường dẫn>:z`. |
-| Bridge | `packaging/leafgit-bridge.path`, `.service` | Theo dõi yêu cầu do container ghi ra và gọi wrapper. |
-| RPM `noarch` | `nfpm.yaml` | `/usr/bin/leafgit`, symlink `/usr/bin/lgit`, Quadlet (ghim image đúng version của gói), unit systemd (bridge, kiểm tra cập nhật), helper cập nhật + polkit, skill toàn cục. Phụ thuộc `podman`, `python3`, `polkit`. |
+| Đường dẫn | Nội dung |
+|---|---|
+| `/usr/bin/lgit`, `/usr/bin/leafgit` | Symlink tới `/usr/lib/leafgit/lgit.py` |
+| `/usr/lib/leafgit/leafgit/` | Mã LeafGit |
+| `/usr/lib/leafgit/vendor/` | `notebooklm-py` (không có trong Fedora) |
+| `/usr/lib/leafgit/node_modules/`, `bin/` | `overleaf-cli` và hai lệnh `overleaf`, `notebooklm` |
+| `/usr/share/leafgit/global-skills/` | Skill toàn cục |
 
-Trong Toolbx (có `/run/.toolboxenv`), wrapper tự chạy lại chính nó trên host bằng `flatpak-spawn --host`.
+Mọi phụ thuộc còn lại là gói Fedora khai trong `nfpm.yaml`, nên `sudo dnf remove leafgit` gỡ luôn những gói đã kéo theo (gói bạn có sẵn từ trước được giữ). Không có lệnh gỡ riêng. `packaging/build_rpm.sh` dựng gói.
 
-### 2.2. Trong container
+### 2.2. Công cụ bên ngoài
 
-Image build từ `Containerfile` (Fedora), gồm TeX Live, Git, `gh`, `git-lfs`, `openssh-clients`, `notebooklm`, và `overleaf-cli` ghim ở một commit rồi vá bằng `container/patch_overleaf_cli.py`:
+`overleaf-cli` ghim ở một commit rồi vá bằng `packaging/patch_overleaf_cli.py`:
 
 | Bản vá | Lý do |
 |---|---|
@@ -90,7 +77,8 @@ Ba giao diện dùng chung các module nghiệp vụ; logic không viết riêng
 | | `links.py` | Chọn và khóa project Overleaf, notebook |
 | | `repo_layout.py` | Tạo và kiểm tra cây thư mục chuẩn |
 | Tài khoản | `auth_manager.py` | Đăng nhập GitHub (qua `gh`), Overleaf; trạng thái NotebookLM |
-| | `host_bridge.py` | Phía container của bridge |
+| | `desktop.py` | Đăng nhập bằng Firefox, chọn thư mục project |
+| Cài đặt | `server.py`, `updates.py` | Server nền (`up`/`down`), kiểm tra và cài bản mới |
 | Viết bài | `compiler.py`, `synctex_mapper.py` | Biên dịch, ánh xạ PDF ↔ nguồn |
 | | `scoped_edit.py`, `diff_hunks.py` | Sửa trong phạm vi đã chọn, diff từng đoạn |
 | | `bib_manager.py` | BibTeX, tra cứu Scholar |
@@ -108,22 +96,23 @@ Ba giao diện dùng chung các module nghiệp vụ; logic không viết riêng
 
 | Nơi | Nội dung |
 |---|---|
-| `~/.config/leafgit` trên host (`/config` trong container) | `projects.yaml` (project, liên kết Overleaf, khóa), `bridge/`, `gh/`, `notebooklm/`, `git-credentials`, `gitconfig`, `agent_sessions.db`, `events.jsonl`, `sync-*.lock` |
+| `~/.config/leafgit` | `projects.yaml` (project, liên kết Overleaf, khóa), `status/`, `notebooklm/`, `agent_sessions.db`, `events.jsonl`, `sync-*.lock` |
 | `~/.config/overleaf-cli` | Phiên đăng nhập Overleaf |
-| `~/.local/share/leafgit/firefox` | Profile Firefox riêng để đăng nhập. Container không thấy. |
+| `~/.local/share/leafgit` | Profile Firefox riêng, `server.json`, `server.log` |
+| `~/.config/gh`, `~/.gitconfig` | Của bạn; LeafGit dùng chung |
 | Trong repo: `.leafgit/sync_state.json` | Băm SHA-256 của lần đồng bộ trước (không đưa vào Git) |
 | Trong repo: nhánh `leafgit/overleaf-remote` | Bản chụp Overleaf, làm gốc để merge |
 | Trong repo: `.paper_materials/`, `others/`, `skills/` | Nguyên liệu, dữ liệu, quy tắc viết. Lên GitHub, không lên Overleaf. |
 
-Image không chứa token, cookie hay khóa SSH.
+Gói cài không chứa token, cookie hay khóa SSH. dnf không đụng vào các thư mục trong home.
 
 ## 4. Các luồng chính
 
-### 4.1. Khởi động và đăng ký repo
+### 4.1. Server và đăng ký repo
 
-1. `leafgit up` kiểm tra lại mọi đường dẫn đã đăng ký, sinh `mounts.conf`, `daemon-reload`, khởi động container.
-2. `lgit register` thêm đường dẫn vào `~/.local/share/leafgit/mounts.json` (container không thấy), sinh lại mount và **khởi động lại container**. Trước khi dừng, wrapper chờ các khóa `sync-*.lock` để không cắt ngang một lần đẩy.
-3. Git worktree được mount kèm thư mục `.git` của repo gốc.
+1. `lgit up` chạy `lgit ui` thành tiến trình nền (phiên riêng), chỉ nghe `127.0.0.1`, ghi PID và version vào `server.json` (khác version thì `up` khởi động lại; Python chạy với `-P`). Không dùng systemd, không tự bật.
+2. `lgit down` chờ mọi khóa `sync-*.lock` rồi mới dừng, để không cắt ngang một lần đẩy.
+3. `lgit register` chỉ ghi vào `projects.yaml`: đường dẫn trong toolbox giống host.
 
 ### 4.2. Đồng bộ 3 chiều (`lgit sync`)
 
@@ -156,15 +145,10 @@ Một chiều: `lgit pull` (`mirror_pull`) làm worktree giống Overleaf sau kh
 
 ```mermaid
 sequenceDiagram
-  participant U as Web UI (trong container)
-  participant B as bridge/requests
-  participant H as Wrapper (host)
-  participant F as Firefox (profile riêng)
-  U->>B: ghi yêu cầu {kind: login, provider}
-  B->>H: systemd .path kích hoạt
-  H->>F: mở trang đăng nhập
-  F-->>H: người dùng đăng nhập, wrapper đọc cookie
-  H->>U: lgit auth import-browser (cookie qua stdin)
+  participant U as LeafGit (toolbox)
+  participant F as Firefox host (profile riêng)
+  U->>F: flatpak-spawn --host firefox, mở trang đăng nhập
+  F-->>U: người dùng đăng nhập; LeafGit đọc cookie của profile (home dùng chung)
   U->>U: kiểm tra ở thư mục tạm rồi mới thay phiên đang lưu
 ```
 
@@ -181,7 +165,7 @@ Danh sách lấy từ chính tài khoản đang đăng nhập. `link` chỉ nh�
 
 ## 5. MCP server
 
-55 tool. Cấu hình client bằng `leafgit mcp-config`; thêm `?agent=<tên>` để ghi nhật ký đúng agent.
+55 tool. Cấu hình client bằng `lgit mcp-config`; thêm `?agent=<tên>` để ghi nhật ký đúng agent.
 
 | Nhóm | Tool |
 |---|---|
@@ -200,14 +184,12 @@ Không tool nào tạo, liên kết hay mở khóa project Overleaf và notebook
 
 ### Skill toàn cục (`global-skills/`)
 
-Ngoài skill theo từng repo (`skills/`), mã nguồn có 6 skill chung cho agent viết bài. Chúng không chạy trong container: `install-global-skills.sh` cài vào máy chạy agent (`~/.agents/global-skills/`, symlink tới thư mục skill của Claude Code, agy, Orca, Hermes). `critical-peer-reviewer` dựa vào cảnh báo của `compile_project`, gồm cả `Overfull \hbox`.
+Ngoài skill theo từng repo (`skills/`), gói có 6 skill chung cho agent viết bài. `install-global-skills.sh` cài chúng vào home (`~/.agents/global-skills/`, symlink tới thư mục skill của Claude Code, agy, Orca, Hermes). `critical-peer-reviewer` dựa vào cảnh báo của `compile_project`, gồm cả `Overfull \hbox`.
 
-### Cập nhật (chỉ bản cài RPM)
+### Cập nhật
 
-1. `leafgit-update-check.timer` hỏi `releases/latest` mỗi ngày và ghi kết quả cho Web UI. Không tự cài.
-2. **Settings → Updates → Update** (hoặc `leafgit update`): tải image `:<version mới>` trong khi bản cũ vẫn chạy.
-3. `pkexec /usr/libexec/leafgit/leafgit-update-root`: host hỏi mật khẩu; helper tự tải RPM và chạy `dnf install`.
-4. Wrapper bản mới chờ khóa sync, khởi động lại container, cập nhật skill nếu bạn đã cài. Không lên được thì báo lệnh `dnf downgrade`.
+1. Mở Web UI thì LeafGit hỏi `releases/latest` (tối đa một lần mỗi ngày) và hiện chấm báo. Web UI không tự cài.
+2. `lgit update` trong terminal: tải RPM của release, kiểm sha256, dừng server, `sudo dnf install`, chạy lại server.
 
 ## 6. Quy tắc an toàn
 
@@ -220,18 +202,10 @@ Ngoài skill theo từng repo (`skills/`), mã nguồn có 6 skill chung cho age
 - Không gửi lên Overleaf: file Git bỏ qua (trừ hình PDF được `\includegraphics`), `others/`, `.paper_materials/`, `skills/`, `AGENT.md`, `AGENTS.md`, `CLAUDE.md`. Nếu Git không đọc được repo thì dừng, không gửi gì.
 - File văn bản quá 2 MB bị bỏ qua và báo tên.
 
-### 6.2. Ranh giới host ↔ container
+### 6.2. Cách ly
 
-Container ghi được `~/.config/leafgit`, nên host **không tin** bất cứ thứ gì đọc từ đó:
-
-- Mỗi đường dẫn được kiểm tra lại mỗi lần sinh mount: phải là Git repo dưới `$HOME` hoặc `/mnt`, không nằm trong thư mục ẩn, không chứa khoảng trắng hay ký tự đặc biệt, và trên hệ tệp gán nhãn SELinux được.
-- Danh sách repo được mount nằm ở `~/.local/share/leafgit/mounts.json`, ngoài tầm ghi của container. Đường dẫn đã đăng ký mà nay trỏ sang nơi khác (bị thay bằng symlink) thì bị bỏ qua.
-- File `.git` của worktree chỉ được chấp nhận khi repo gốc cũng trỏ ngược về đúng worktree đó.
-- Đường dẫn do container (hoặc Web UI) đưa ra chỉ được mount sau khi bạn đồng ý trong hộp thoại `zenity` trên host. Không hiện được hộp thoại thì từ chối.
-- Cập nhật: container chỉ gửi được "kiểm tra" hoặc "cập nhật", không chọn được version, địa chỉ hay file.
-- Helper chạy bằng root không nhận tham số, chỉ lấy release mới nhất của `Duy-Huan/leafgit`, tải vào thư mục của root, kiểm sha256, tên gói, kiến trúc và chỉ cài bản **mới hơn**. Giới hạn: checksum và file cùng đến từ GitHub, nên ai tạo được release thì code của họ chạy bằng root sau khi bạn gõ mật khẩu (RPM chưa ký GPG).
-- Đọc file yêu cầu với `O_NOFOLLOW`, ghi bằng file tạm rồi `os.replace`.
-- Yêu cầu từ container chỉ gọi được hai việc cố định (đăng nhập, mở project) qua `systemd-run`.
+- Toolbx **không phải sandbox**. Web IDE, terminal của nó và việc biên dịch LaTeX có cùng quyền với user của bạn trên toàn bộ home, và các agent trong cùng toolbox cũng đọc được phiên đăng nhập LeafGit lưu.
+- Cập nhật: sha256 và file cùng đến từ GitHub và RPM chưa ký GPG, nên ai tạo được release thì code của họ chạy bằng root trong toolbox sau khi bạn gõ mật khẩu.
 
 ### 6.3. Web và MCP
 
@@ -246,6 +220,7 @@ Container ghi được `~/.config/leafgit`, nên host **không tin** bất cứ 
 | `LEAFGIT_CONFIG_DIR` | Thư mục cấu hình (mặc định `~/.config/leafgit`) |
 | `LEAFGIT_AUTH_TOKEN` | Bật xác thực cho API và MCP |
 | `LEAFGIT_ALLOWED_HOSTS` | Tên host được chấp nhận khi không có token |
+| `LEAFGIT_APP_DIR` | Thư mục trạng thái server (mặc định `~/.local/share/leafgit`) |
 | `LEAFGIT_DEVICE_NAME` | Tên máy khi làm việc nhiều thiết bị |
 | `LEAFGIT_GIT_CREDENTIALS` | Tệp lưu thông tin Git |
 | `GH_CONFIG_DIR`, `NOTEBOOKLM_HOME` | Nơi lưu phiên GitHub, NotebookLM |
@@ -254,16 +229,16 @@ Container ghi được `~/.config/leafgit`, nên host **không tin** bất cứ 
 
 ## 8. Kiểm thử và phát hành
 
-- `ruff check .`, `ruff format --check .`, `mypy leafgit packaging/*.py`, `pytest` (bắt buộc coverage 100% cho `leafgit/` và `packaging/`).
+- `ruff check .`, `ruff format --check .`, `mypy leafgit`, `pytest` (bắt buộc coverage 100% cho `leafgit/`).
 - `tests/e2e_playwright.py` chạy Web IDE thật với `pdflatex`.
-- Dịch vụ ngoài (`overleaf`, `notebooklm`, `gh`, `podman`, `systemctl`, Firefox) được giả lập trong test.
+- Dịch vụ ngoài (`overleaf`, `notebooklm`, `gh`, Firefox, `zenity`, `dnf`) được giả lập trong test.
+- CI dựng RPM, cài thật trên image `fedora-toolbox:45`, chạy `lgit up`/`down` rồi `dnf remove`.
 - Nhánh: làm việc ở worktree (không push) → `dev` → PR vào `main`.
-- Khi `main` nhận một phiên bản chưa có tag `v<version>`, CI đẩy image `ghcr.io/duy-huan/leafgit:<version>` và `:latest`, tạo tag và GitHub Release kèm RPM. Phiên bản ghi ở `pyproject.toml`, `leafgit/__init__.py` và `leafgit/web/app.py`.
+- Khi `main` nhận một phiên bản chưa có tag `v<version>`, CI tạo tag và GitHub Release kèm RPM. Phiên bản ghi ở `pyproject.toml`, `leafgit/__init__.py` và `leafgit/web/app.py`.
 
 ## 9. Giới hạn đã biết
 
-- Cài đặt bằng RPM, chạy qua Quadlet, đăng nhập bằng Firefox và **cập nhật tự động** mới được kiểm bằng test giả lập, **chưa thử đầu-cuối trên máy thật**.
-- `lgit unregister` bỏ mount nhưng project vẫn còn trong danh sách (`lgit ps` hiện `missing`); xóa hẳn bằng `lgit project remove <tên>`.
-- `lgit remote init-hooks` mặc định trỏ cổng 8765; với bản RPM truyền `--url http://127.0.0.1:8080`.
+- Đăng nhập bằng Firefox, chọn thư mục bằng `zenity` và `lgit update` mới được kiểm bằng test giả lập cho tới khi thử trên máy thật.
+- Gói dựng cho Fedora 45. Nâng toolbox lên Fedora mới thì cần kiểm tra lại phụ thuộc.
+- Server không tự bật sau khi khởi động lại máy.
 - Sự kiện thời gian thực chỉ phát trong cùng tiến trình: thao tác từ CLI hay MCP stdio được ghi vào `events.jsonl` nhưng không đẩy lên Web UI đang mở.
-- Bản RPM trước 1.7.0 không tự cập nhật được; cài 1.7.0 bằng tay một lần.

@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project
 
-LeafGit (`lgit`) is a local-first LaTeX authoring tool that links local Git paper repos to GitHub and Overleaf Free. It ships a Typer CLI, a FastMCP server, a FastAPI Web IDE, and a host RPM/Quadlet wrapper (`packaging/leafgit_host.py`). `docs/USER_GUIDE.md` and `docs/PROJECT_LAYOUT.md` (linked from the README, written for users in Vietnamese) document the user workflow, CLI manual, and standard paper/thesis tree.
+LeafGit (`lgit`) is a local-first LaTeX authoring tool that links local Git paper repos to GitHub and Overleaf Free. It ships a Typer CLI, a FastMCP server, and a FastAPI Web IDE, installed as a noarch RPM inside a Fedora Toolbx. `docs/USER_GUIDE.md` and `docs/PROJECT_LAYOUT.md` (linked from the README, written for users in Vietnamese) document the user workflow, CLI manual, and standard paper/thesis tree.
 
 `docs/ARCHITECTURE.md` (Vietnamese) describes the whole system: components, state, flows, MCP tool groups and safety rules. Keep it current when those change.
 
@@ -25,32 +25,26 @@ pip install -e ".[dev]"          # add ".[e2e]" for Playwright, ".[notebooklm]" 
 
 ruff check .
 ruff format --check .
-mypy leafgit packaging/*.py
-pytest                           # fails below 100% coverage across leafgit/ and packaging/
+mypy leafgit
+pytest                           # fails below 100% coverage of leafgit/
 
 pytest tests/test_sync_engine.py --no-cov
 pytest tests/test_sync_engine.py::<test_name> --no-cov
-pytest tests/test_host_wrapper.py --no-cov
+pytest tests/test_server.py --no-cov
 
 # E2E: a standalone script, not collected by pytest. Needs pdflatex and `playwright install chromium`.
 python tests/e2e_playwright.py --screenshots-dir <dir>
 
-lgit ui --host 0.0.0.0 --port 8765   # Web IDE (dev)
+lgit ui                              # Web IDE (dev), 127.0.0.1:8765
 lgit mcp                             # MCP over stdio
 
-# Development container
-podman build -t localhost/leafgit:latest -f Containerfile .
-podman-compose up -d
-
-# Build noarch RPM locally with nfpm (reads LEAFGIT_VERSION). The Quadlet is pinned first:
-# sed "s|leafgit:latest$|leafgit:<version>|" packaging/leafgit.container > build/leafgit.container
-LEAFGIT_VERSION=$(python3 -c 'import tomllib; print(tomllib.load(open("pyproject.toml","rb"))["project"]["version"])') \
-  nfpm package --config nfpm.yaml --packager rpm --target dist
+# Build the noarch RPM (needs node/npm and nfpm)
+NFPM=/path/to/nfpm packaging/build_rpm.sh
 ```
 
-Use `--no-cov` when running a subset, otherwise the coverage gate in `addopts` (`--cov=leafgit --cov=packaging --cov-fail-under=100`) fails the run.
+Use `--no-cov` when running a subset, otherwise the coverage gate in `addopts` (`--cov=leafgit --cov-fail-under=100`) fails the run.
 
-CI (Python 3.12, minimum 3.11) runs lint, `mypy leafgit packaging/*.py`, shellcheck and the global skills check, pytest, E2E, and builds/verifies the noarch RPM with `nfpm` (`nfpm.yaml`). A push to `main` (when `v<version>` does not exist yet) builds and pushes `ghcr.io/duy-huan/leafgit:<version>` and `:latest`, then tags and creates the GitHub Release attaching the `.noarch.rpm`. The version is repeated in `pyproject.toml`, `leafgit/__init__.py` and the `FastAPI(...)` call in `leafgit/web/app.py`.
+CI (Python 3.12, minimum 3.11) runs lint, `mypy leafgit`, shellcheck and the global skills check, pytest, E2E, builds the RPM with `packaging/build_rpm.sh`, and installs, starts and removes it in a `fedora-toolbox:45` container. A push to `main` (when `v<version>` does not exist yet) tags and creates the GitHub Release attaching the `.noarch.rpm`. The version is repeated in `pyproject.toml`, `leafgit/__init__.py` and the `FastAPI(...)` call in `leafgit/web/app.py`.
 
 ## Architecture
 
@@ -66,18 +60,14 @@ CI (Python 3.12, minimum 3.11) runs lint, `mypy leafgit packaging/*.py`, shellch
 
 Which Overleaf project and NotebookLM notebook a paper uses is picked by the author from the account's own list and then locked (`ProjectConfig.overleaf_locked`, `NotebookLMConfig.locked`). LeafGit never creates either. Keep it that way: no MCP tool may link, unlock or create, and the CLI commands `link`/`unlock` require a terminal. Changing the Overleaf project drops the sync state and `leafgit/overleaf-remote`.
 
-### Host wrapper, Quadlet packaging, and Host Bridge
+### Install in a Toolbx
 
-- **Host wrapper (`packaging/leafgit_host.py`, tested in `tests/test_host_wrapper.py`)**: packaged by `nfpm.yaml` as `/usr/bin/leafgit` with `/usr/bin/lgit` symlinked to it, alongside Quadlet and systemd user units (`packaging/leafgit.container`, `packaging/leafgit-bridge.path`, `packaging/leafgit-bridge.service`).
-  - **Stdlib only**: it runs with system `/usr/bin/python3` on the host and must never import `leafgit` or third-party packages.
-  - Inside a Toolbx (`/run/.toolboxenv`), it re-execs itself on the host via `flatpak-spawn --host`.
-  - Manages the container (`up`, `down`, `status`, `logs`, `update`, `mcp-config`), registers/unregisters repos by writing `~/.config/containers/systemd/leafgit.container.d/mounts.conf` and restarting `leafgit.service` (holding `sync-*.lock`), and forwards other `lgit` commands into the container.
-  - **Security boundary — never trust `~/.config/leafgit`:** because the container has write access to `~/.config/leafgit`, **nothing read from `~/.config/leafgit` is trusted by the host**. The mount list is therefore kept outside it (`~/.local/share/leafgit/mounts.json`), and a path named by a bridge request needs a `zenity` confirmation on the host (`confirm_mount`). Paths are re-validated on every run (`allowed`, `labelled`, `git_folder`, symlink/type checks in `shared_dir`, `O_NOFOLLOW` in `read_json`, atomic temp-file `os.replace` in `write_file`). Bridge requests may only invoke fixed internal commands (`_login`, `_open`) via `systemd-run`.
-- **Updates** (`leafgit_host.py` + `packaging/leafgit_update_root.py`, tested in `tests/test_update_root.py`): RPM installs only. A user timer only checks; installing needs a click, then `pkexec` of the root helper, then `_update-finish` run by the new wrapper. **The root helper must never take input from its caller** (arguments, paths, environment): it fetches the latest release of the fixed repository itself and installs only a newer `leafgit` noarch package with a matching digest. Bridge `update` requests carry nothing but their kind.
-- **Host bridge (`leafgit/host_bridge.py`, tested in `tests/test_host_bridge.py`)**: container-side file-based IPC under `<config>/bridge/` (`ready`, `requests/*.json`, `status/*.json`) watched by `leafgit-bridge.path`.
-  - GitHub sign-in uses **`gh auth login` device flow only** (`lgit auth github [--logout]` or Accounts button; `AuthManager.adopt_gh_login()` runs `gh auth setup-git` and fills missing Git identity; no PAT input in CLI or Web UI).
-  - Overleaf and NotebookLM sign-in launch host Firefox with a dedicated profile (`~/.local/share/leafgit/firefox`), extract matching cookies from `cookies.sqlite`, and pipe them via stdin to `lgit auth import-browser <provider>`, which validates in a temporary directory before replacing stored credentials.
-  - Project opening (`open_project`) uses host `zenity` folder selection (or an explicit absolute path, confirmed on the host) and calls `register()`.
+LeafGit runs directly in a Fedora Toolbx next to the agent CLIs: no host install, no own container. A toolbox is not a sandbox; do not describe it as one.
+
+- **RPM (`nfpm.yaml`, `packaging/build_rpm.sh`)**: noarch, everything under `/usr/lib/leafgit`, `packaging/lgit.py` as `/usr/bin/lgit`. Dependencies are Fedora packages named in `nfpm.yaml` (a new Python dependency must be added there too); only `notebooklm-py` and the patched `overleaf-cli` are bundled. `dnf remove leafgit` is the uninstaller.
+- **Server (`leafgit/server.py`, `tests/test_server.py`)**: `lgit up`/`down` run `lgit ui` as a background process on 127.0.0.1, without systemd (the toolbox would reach the host's). `down` holds the `sync-*.lock` files first; `up` restarts a server of another version and runs Python with `-P` so files in the home folder cannot shadow libraries. `setup_env` adds the bundled tools to `PATH` and drops `PYTHONPATH` so compiles and terminals do not import LeafGit's libraries.
+- **Desktop (`leafgit/desktop.py`, `tests/test_desktop.py`)**: GitHub sign-in is `gh auth login` device flow only (no PAT input), using the user's own `gh` and Git config. Overleaf/NotebookLM open the host Firefox via `flatpak-spawn` with the profile `~/.local/share/leafgit/firefox`; cookies are tested in a temporary directory before replacing stored ones. Open Project uses `zenity` or an absolute path.
+- **Updates (`leafgit/updates.py`, `tests/test_updates.py`)**: the Web UI only reports a newer release; `lgit update` verifies the sha256 and runs `sudo dnf install` in a terminal.
 
 ### Repo layout (`leafgit/repo_layout.py`, tested in `tests/test_repo_layout.py`)
 
@@ -85,7 +75,7 @@ Defines the standard paper (`sections/`) and thesis (`frontmatter/`, `chapters/`
 
 ### State lives in two places
 
-- **Per machine**, in `LEAFGIT_CONFIG_DIR` (default `~/.config/leafgit`): `projects.yaml` (`registry.py`: projects, active project, node role), `bridge/` (host bridge IPC), `gh/` (`GH_CONFIG_DIR`), `agent_sessions.db` (SQLite WAL) and `events.jsonl` (`event_bus.py`). The host wrapper's mount list is not here: see the security boundary above.
+- **Per machine**, in `LEAFGIT_CONFIG_DIR` (default `~/.config/leafgit`): `projects.yaml` (`registry.py`: projects, active project, node role), `status/` (progress of sign-ins and update checks), `notebooklm/`, `agent_sessions.db` (SQLite WAL) and `events.jsonl` (`event_bus.py`). Server state and the Firefox profile are in `~/.local/share/leafgit` (`LEAFGIT_APP_DIR`).
 - **Per paper repo**: `.leafgit/sync_state.json` (SHA-256 snapshot), `.paper_materials/` (materials, orchestra state, reviews, agent session log), `others/` (project data/scripts), and `skills/`.
 
 MCP tools construct `ProjectRegistry()` with no arguments, so they find config through the environment. This is why `/api/mcp/call` temporarily sets `LEAFGIT_CONFIG_DIR`.
@@ -94,7 +84,7 @@ MCP tools construct `ProjectRegistry()` with no arguments, so they find config t
 
 ### Overleaf sync
 
-`overleaf_wrapper.py` shells out to the external `overleaf` binary (npm package `dylantmoore/overleaf-cli`). The image pins it and patches it (`container/patch_overleaf_cli.py`): non-ASCII reading, the `tree` and `delete-file` commands, `edit` sending only the changed words, and `edit --expect-file`. An unpatched install cannot edit documents containing accents, create files in new folders or delete remote files. It also owns `IGNORED_DIRS`, `IGNORED_SUFFIXES`, `TEXT_SUFFIXES`, `DATA_DIR = "others"`, `AGENT_NOTES = {"AGENT.md", "AGENTS.md", "CLAUDE.md"}`, `is_ignored_path`, `is_local_only`, `referenced_pdfs`, and `withheld_files`, which other modules reuse:
+`overleaf_wrapper.py` shells out to the external `overleaf` binary (npm package `dylantmoore/overleaf-cli`). The RPM build pins it and patches it (`packaging/patch_overleaf_cli.py`): non-ASCII reading, the `tree` and `delete-file` commands, `edit` sending only the changed words, and `edit --expect-file`. An unpatched install cannot edit documents containing accents, create files in new folders or delete remote files. It also owns `IGNORED_DIRS`, `IGNORED_SUFFIXES`, `TEXT_SUFFIXES`, `DATA_DIR = "others"`, `AGENT_NOTES = {"AGENT.md", "AGENTS.md", "CLAUDE.md"}`, `is_ignored_path`, `is_local_only`, `referenced_pdfs`, and `withheld_files`, which other modules reuse:
 
 - `_is_private` excludes `DATA_DIR` (`others/`), `AGENT_NOTES` at repo root, and `IGNORED_DIRS` (`.git`, `.claude`, `.leafgit`, `.paper_materials`, `skills`, `__pycache__`, `.venv`, `node_modules`) from Overleaf push, extraction, and remote deletion.
 - `withheld_files()` (via `git ls-files --others --ignored`) lists untracked Git-ignored files, which never go to Overleaf, except PDF figures included by `\includegraphics` (`referenced_pdfs`). It raises rather than return nothing when Git cannot read a repository. `compute_file_hashes` still includes them; `SyncEngine._local_hashes` drops them.
@@ -110,4 +100,4 @@ These paths are destructive: mirror mode deletes local files absent from the Ove
 
 ## Testing
 
-External binaries and services (`overleaf`, `notebooklm`, `orca`, `gh`, `podman`, `systemctl`, `firefox`, `zenity`, HTTP APIs) are faked in tests. `tests/conftest.py` provides `config_dir`, which isolates `LEAFGIT_CONFIG_DIR`, and `sample_git_repo`, a real Git repo. Use `config_dir` in any test that touches registry, session or event state. Coverage is enforced at 100% across both `leafgit/` and `packaging/` (`tests/test_host_wrapper.py`, `tests/test_host_bridge.py`, `tests/test_repo_layout.py`).
+External binaries and services (`overleaf`, `notebooklm`, `orca`, `gh`, `firefox`, `zenity`, `sudo dnf`, HTTP APIs) are faked in tests. `tests/conftest.py` provides `config_dir`, which isolates `LEAFGIT_CONFIG_DIR`, and `sample_git_repo`, a real Git repo. Use `config_dir` in any test that touches registry, session or event state. Coverage is enforced at 100% of `leafgit/`.

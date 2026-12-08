@@ -1,4 +1,4 @@
-"""The JavaScript that container/patch_overleaf_cli.py puts into overleaf-cli."""
+"""The JavaScript that packaging/patch_overleaf_cli.py puts into overleaf-cli."""
 
 import shutil
 import subprocess
@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-PATCH = Path(__file__).parent.parent / "container" / "patch_overleaf_cli.py"
+PATCH = Path(__file__).parent.parent / "packaging" / "patch_overleaf_cli.py"
 
 # What each patched file must contain for the patch to apply.
 UPSTREAM = {

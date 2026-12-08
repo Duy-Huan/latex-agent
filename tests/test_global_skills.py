@@ -202,3 +202,22 @@ def test_custom_env_dirs_install_and_verify(tmp_path: Path) -> None:
     assert "PASS symlink:claude:paper-workflow-orchestrator:" in verify.stdout
     assert "PASS symlink:claude-default:paper-workflow-orchestrator:" in verify.stdout
     assert "PASS symlink:hermes:paper-workflow-orchestrator:" in verify.stdout
+
+
+def test_uninstall_takes_back_every_link_and_leaves_the_users_own(tmp_path: Path) -> None:
+    home = tmp_path / "home"
+    home.mkdir()
+    installer = str(Path(__file__).resolve().parents[1] / "global-skills/install-global-skills.sh")
+    env = {"HOME": str(home), "PATH": os.environ["PATH"]}
+    other = {**env, "CLAUDE_CONFIG_DIR": str(tmp_path / "sandbox-claude")}
+    own = home / ".agents/skills/mine"
+    own.mkdir(parents=True)
+
+    for variables in (other, env):  # installed from a sandbox, then from the plain account
+        subprocess.run([installer], env=variables, check=True, capture_output=True)
+    subprocess.run([installer, "--uninstall"], env=env, check=True, capture_output=True)
+
+    assert not (home / ".agents/global-skills").exists()
+    assert list((tmp_path / "sandbox-claude/skills").iterdir()) == []
+    assert [p.name for p in own.parent.iterdir()] == ["mine"]
+    subprocess.run([installer, "--uninstall"], env=env, check=True)  # nothing left: fine

@@ -200,15 +200,11 @@ Bảng dưới đây đối chiếu trực tiếp với `_is_private()`, `is_ign
 
 ### 3.1. Vị trí thư mục và tên dự án (`lgit register`)
 
-Khi dùng gói RPM/container (`packaging/leafgit_host.py`), `lgit register` kiểm tra cứng các điều kiện sau trước khi mount thư mục vào container:
+`lgit register` (và **Open Project…** trên Web UI) yêu cầu:
 
-- **Vị trí gốc:** phải nằm *bên trong* `$HOME` hoặc `/mnt` (không đăng ký trực tiếp chính `$HOME` hay `/mnt`).
-- **Đường dẫn sạch:** toàn bộ đường dẫn tuyệt đối chỉ được gồm chữ cái, chữ số và `.`, `_`, `/`, `+`, `@`, `=`, `-` — **không khoảng trắng, không ký tự đặc biệt**.
-- **Không nằm trong thư mục ẩn:** không đoạn nào trong đường dẫn tương đối tính từ `$HOME` hoặc `/mnt` được bắt đầu bằng dấu `.`.
-- **Hệ thống tệp (khi máy bật SELinux):** phải nằm trên `btrfs`, `ext2`, `ext3`, `ext4`, hoặc `xfs` (không hỗ trợ NTFS/exFAT/rclone/NFS không nhãn SELinux).
-- **Kho Git hợp lệ:** phải có thư mục `.git/` hoặc là Git worktree thật (tệp `.git` dạng `gitdir:` trỏ tới `<repo_goc>/.git/worktrees/<ten>`, đồng thời `<repo_goc>` cũng phải đạt các quy tắc vị trí và filesystem trên). `.git` **không được là symlink**.
-- **Tên dự án (`--name`):** khớp `^[A-Za-z0-9_][A-Za-z0-9._-]{0,63}$` (tối đa 64 ký tự).
-- **Overleaf ID (`--overleaf-id`):** `local_only` hoặc chuỗi chữ cái ASCII và chữ số (`^[A-Za-z0-9]{1,64}$`).
+- **Kho Git:** thư mục (hoặc thư mục cha) có `.git`; Git worktree cũng được.
+- **Tên dự án (`--name`):** khớp `^[A-Za-z0-9_][A-Za-z0-9._-]{0,63}$`. Bỏ trống thì lấy tên thư mục.
+- **Overleaf ID (`--overleaf-id`):** bỏ trống nghĩa là `local_only` (chưa liên kết).
 
 ### 3.2. Tệp chính, engine biên dịch, hình vẽ, BibTeX, tệp lớn & bảo mật
 
@@ -221,7 +217,7 @@ Khi dùng gói RPM/container (`packaging/leafgit_host.py`), `lgit register` ki�
 
 ### 3.3. Toàn bộ quy tắc của `lgit repo check` (`leafgit/repo_layout.py`)
 
-Trước khi chạy các quy tắc dưới đây, nếu thư mục không có `.git` ở gốc (hoặc container chưa thấy repo), lệnh báo `error` (`<path> is not the top folder of a Git repository that LeafGit can see. Run git init, then lgit register.`) và thoát với mã `1`.
+Trước khi chạy các quy tắc dưới đây, nếu thư mục không có `.git` ở gốc lệnh báo `error` (`<path> is not the top folder of a Git repository that LeafGit can see. Run git init, then lgit register.`) và thoát với mã `1`.
 
 | # | Quy tắc kiểm tra | Mức độ | Vì sao quan trọng | Cách khắc phục |
 |---|---|---|---|---|
@@ -301,7 +297,7 @@ Trước khi chạy các quy tắc dưới đây, nếu thư mục không có `.
 
 > **Lưu ý:** Dòng `/*.pdf` chỉ bỏ qua PDF ở **thư mục gốc** (như `main.pdf`) để hình `images/*.pdf` vẫn được commit vào Git. Nếu bạn dùng `biblatex`/`biber` hoặc `beamer` sinh thêm `*.bcf`, `*.run.xml`, `*.xdv`, `*.vrb`, chỉ cần thêm vào `.gitignore` — vì tệp bị Git bỏ qua cũng không được đẩy lên Overleaf.
 
-### (a) Tạo repo mới (bản cài RPM)
+### (a) Tạo repo mới
 
 Thứ tự chuẩn cho bài báo mới:
 
@@ -335,10 +331,10 @@ git push -u origin main
 lgit repo init-lfs
 # Tùy chọn: nhập nguyên liệu ban đầu và cài hook /leafgit-remote
 lgit materials import /duong-dan/idea.md --kind idea
-lgit remote init-hooks --url http://127.0.0.1:8080
+lgit remote init-hooks
 ```
 
-*(Ghi chú: nếu chưa có dự án Overleaf ngay lúc đầu, có thể bỏ `--overleaf-id` khi `lgit register` — dự án sẽ mang ID `local_only`. Nếu cài LeafGit trực tiếp bằng Python thay vì bản RPM, thay bước `lgit register` bằng `lgit project add my-paper . --overleaf-id <OVERLEAF_ID> --main-tex main.tex --engine pdflatex`.)*
+*(Ghi chú: nếu chưa có dự án Overleaf ngay lúc đầu, có thể bỏ `--overleaf-id` — dự án sẽ mang ID `local_only`.)*
 
 ### (b) Chuẩn hóa repo cũ đang lộn xộn
 
@@ -381,18 +377,7 @@ lgit sync
 
 ### (c) Clone repo sang máy thứ hai
 
-**Trên máy cài bản RPM (container):** clone trên host rồi chạy `lgit register` để gắn volume cho container:
-
-```bash
-mkdir -p ~/papers
-git clone https://github.com/<user>/<repo>.git ~/papers/my-paper
-cd ~/papers/my-paper
-lgit register . --name my-paper --overleaf-id <OVERLEAF_ID>
-lgit config --device laptop --role secondary   # tùy chọn: đặt tên máy & vai trò máy phụ
-lgit repo check
-```
-
-**Trên môi trường cài trực tiếp Python/CLI (không qua container wrapper):** dùng một lệnh duy nhất để clone, đăng ký vào registry và nạp lại lịch sử phiên AI từ `.paper_materials/agent_sessions/records/`:
+Một lệnh để clone, đăng ký và nạp lại lịch sử phiên AI từ `.paper_materials/agent_sessions/records/` (máy phụ thì thêm `lgit config --device laptop --role secondary`):
 
 ```bash
 lgit bootstrap https://github.com/<user>/<repo>.git --dir ~/papers/my-paper --name my-paper --overleaf-id <OVERLEAF_ID>

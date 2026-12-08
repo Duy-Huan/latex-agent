@@ -353,7 +353,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="LeafGit <-> Orca HTTP Sidecar")
     parser.add_argument("--host", default="0.0.0.0")
     parser.add_argument("--port", type=int, default=8766)
-    parser.add_argument("--leafgit-url", default=os.environ.get("LEAFGIT_URL", "http://leafgit:8765"))
+    parser.add_argument("--leafgit-url", default=os.environ.get("LEAFGIT_URL", "http://127.0.0.1:8765"))
     parser.add_argument("--token", default=os.environ.get("LEAFGIT_AUTH_TOKEN", ""))
     args = parser.parse_args()
     srv = ThreadingHTTPServer((args.host, args.port), make_handler(args.leafgit_url, args.token))
