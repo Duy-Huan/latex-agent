@@ -143,6 +143,11 @@
     /* On a server the header changes colour, so the two machines are never confused. */
     header.on-server { background-color: #2e1a5e !important; }
     html.light header.on-server { background-color: #ddd6fe !important; }
+    /* The server badge needs room: below 1600px the name and the shortcut button go. */
+    @media (max-width: 1599px) {
+      header.on-server .brand-name, header.on-server #btnCommandPalette { display: none; }
+      header.on-server nav button { padding-left: 0.5rem; padding-right: 0.5rem; }
+    }
     html.light .bg-\[\#15161b\] { background-color: #ffffff !important; }
     html.light .bg-\[\#16161b\] { background-color: #ffffff !important; }
     html.light .bg-\[\#16161c\] { background-color: #ffffff !important; }
@@ -244,16 +249,16 @@
   <!-- Minimalist Calm Top Navigation Bar (52px) -->
   <header class="h-[52px] bg-[#141418] border-b border-zinc-800/80 px-4 flex items-center justify-between gap-3 shrink-0 relative z-30">
     <!-- Left: Brand + Project Switcher + Live Status -->
-    <div class="flex items-center gap-2.5 min-w-0">
+    <div class="flex items-center gap-2.5 min-w-0 whitespace-nowrap">
       <div class="flex items-center gap-1.5 font-semibold text-zinc-100 tracking-tight text-sm shrink-0">
-        <span class="text-emerald-400">🍃</span><span>LeafGit</span>
+        <span class="text-emerald-400">🍃</span><span class="brand-name">LeafGit</span>
       </div>
       <span class="text-zinc-700">/</span>
-      <div class="relative">
-        <button id="btnProjectPicker" type="button" onclick="toggleProjectPicker()" class="max-w-[14rem] flex items-center gap-1 bg-[#1b1b21] hover:bg-[#24242c] border border-zinc-800 rounded-lg px-2.5 py-1 text-xs font-medium text-zinc-100 transition" title="Open project">
+      <div class="relative min-w-[6rem]">
+        <button id="btnProjectPicker" type="button" onclick="toggleProjectPicker()" class="max-w-full sm:max-w-[14rem] flex items-center gap-1 bg-[#1b1b21] hover:bg-[#24242c] border border-zinc-800 rounded-lg px-2.5 py-1 text-xs font-medium text-zinc-100 transition" title="Open project">
           <span id="projectPickerName" class="truncate">No project</span><span class="text-zinc-500">▾</span>
         </button>
-        <div id="projectPicker" class="hidden absolute left-0 top-9 w-96 max-w-[90vw] bg-[#18181c] border border-zinc-700/90 rounded-xl shadow-2xl text-xs text-zinc-200 z-50">
+        <div id="projectPicker" class="hidden whitespace-normal absolute left-0 top-9 w-96 max-w-[90vw] bg-[#18181c] border border-zinc-700/90 rounded-xl shadow-2xl text-xs text-zinc-200 z-50">
           <div class="p-2 border-b border-zinc-800">
             <input id="projectPickerSearch" type="text" placeholder="Search projects…" oninput="renderProjectPicker()" class="w-full bg-slate-950 border border-slate-700 rounded px-2.5 py-1 text-xs" />
           </div>
@@ -264,14 +269,14 @@
           </div>
         </div>
       </div>
-      <span id="serverBadge" class="hidden text-[11px] font-bold px-2 py-0.5 rounded-md border border-violet-700 text-violet-300 whitespace-nowrap"></span>
-      <span id="branchBadge" class="hidden md:inline text-[11px] font-mono px-2 py-0.5 rounded-md bg-zinc-900 border border-zinc-800 text-zinc-400">branch: -</span>
-      <button id="worktreeAlertPill" type="button" onclick="switchTab('sync')" class="hidden text-[10px] px-2 py-0.5 rounded-full bg-amber-950/80 hover:bg-amber-900/80 text-amber-300 border border-amber-600/60 font-medium transition" title="Other Git worktrees have newer or live edits — click to inspect">⚠ 0 worktrees</button>
-      <span id="wsBadge" class="text-[10px] px-2 py-0.5 rounded-full bg-amber-950/70 text-amber-300 border border-amber-800/60">WS: connecting</span>
+      <span id="serverBadge" class="hidden shrink-0 max-w-[12rem] truncate text-[11px] font-bold px-2 py-0.5 rounded-md border border-violet-700 text-violet-300"></span>
+      <span id="branchBadge" class="hidden md:inline min-w-0 truncate text-[11px] font-mono px-2 py-0.5 rounded-md bg-zinc-900 border border-zinc-800 text-zinc-400">branch: -</span>
+      <button id="worktreeAlertPill" type="button" onclick="switchTab('sync')" class="hidden min-w-0 truncate text-[10px] px-2 py-0.5 rounded-full bg-amber-950/80 hover:bg-amber-900/80 text-amber-300 border border-amber-600/60 font-medium transition" title="Other Git worktrees have newer or live edits — click to inspect">⚠ 0 worktrees</button>
+      <span id="wsBadge" class="shrink-0 text-[10px] px-2 py-0.5 rounded-full bg-amber-950/70 text-amber-300 border border-amber-800/60">WS: connecting</span>
     </div>
 
     <!-- Center: Clean Minimalist Segmented Navigation -->
-    <nav class="flex items-center gap-0.5 bg-[#0e0e11] rounded-xl p-1 border border-zinc-800/80">
+    <nav class="flex items-center gap-0.5 shrink-0 whitespace-nowrap bg-[#0e0e11] rounded-xl p-1 border border-zinc-800/80">
       <button id="tabBtnIde" onclick="switchTab('ide')" class="px-3 py-1 text-xs font-medium rounded-lg bg-zinc-100 text-zinc-950 transition">
         IDE
       </button>
@@ -296,7 +301,7 @@
     </nav>
 
     <!-- Right: Single Primary Action + Sync Menu + Cmd+K + Theme -->
-    <div class="flex items-center gap-2 shrink-0 relative">
+    <div class="flex items-center gap-2 shrink-0 relative whitespace-nowrap">
       <button id="btnCompile" onclick="saveAndCompile()" class="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-xs font-semibold text-white transition shadow-sm">
         ▶ Compile
       </button>
@@ -434,6 +439,7 @@
           <button id="btnOpenProject" type="button" onclick="openHostProject()" class="px-3 py-1.5 rounded bg-emerald-700 hover:bg-emerald-600 disabled:opacity-50 disabled:cursor-not-allowed text-xs font-semibold text-white transition">Open Project…</button>
         </div>
         <div id="openProjectStatus" class="hidden text-[11px] text-slate-300 font-mono"></div>
+        <div id="folderBrowser" class="hidden space-y-1.5"></div>
       </div>
           </section>
           <section id="settings-remote" class="space-y-4 hidden">
@@ -1801,6 +1807,7 @@
       badge.classList.toggle('hidden', !onServer);
       badge.textContent = onServer ? `SERVER: ${hostsData.here}` : '';
       if (onServer) document.title = `${hostsData.here} — LeafGit`;
+      updateHostBridgeButtons();
       renderProjectPicker();
       renderRemoteList();
     }
@@ -5139,13 +5146,13 @@
     const OPEN_PROJECT_POLL_MS = 2000;
     const OPEN_PROJECT_TIMEOUT_MS = 3 * 60 * 1000;
     const HOST_BRIDGE_LOGIN_TOOLTIP = 'No desktop session: start LeafGit with lgit up from one';
-    const HOST_BRIDGE_PROJECT_TOOLTIP = 'No desktop session: use lgit register in a terminal';
     const BROWSER_LOGIN_CONFIG = {
       github: { btnId: 'btnLoginGithub', statusId: 'loginStatusGithub', label: 'GitHub' },
       overleaf: { btnId: 'btnLoginOverleaf', statusId: 'loginStatusOverleaf', label: 'Overleaf' },
       notebooklm: { btnId: 'btnLoginNotebookLM', statusId: 'loginStatusNotebookLM', label: 'NotebookLM' },
     };
 
+    const onServer = () => Boolean(hostsData && hostsData.here !== 'local');
     let hostBridgeAvailable = false;
     const browserLoginPolls = {};
     let openProjectPoll = null;
@@ -5154,8 +5161,9 @@
       for (const [provider, cfg] of Object.entries(BROWSER_LOGIN_CONFIG)) {
         const btn = document.getElementById(cfg.btnId);
         if (!btn) continue;
-        // GitHub also works without a desktop: type the code in any browser.
-        if (!hostBridgeAvailable && provider !== 'github') {
+        // GitHub also works without a desktop: type the code in any browser. On a server's
+        // pages, the others open Firefox on this computer, whatever the server has.
+        if (!hostBridgeAvailable && !onServer() && provider !== 'github') {
           btn.disabled = true;
           btn.title = HOST_BRIDGE_LOGIN_TOOLTIP;
         } else {
@@ -5164,15 +5172,7 @@
         }
       }
       const openBtn = document.getElementById('btnOpenProject');
-      if (openBtn) {
-        if (!hostBridgeAvailable) {
-          openBtn.disabled = true;
-          openBtn.title = HOST_BRIDGE_PROJECT_TOOLTIP;
-        } else {
-          openBtn.disabled = Boolean(openProjectPoll);
-          openBtn.title = '';
-        }
-      }
+      if (openBtn) openBtn.disabled = Boolean(openProjectPoll);
     }
 
     async function refreshHostBridgeStatus() {
@@ -5316,12 +5316,22 @@
       renderBrowserLoginStatus(provider, 'pending', 'Starting Firefox sign-in…', null);
 
       let res;
+      let statusUrl = `/api/auth/browser-login/${encodeURIComponent(provider)}`;
       try {
-        res = await fetch('/api/auth/browser-login', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ provider }),
-        });
+        // Which computer's Firefox to open must be known before anything is started.
+        if (!hostsData) await loadHosts();
+        if (!hostsData) throw new Error('unknown host');
+        if (onServer() && provider !== 'github') {
+          // Answered by this computer (the relay): Firefox opens here, the session goes there.
+          statusUrl = `/api/hosts/${encodeURIComponent(hostsData.here)}/login/${provider}`;
+          res = await fetch(statusUrl, { method: 'POST' });
+        } else {
+          res = await fetch('/api/auth/browser-login', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ provider }),
+          });
+        }
       } catch (_) {
         stopBrowserLoginPoll(provider);
         renderBrowserLoginStatus(provider, 'error', 'Could not reach LeafGit server.', null);
@@ -5363,7 +5373,7 @@
 
         let pollRes;
         try {
-          pollRes = await fetch(`/api/auth/browser-login/${encodeURIComponent(provider)}`);
+          pollRes = await fetch(statusUrl);
         } catch (_) {
           scheduleNext();
           return;
@@ -5436,10 +5446,40 @@
       openProjectPoll = null;
     }
 
+    // The folders of the computer these pages come from, where a window cannot be shown.
+    async function browseFolders(path = '') {
+      const box = document.getElementById('folderBrowser');
+      const data = await hostRequest(`/api/host/folders?path=${encodeURIComponent(path)}`);
+      if (!data) return;
+      const button = (action, value, text, cls = '') =>
+        `<button type="button" onclick="${action}(${jsArg(value)})" class="px-2 py-0.5 rounded bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-[11px] ${cls}">${text}</button>`;
+      const rows = data.folders.map(f => `
+        <div class="flex items-center gap-2">
+          <button type="button" onclick="browseFolders(${jsArg(f.path)})" class="flex-1 min-w-0 truncate text-left px-2 py-1 rounded hover:bg-zinc-800">📁 ${escHtml(f.name)}</button>
+          ${f.git ? '<span class="text-[10px] text-emerald-400">Git</span>' + button('chooseFolder', f.path, 'Open') : ''}
+        </div>`).join('');
+      box.innerHTML = `
+        <div class="flex items-center gap-2">
+          ${data.parent ? button('browseFolders', data.parent, '↑ Up') : ''}
+          <span class="flex-1 min-w-0 break-all font-mono text-[11px] text-zinc-400">${escHtml(data.path)}</span>
+          ${data.git ? button('chooseFolder', data.path, 'Open this repository', 'shrink-0') : ''}
+        </div>
+        <div class="max-h-60 overflow-y-auto">${rows || '<div class="px-2 py-1 text-zinc-500">No folders</div>'}</div>
+        ${data.truncated ? '<div class="text-[11px] text-amber-400">Not all folders are listed: type the path.</div>' : ''}`;
+      box.classList.remove('hidden');
+    }
+
+    function chooseFolder(path) {
+      document.getElementById('folderBrowser').classList.add('hidden');
+      document.getElementById('newProjPath').value = path;
+      openHostProject();
+    }
+
     async function openHostProject() {
       if (openProjectPoll) return;
-      if (!confirm('LeafGit restarts to mount the project. Running terminals and compiles are interrupted. Continue?')) {
-        return;
+      if (!document.getElementById('newProjPath').value.trim()) {
+        if (!hostsData) await loadHosts();
+        if (onServer() || !hostBridgeAvailable) return browseFolders();
       }
 
       const rawName = (document.getElementById('newProjName')?.value || '').trim();

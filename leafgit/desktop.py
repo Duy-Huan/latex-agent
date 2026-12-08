@@ -30,9 +30,11 @@ from leafgit.registry import (
     get_default_config_dir,
     register_repo,
 )
+from leafgit.remote import RemoteError, send_cookies
 from leafgit.server import app_dir
 
 LOGIN_TIMEOUT = 360  # seconds
+MAX_FOLDERS = 1000
 UPDATE_TIMEOUT = 3600
 _BUSY_STATES = ("pending", "waiting")
 LOGIN_URLS = {
@@ -71,12 +73,12 @@ def has_display() -> bool:
 
 
 @contextlib.contextmanager
-def firefox(url: str) -> Any:
-    """Firefox with LeafGit's profile, closed again on the way out."""
+def firefox(url: str, profile: Path | None = None) -> Any:
+    """Firefox with LeafGit's profile (or the given one), closed again on the way out."""
     if not has_display():
         raise DesktopError("No desktop session to open Firefox in.")
     command = firefox_command()
-    profile = firefox_profile()
+    profile = profile or firefox_profile()
     profile.mkdir(parents=True, exist_ok=True, mode=0o700)
     (profile / "user.js").write_text(FIREFOX_PREFS, encoding="utf-8")
     proc = subprocess.Popen([*command, "--new-instance", "--profile", str(profile), url])
@@ -90,7 +92,37 @@ def firefox(url: str) -> Any:
             proc.kill()
 
 
-# --- cookies of LeafGit's own profile ---------------------------------------------------
+# --- throwaway profiles: signing a server in ------------------------------------------
+
+
+def forget_server_profiles(server: str = "*", older_than: float = 0) -> None:
+    """Delete profiles that a sign-in for a server left behind (its process was killed)."""
+    # "." cannot be part of a server name, so one name never matches another.
+    for folder in app_dir().glob(f"firefox-remote-{server}.*"):
+        with contextlib.suppress(OSError):
+            if time.time() - folder.stat().st_mtime >= older_than:
+                shutil.rmtree(folder)
+
+
+@contextlib.contextmanager
+def _server_profile(server: str) -> Any:
+    """A new profile, only this user's, gone with its cookies on the way out."""
+    forget_server_profiles(older_than=LOGIN_TIMEOUT)
+    # Under the home folder: the host's Firefox sees the same one as this toolbox.
+    app_dir().mkdir(parents=True, exist_ok=True)
+    folder = Path(tempfile.mkdtemp(prefix=f"firefox-remote-{server}.", dir=app_dir()))
+    try:
+        yield folder
+    finally:
+        shutil.rmtree(folder, ignore_errors=True)
+
+
+def login_key(provider: str, server: str = "") -> str:
+    """The status of a sign-in; one for a server never shows as one of this machine."""
+    return f"login-{provider}-{server}" if server else f"login-{provider}"
+
+
+# --- cookies of a profile ---------------------------------------------------------------
 
 
 def wants(provider: str, host: str, name: str) -> bool:
@@ -101,12 +133,12 @@ def wants(provider: str, host: str, name: str) -> bool:
     return provider == "notebooklm" and (host == "google.com" or host.endswith(".google.com"))
 
 
-def read_cookies(provider: str) -> list[dict[str, Any]]:
+def read_cookies(provider: str, profile: Path | None = None) -> list[dict[str, Any]]:
     """Cookies of a service, even while Firefox is open."""
     with tempfile.TemporaryDirectory(dir=os.environ.get("XDG_RUNTIME_DIR") or None) as tmp:
         for name in ("cookies.sqlite", "cookies.sqlite-wal"):
             with contextlib.suppress(OSError):
-                shutil.copy(firefox_profile() / name, tmp)
+                shutil.copy((profile or firefox_profile()) / name, tmp)
         query = "SELECT name, value, host, path, expiry, isSecure, isHttpOnly FROM moz_cookies"
         try:
             with contextlib.closing(sqlite3.connect(Path(tmp) / "cookies.sqlite")) as db:
@@ -133,6 +165,33 @@ def complete(provider: str, cookies: list[dict[str, Any]]) -> bool:
     """Whether there is enough to be worth testing."""
     names = {c["name"] for c in cookies}
     return bool(names) if provider == "overleaf" else {"SID", "__Secure-1PSIDTS"} <= names
+
+
+def list_folders(path: str = "") -> dict[str, Any]:
+    """The directories in a directory, Git repositories marked, for choosing a project."""
+    folder = Path(path).expanduser() if path else Path.home()
+    if not folder.is_absolute():
+        raise DesktopError("Type the full path of the folder.")
+    found = []
+    try:
+        folder = folder.resolve()
+        with os.scandir(folder) as entries:
+            for entry in entries:
+                with contextlib.suppress(OSError):  # one unreadable entry hides only itself
+                    if not entry.name.startswith(".") and entry.is_dir():
+                        git = os.path.exists(os.path.join(entry.path, ".git"))
+                        found.append({"name": entry.name, "path": entry.path, "git": git})
+        is_repo = (folder / ".git").exists()
+    except (OSError, ValueError) as exc:
+        raise DesktopError(f"Cannot open this folder: {exc}") from exc
+    found.sort(key=lambda row: str(row["name"]).lower())
+    return {
+        "path": str(folder),
+        "parent": "" if folder.parent == folder else str(folder.parent),
+        "git": is_repo,
+        "folders": found[:MAX_FOLDERS],
+        "truncated": len(found) > MAX_FOLDERS,
+    }
 
 
 class Desktop:
@@ -235,26 +294,52 @@ class Desktop:
         else:
             self.begin(key, lambda: self.browser_login(provider))
 
-    def browser_login(self, provider: str) -> None:
-        """Open Firefox and keep the session once the user has signed in."""
-        key = f"login-{provider}"
-        try:
-            with firefox(LOGIN_URLS[provider]) as proc:
-                self.set_status(key, "waiting", "Sign in in the Firefox window that has opened.")
-                self._await_cookies(provider, proc)
-        except (DesktopError, OSError) as exc:
-            self.set_status(key, "error", str(exc))
+    def start_server_login(self, provider: str, server: str) -> None:
+        """Sign a server in with this machine's Firefox, in the background."""
+        self.begin(login_key(provider, server), lambda: self.browser_login(provider, server))
 
-    def _await_cookies(self, provider: str, proc: subprocess.Popen[bytes]) -> None:
+    def browser_login(self, provider: str, server: str = "") -> None:
+        """Open Firefox and keep the session once the user has signed in.
+
+        For a `server`, a throwaway profile is used and the cookies go there over SSH, to be
+        tested and stored there only.
+        """
+        key = login_key(provider, server)
+        profiles = _server_profile(server) if server else contextlib.nullcontext()
+        try:
+            with profiles as profile, firefox(LOGIN_URLS[provider], profile) as proc:
+                self.set_status(key, "waiting", "Sign in in the Firefox window that has opened.")
+                self._await_cookies(provider, proc, server, profile)
+        except (DesktopError, RemoteError, OSError) as exc:
+            self.set_status(key, "error", str(exc))
+        else:
+            if server:
+                self.set_status(key, "success", f"Signed in on {server}.")
+
+    def _accepts(self, provider: str, cookies: str, server: str) -> bool:
+        if server:
+            return send_cookies(self.config_dir, server, provider, cookies)
+        try:
+            self.import_cookies(provider, cookies)
+        except DesktopError:  # not signed in yet
+            return False
+        return True
+
+    def _await_cookies(
+        self,
+        provider: str,
+        proc: subprocess.Popen[bytes],
+        server: str,
+        profile: Path | None,
+    ) -> None:
         tried: list[dict[str, Any]] = []
         deadline = time.monotonic() + LOGIN_TIMEOUT - 60
         while time.monotonic() < deadline:
             closed = proc.poll() is not None
-            cookies = read_cookies(provider)
+            cookies = read_cookies(provider, profile)
             if cookies != tried and complete(provider, cookies):
                 tried = cookies
-                with contextlib.suppress(DesktopError):  # not signed in yet
-                    self.import_cookies(provider, json.dumps(cookies))
+                if self._accepts(provider, json.dumps(cookies), server):
                     return
             if closed:
                 break

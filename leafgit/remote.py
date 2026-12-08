@@ -37,9 +37,10 @@ DEFAULT_TOOLBOX = "ai-agents"
 FIRST_PORT = 8801
 NETWORKS = ("tailscale", "zerotier", "manual")
 # Words of `lgit connect`, and what the interface calls this machine.
-RESERVED_NAMES = ("scan", "add", "list", "stop", "remove", "open", "local")
+RESERVED_NAMES = ("scan", "add", "list", "stop", "remove", "open", "login", "local")
 SSH_TIMEOUT = 90.0  # `lgit up` on the PC waits for its server
 READY_TIMEOUT = 30.0
+REJECTED = 3  # exit status of `lgit serve import-cookies`: not signed in yet
 CONTAINER_ENV = Path("/run/.containerenv")
 
 _NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,31}")
@@ -154,8 +155,10 @@ def _ssh_options() -> list[str]:
     return [arg for option in options for arg in ("-o", option)]
 
 
-def _ssh(target: str, toolbox: str, *lgit_args: str) -> subprocess.CompletedProcess[str]:
-    """Run `lgit ...` in the toolbox of another machine."""
+def _ssh(
+    target: str, toolbox: str, *lgit_args: str, stdin: str | None = None
+) -> subprocess.CompletedProcess[str]:
+    """Run `lgit ...` in the toolbox of another machine; secrets only go in through `stdin`."""
     command = shlex.join(["toolbox", "run", "-c", toolbox, "lgit", *lgit_args])
     try:
         return subprocess.run(
@@ -165,7 +168,7 @@ def _ssh(target: str, toolbox: str, *lgit_args: str) -> subprocess.CompletedProc
             errors="replace",
             timeout=SSH_TIMEOUT,
             check=False,
-            stdin=subprocess.DEVNULL,
+            input=stdin or "",  # never a prompt waiting for the terminal
         )
     except (OSError, subprocess.SubprocessError) as exc:
         return subprocess.CompletedProcess([], 255, "", str(exc))
@@ -227,6 +230,18 @@ def host_output(command: list[str]) -> str:
     except (OSError, subprocess.SubprocessError):
         return ""
     return proc.stdout.strip()
+
+
+def send_cookies(config_dir: Path | None, name: str, provider: str, cookies: str) -> bool:
+    """Have a server test and store a browser session; False if it is not signed in yet."""
+    remote = get_remote(config_dir, name)
+    target = f"{remote.user}@{remote.address}"
+    proc = _ssh(target, remote.toolbox, "serve", "import-cookies", provider, stdin=cookies)
+    if proc.returncode == REJECTED:
+        return False
+    if proc.returncode != 0:
+        raise _explain(remote, proc)
+    return True
 
 
 # --- finding machines ---
@@ -463,38 +478,63 @@ def connect(config_dir: Path | None, name: str) -> dict[str, Any]:
     """Tunnel to the PC and put the relay in front; return the address to open."""
     folder = (config_dir or get_default_config_dir()).resolve()
     remote = get_remote(folder, name)
-    url = server.url(remote.port)
     with _locked(folder, name):
-        state = _state(folder, name)
-        relay = _relay_runs(folder, name, state)
-        if relay and _tunnel_runs(state):
-            return {"url": url}
-        if _tunnel_runs(state):
+        _connect(folder, remote)
+    return {"url": server.url(remote.port)}
+
+
+def _connect(folder: Path, remote: Remote) -> None:
+    """The work of `connect`, with the lock held."""
+    name = remote.name
+    state = _state(folder, name)
+    relay = _relay_runs(folder, name, state)
+    if relay and _tunnel_runs(state):
+        return
+    if _tunnel_runs(state):
+        _stop(state["tunnel_pid"])
+    there = _server_there(remote)
+    token = _run_there(remote, "serve", "token").strip()
+    if not _TOKEN.fullmatch(token):
+        raise RemoteError(f"{name} did not give a token.")
+    atomic_write_text(_path(folder, name, "token"), token, mode=0o600)
+    # A relay that is still up (it may be the caller) keeps its upstream port.
+    upstream = int(state["upstream"]) if relay else _free_port()
+    forward = _forward(upstream, there["port"])
+    log = _path(folder, name, "log")
+    state = {
+        "upstream": upstream,
+        "forward": forward,
+        "version": there["version"],
+        "relay_pid": state["relay_pid"] if relay else None,
+    }
+    state["tunnel_pid"] = _start_tunnel(remote, forward, upstream, log)
+    if not relay:
+        try:
+            state["relay_pid"] = _start_relay(folder, remote, upstream, log)
+        except RemoteError:
             _stop(state["tunnel_pid"])
-        there = _server_there(remote)
-        token = _run_there(remote, "serve", "token").strip()
-        if not _TOKEN.fullmatch(token):
-            raise RemoteError(f"{name} did not give a token.")
-        atomic_write_text(_path(folder, name, "token"), token, mode=0o600)
-        # A relay that is still up (it may be the caller) keeps its upstream port.
-        upstream = int(state["upstream"]) if relay else _free_port()
-        forward = _forward(upstream, there["port"])
-        log = _path(folder, name, "log")
-        state = {
-            "upstream": upstream,
-            "forward": forward,
-            "version": there["version"],
-            "relay_pid": state["relay_pid"] if relay else None,
-        }
-        state["tunnel_pid"] = _start_tunnel(remote, forward, upstream, log)
-        if not relay:
-            try:
-                state["relay_pid"] = _start_relay(folder, remote, upstream, log)
-            except RemoteError:
-                _stop(state["tunnel_pid"])
-                raise
-        atomic_write_text(_path(folder, name, "json"), json.dumps(state), mode=0o600)
-    return {"url": url}
+            raise
+    atomic_write_text(_path(folder, name, "json"), json.dumps(state), mode=0o600)
+
+
+def dropped(config_dir: Path | None, name: str) -> bool:
+    """Whether the tunnel is gone although the user did not disconnect."""
+    state = _state((config_dir or get_default_config_dir()).resolve(), name)
+    return "forward" in state and not _tunnel_runs(state)
+
+
+def reconnect(config_dir: Path | None, name: str) -> bool:
+    """Replace a tunnel that dropped, never one the user closed. For the relay."""
+    folder = (config_dir or get_default_config_dir()).resolve()
+    if not dropped(folder, name):
+        return False
+    remote = get_remote(folder, name)
+    with _locked(folder, name):
+        # Asked again: the user may have disconnected while this waited for the lock.
+        if not dropped(folder, name) or not _relay_runs(folder, name, _state(folder, name)):
+            return False
+        _connect(folder, remote)
+    return True
 
 
 def disconnect(config_dir: Path | None, name: str) -> None:
@@ -511,6 +551,9 @@ def disconnect(config_dir: Path | None, name: str) -> None:
                 atomic_write_text(_path(folder, name, "json"), json.dumps(state), mode=0o600)
                 return
             _stop(state["relay_pid"])
+            from leafgit.desktop import forget_server_profiles  # desktop imports this module
+
+            forget_server_profiles(name)  # a sign-in the relay was running is cut off
         _path(folder, name, "json").unlink(missing_ok=True)
         _path(folder, name, "token").unlink(missing_ok=True)
 
@@ -523,8 +566,10 @@ def status(config_dir: Path | None, name: str) -> dict[str, Any]:
     connected = tunnel and _relay_runs(folder, name, state)
     error = ""
     if "forward" in state and not connected:
-        what = "relay" if tunnel else "SSH tunnel"
-        error = f"The {what} stopped; connect again (log: {_path(folder, name, 'log')})."
+        relay = _relay_runs(folder, name, state)
+        what = "SSH tunnel" if relay or not tunnel else "relay"
+        then = "reconnecting" if relay else "connect again"
+        error = f"The {what} stopped; {then} (log: {_path(folder, name, 'log')})."
     return {
         "connected": connected,
         "url": server.url(remote.port) if connected else "",
