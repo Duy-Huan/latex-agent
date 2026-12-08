@@ -424,6 +424,7 @@ def create_app(config_dir: Path | None = None, auth_token: str | None = None) ->
     from leafgit.mcp_server import create_mcp_http_manager, create_mcp_sse_app
     from leafgit.sync_engine import AutoSyncDaemon, SyncEngine
     from leafgit.web.hosts import hosts_router
+    from leafgit.web.issue_routes import issues_router
     from leafgit.web.pty_manager import PtyManager
 
     mcp_http = create_mcp_http_manager()
@@ -538,6 +539,7 @@ def create_app(config_dir: Path | None = None, auth_token: str | None = None) ->
         return JSONResponse({"detail": str(exc)}, status_code=400)
 
     fastapi_app.include_router(hosts_router(config_dir))
+    fastapi_app.include_router(issues_router(_active_project))
 
     @fastapi_app.get("/api/projects")
     def list_projects() -> dict[str, Any]:
