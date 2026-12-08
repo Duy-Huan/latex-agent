@@ -473,8 +473,18 @@ class NotebookLMBridge:
 
         already = {item["source"] for item in cfg.synced_sources}
         already_urls = {item.get("url", "") for item in cfg.synced_sources if item.get("url")}
+        # Files the notebook already holds, pulled from it or added from another folder: they
+        # are known by name only, so uploading ours would make a second copy.
+        by_name: dict[str, list[dict[str, str]]] = {}
+        for item in cfg.synced_sources:
+            if item.get("remote_id") and not item.get("url") and item["source"] not in candidates:
+                by_name.setdefault(item.get("title", ""), []).append(item)
         for src in dict.fromkeys(candidates):
             if src in already or src in already_urls:
+                skipped.append(src)
+                continue
+            if not src.startswith("http") and (same := by_name.get(Path(src).name)):
+                same.pop().update(source=src, origin="local")
                 skipped.append(src)
                 continue
             if src.startswith("-"):
