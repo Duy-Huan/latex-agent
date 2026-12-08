@@ -734,7 +734,8 @@ class SyncEngine:
             self._remember_sent(sent, self.load_sync_state().file_hashes, held)
             self.save_sync_state(sent)
             if self.git.status().branch != OVERLEAF_BRANCH:
-                self._advance_overleaf_base(sorted(r for r in held if not is_local_only(r)), base)
+                # Including local-only names: a held README must still conflict later.
+                self._advance_overleaf_base(sorted(held), base)
             return files
 
     def sync_bidirectional(self, push_github: bool = True) -> SyncReport:
