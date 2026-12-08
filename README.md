@@ -132,6 +132,10 @@ Run these inside the toolbox, **in this order**. Steps 1–3 need LeafGit to sti
 # 1. Stop the server (waits for a running sync)
 lgit down
 
+# Only if you use the remote feature; uninstalling does not stop these
+lgit connect stop <name>          # on the laptop
+tmux -L leafgit kill-server       # running web terminals and agents
+
 # 2. Remove the global paper skills, only if you installed them
 /usr/share/leafgit/global-skills/install-global-skills.sh --uninstall
 
