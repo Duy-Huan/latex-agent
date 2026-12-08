@@ -18,6 +18,7 @@ from pathlib import Path
 import uvicorn
 from playwright.sync_api import sync_playwright
 
+from leafgit.notebooklm_bridge import NotebookLMBridge
 from leafgit.registry import ProjectRegistry
 from leafgit.web.app import create_app
 
@@ -100,6 +101,10 @@ def run_e2e(screenshots_dir: Path) -> None:
             engine="pdflatex",
         )
 
+        # No Google account here: the server runs in this process, so stand one in.
+        NotebookLMBridge.list_notebooks = lambda self: [  # type: ignore[method-assign]
+            {"id": "nb-icml-2026-demo", "title": "ICML 2026 References"}
+        ]
         app = create_app(config_dir=cfg_dir)
         port = 8769
         config = uvicorn.Config(app, host="127.0.0.1", port=port, log_level="warning")
@@ -628,7 +633,6 @@ def run_e2e(screenshots_dir: Path) -> None:
                 # 11. Switch to Tab 7 (Google NotebookLM Web-Style 3-Pane Studio)
                 page.click("#tabBtnNotebookLM")
                 page.fill("#nlmNotebookIdInput", "nb-icml-2026-demo")
-                page.fill("#nlmNotebookTitleInput", "ICML 2026 References")
                 page.click("#btnNlmBind")
                 page.wait_for_function(
                     "document.getElementById('nlmBoundBadge')"

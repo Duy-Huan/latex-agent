@@ -1195,7 +1195,6 @@
         </div>
         <div class="flex gap-1.5">
           <input id="nlmNotebookIdInput" type="text" placeholder="Notebook ID..." class="flex-1 min-w-0 bg-[#111216] border border-zinc-700/80 rounded-lg px-2 py-1 text-[11px] font-mono text-zinc-100 focus:outline-none focus:border-sky-500" />
-          <input id="nlmNotebookTitleInput" type="text" placeholder="Title" class="w-24 bg-[#111216] border border-zinc-700/80 rounded-lg px-2 py-1 text-[11px] text-zinc-100 focus:outline-none focus:border-sky-500" />
           <button id="btnNlmBind" type="button" onclick="bindNotebookLM()" class="px-2.5 py-1 rounded-lg bg-zinc-100 hover:bg-white text-zinc-950 text-[11px] font-semibold transition">Bind</button>
         </div>
       </div>
@@ -2545,9 +2544,7 @@
       }
       if (d.bound) {
         const idInp = document.getElementById('nlmNotebookIdInput');
-        const tInp = document.getElementById('nlmNotebookTitleInput');
         if (idInp && !idInp.value) idInp.value = d.notebook_id || '';
-        if (tInp && !tInp.value) tInp.value = d.notebook_title || '';
         if (linkEl) {
           linkEl.href = d.notebook_url || '#';
           linkEl.classList.remove('hidden');
@@ -2628,12 +2625,11 @@
 
     async function bindNotebookLM() {
       const notebook_id = (document.getElementById('nlmNotebookIdInput')?.value || '').trim();
-      const title = (document.getElementById('nlmNotebookTitleInput')?.value || '').trim();
       if (!notebook_id) return showToast('Enter a NotebookLM ID first', true);
       const res = await fetch('/api/notebooklm/bind', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ notebook_id, title }),
+        body: JSON.stringify({ notebook_id }),
       });
       const body = await res.json().catch(() => ({}));
       if (!res.ok) return showToast(typeof body.detail === 'string' ? body.detail : 'Failed to bind NotebookLM', true);
