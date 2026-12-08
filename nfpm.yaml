@@ -33,6 +33,8 @@ depends:
   - ripgrep
   - openssh-clients
   - zenity
+  # web terminals live in it, so jobs survive a server restart
+  - tmux
   - flatpak-spawn
   - texlive-scheme-medium
   - latexmk
