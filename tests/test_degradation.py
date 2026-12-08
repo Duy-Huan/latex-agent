@@ -14,6 +14,7 @@ from typer.testing import CliRunner
 from leafgit import mcp_server
 from leafgit.cli import app as cli_app
 from leafgit.export import export_zip, local_references
+from leafgit.git_ops import GitError
 from leafgit.notebooklm_bridge import NotebookLMBridge
 from leafgit.overleaf_wrapper import OverleafAuthError, OverleafClient
 from leafgit.registry import ProjectRegistry
@@ -98,6 +99,15 @@ def test_a_broken_overleaf_still_saves_to_github(
     with pytest.raises(OverleafAuthError, match="export-zip"):
         engine.sync_bidirectional(push_github=False)
     assert not pushed
+
+    def refused(branch: str | None = None) -> None:
+        raise GitError("remote rejected")
+
+    monkeypatch.setattr(engine.git, "push", refused)
+    with pytest.raises(
+        OverleafAuthError, match="not signed in.*GitHub failed too: remote rejected"
+    ):
+        engine.sync_bidirectional()
 
 
 def test_without_notebooklm_the_answer_quotes_the_repo(paper: Path) -> None:

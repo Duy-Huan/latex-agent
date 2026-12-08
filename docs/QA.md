@@ -72,7 +72,7 @@ Cột "Nhánh phải kiểm" gồm cả đường lỗi.
 
 | Phần | Đã chạy | Ghi chú |
 |---|---|---|
-| Test tự động | 416 test, coverage 100% `leafgit/` | `overleaf`, `notebooklm`, `gh`, `dnf` là giả lập |
+| Test tự động | 421 test, coverage 100% `leafgit/` | `overleaf`, `notebooklm`, `gh`, `dnf` là giả lập |
 | E2E trình duyệt | `tests/e2e_playwright.py` đạt | |
 | CLI | 69/69 lệnh được gọi (`auth notebooklm` thêm sau, chỉ có test tự động) | Lệnh cần đăng nhập chỉ chạy nhánh lỗi |
 | MCP | 57/57 tool được gọi | Như trên |
@@ -133,6 +133,8 @@ Mức: A = mất dữ liệu hoặc lỗ hổng, B = tính năng hỏng, C = kh�
 | Q31 | Y01 | B | File vừa kéo từ Overleaf bị gửi ngược lại: báo sai số file đã đẩy và ghi thừa lên Overleaf | Đã sửa, đã kiểm thật |
 | Q32 | N01 | B | Tài liệu đã có trong notebook bị tải lên lần nữa thành bản trùng (liên kết lại, máy thứ hai) | Đã sửa, đã kiểm thật |
 | Q33 | W01 | B | Job trong terminal web bị đứng khi không trình duyệt nào kết nối và job in nhiều | Đã sửa ở 1.10.0 (có trong 1.9.0) |
+| Q34 | N01 | B | Nhận nguồn có sẵn chỉ theo tên file nên có thể âm thầm bỏ qua file khác nội dung (agent nhánh main tìm ra) | Đã sửa ở 1.10.0 (có trong 1.9.0) |
+| Q35 | Y04 | C | Overleaf hỏng mà đẩy GitHub cũng lỗi thì chỉ thấy lỗi GitHub (agent nhánh main tìm ra) | Đã sửa ở 1.10.0 (có trong 1.9.0) |
 
 ### 4.2. Còn mở
 

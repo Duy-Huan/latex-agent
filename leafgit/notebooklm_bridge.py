@@ -102,6 +102,10 @@ class NotebookLMQueryResult(BaseModel):
     timestamp: str = Field(default_factory=lambda: datetime.now(UTC).isoformat())
 
 
+def _words(text: str) -> list[str]:
+    return re.findall(r"\w+", text.casefold())
+
+
 def _normalize_question(q: str) -> str:
     return re.sub(r"\s+", " ", q.strip().lower())
 
@@ -449,12 +453,23 @@ class NotebookLMBridge:
             errors.append({"source": "remote:list", "error": str(exc)})
         return pulled, removed_remote, added_to_bib, errors
 
+    def _same_text(self, notebook_id: str, remote_id: str, path: Path) -> bool:
+        """Whether a source holds the words of this file (NotebookLM drops the markup)."""
+        raw = self._run_cli(["source", "fulltext", remote_id, "--notebook", notebook_id, "--json"])
+        try:
+            there = str(json.loads(raw)["content"])
+        except (ValueError, KeyError, TypeError) as exc:
+            raise NotebookLMError(f"Could not read the source to compare: {exc}") from exc
+        here = path.read_text(encoding="utf-8", errors="replace")
+        return _words(here) == _words(there)
+
     def _push_local_sources(
         self,
         cfg: NotebookLMConfig,
         sources: list[str] | None,
         sync_bib_urls: bool,
         sync_materials: bool,
+        matched_by_name: list[str],
     ) -> tuple[list[str], list[str], list[dict[str, str]]]:
         added: list[str] = []
         skipped: list[str] = []
@@ -483,10 +498,29 @@ class NotebookLMBridge:
             if src in already or src in already_urls:
                 skipped.append(src)
                 continue
-            if not src.startswith("http") and (same := by_name.get(Path(src).name)):
-                same.pop().update(source=src, origin="local")
-                skipped.append(src)
-                continue
+            if not src.startswith("http") and (named := by_name.get(Path(src).name)):
+                path = Path(src)
+                try:
+                    if path.suffix.lower() in {".md", ".txt", ".csv"}:
+                        same = next(
+                            (
+                                i
+                                for i in named
+                                if self._same_text(cfg.notebook_id, i["remote_id"], path)
+                            ),
+                            None,
+                        )
+                    else:  # nothing to compare a PDF with: say so instead of guessing silently
+                        same = named[-1]
+                        matched_by_name.append(src)
+                except (NotebookLMError, OSError) as exc:
+                    errors.append({"source": src, "error": str(exc)})
+                    continue
+                if same:
+                    named.remove(same)
+                    same.update(source=src, origin="local")
+                    skipped.append(src)
+                    continue
             if src.startswith("-"):
                 errors.append({"source": src, "error": "Source cannot start with '-'."})
                 continue
@@ -539,6 +573,7 @@ class NotebookLMBridge:
         added: list[str] = []
         skipped: list[str] = []
         errors: list[dict[str, str]] = []
+        matched_by_name: list[str] = []
 
         if direction in {"both", "pull"}:
             pulled, removed_remote, added_to_bib, pull_errs = self._pull_remote_sources(
@@ -548,7 +583,7 @@ class NotebookLMBridge:
 
         if direction in {"both", "push"}:
             added, skipped, push_errs = self._push_local_sources(
-                cfg, sources, sync_bib_urls, sync_materials
+                cfg, sources, sync_bib_urls, sync_materials, matched_by_name
             )
             errors.extend(push_errs)
 
@@ -562,6 +597,7 @@ class NotebookLMBridge:
             "added_to_bib": added_to_bib,
             "added": added,
             "skipped": skipped,
+            "matched_by_name": matched_by_name,
             "errors": errors,
             "total_synced": len(cfg.synced_sources),
         }

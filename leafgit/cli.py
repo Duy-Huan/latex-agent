@@ -1420,6 +1420,10 @@ def nlm_sync_cmd(
         f"{len(res['pulled'])} pulled, {len(res['added'])} pushed, "
         f"{len(res['removed_remote'])} pruned, {len(res['errors'])} errors."
     )
+    for src in res.get("matched_by_name", []):
+        _say(f"Not uploaded, the notebook has a file of this name (contents not compared): {src}")
+    for err in res["errors"]:
+        _say(f"{err['source']}: {err['error']}")
 
 
 @nlm_app.command("ask")
