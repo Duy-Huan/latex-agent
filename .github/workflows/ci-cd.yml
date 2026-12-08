@@ -11,6 +11,18 @@ permissions:
   contents: write
 
 jobs:
+  source-branch:
+    name: Source branch guard
+    runs-on: ubuntu-latest
+    steps:
+      - name: Only dev may be merged into main
+        if: >-
+          github.event_name == 'pull_request' && github.base_ref == 'main' &&
+          (github.head_ref != 'dev' || github.event.pull_request.head.repo.full_name != github.repository)
+        run: |
+          echo "::error::main only accepts pull requests from the dev branch of this repository."
+          exit 1
+
   lint-and-typecheck:
     name: Ruff & Mypy
     runs-on: ubuntu-latest
