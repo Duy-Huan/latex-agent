@@ -3,6 +3,7 @@
 
 leafgit up|down|status|logs [-f]|mcp-config           manage the container
 leafgit update                                        install the newest release
+leafgit uninstall [--purge] [--yes]                   remove what using it left behind
 lgit register [PATH] [--name N] [--overleaf-id ID]    let the container see a Git repo
 lgit unregister [PATH]                                take that back
 lgit ps [--json]                                      registered projects and their state
@@ -52,6 +53,7 @@ DOWNLOADS = "https://github.com/Duy-Huan/leafgit/releases/download"
 UPDATE_HELPER = "/usr/libexec/leafgit/leafgit-update-root"
 SKILLS_INSTALLER = Path("/usr/share/leafgit/global-skills/install-global-skills.sh")
 UPDATE_TIMER = "leafgit-update-check.timer"
+CREATED_MARK = ".created-by-leafgit"
 WEB_URL = "http://127.0.0.1:8080"
 MCP_URL = "http://127.0.0.1:8090/mcp"
 READY_TIMEOUT = 180.0
@@ -76,6 +78,10 @@ _OVERLEAF_ID = re.compile(r"local_only|[A-Za-z0-9]{1,64}")
 
 class HostError(Exception):
     """A problem to show the user."""
+
+
+class SyncBusy(HostError):
+    """The container must not be stopped yet."""
 
 
 def run(*cmd: str, check: bool = True, **kwargs: Any) -> subprocess.CompletedProcess[str]:
@@ -285,7 +291,7 @@ def no_sync() -> Iterator[None]:
                     break
                 except OSError:
                     if time.monotonic() > deadline:
-                        raise HostError("A sync is still running; try again later.") from None
+                        raise SyncBusy("A sync is still running; try again later.") from None
                     time.sleep(0.5)
         yield
     finally:
@@ -311,13 +317,30 @@ def wait_ready() -> None:
         time.sleep(0.3)
 
 
+def running_version() -> str:
+    """Image tag of the running container."""
+    cmd = ["podman", "inspect", "leafgit", "--format", "{{.ImageName}}"]
+    proc = run(*cmd, check=False)
+    return proc.stdout.strip().rpartition(":")[2] if proc.returncode == 0 else ""
+
+
+def outdated() -> bool:
+    """Whether the container still runs another version than the installed RPM."""
+    installed = installed_version()
+    return bool(installed) and running() and running_version() not in ("", installed)
+
+
 def start() -> None:
     """Bring the container up with the current mounts, restarting it only when needed."""
     with only_one():
         shared_dir(CONFIG)
         shared_dir(BRIDGE / "requests")
-        (HOME / ".config/overleaf-cli").mkdir(parents=True, exist_ok=True, mode=0o700)
-        changed = write_mounts()
+        session = HOME / ".config/overleaf-cli"
+        if not session.exists():
+            session.mkdir(parents=True, mode=0o700)
+            (session / CREATED_MARK).touch()  # so that `uninstall --purge` may remove it
+        # An upgrade by hand leaves the old container running, with unchanged mounts.
+        changed = write_mounts() or outdated()
         was_running = running()
         systemctl("daemon-reload")
         if not was_running:
@@ -360,6 +383,49 @@ def status() -> None:
     print("Projects:")
     for path in registered() or ["(none; run `lgit register` in a repo)"]:
         print(f"  {path}")
+
+
+def uninstall(purge: bool, assume_yes: bool) -> None:
+    """Take back what using LeafGit left on this account; paper repos are never touched."""
+    if not assume_yes:
+        if not sys.stdin.isatty():
+            raise HostError("Run it in a terminal, or add --yes.")
+        what = "the container, images and paper skills"
+        if purge:
+            what += ", and ALL settings and sign-ins"
+        if input(f"Remove {what}? Type yes: ").strip() != "yes":
+            raise HostError("Nothing was removed.")
+    with only_one(), no_sync():
+        for unit in ("leafgit-bridge.path", "leafgit-bridge.service", UPDATE_TIMER):
+            systemctl("disable", "--now", unit, check=False)
+        systemctl("stop", "leafgit.service", check=False)
+        DROPIN.unlink(missing_ok=True)
+        (BRIDGE / "ready").unlink(missing_ok=True)
+        with contextlib.suppress(OSError):
+            DROPIN.parent.rmdir()
+        systemctl("daemon-reload")
+    listed = run("podman", "images", "--format", "{{.Repository}}:{{.Tag}}", IMAGE, check=False)
+    for image in listed.stdout.split():
+        if run("podman", "rmi", image, check=False).returncode != 0:
+            say(f"Kept the image {image}: something still uses it.")
+    if SKILLS_INSTALLER.is_file():
+        run(str(SKILLS_INSTALLER), "--uninstall", check=False)
+    if purge:
+        remove = [CONFIG, MOUNT_LIST.parent]
+        session = HOME / ".config/overleaf-cli"
+        if (session / CREATED_MARK).is_file():
+            remove.append(session)
+        elif session.exists():
+            say(f"Kept {session}: LeafGit did not create it.")
+        for folder in remove:
+            if folder.is_symlink():
+                folder.unlink()
+            elif folder.is_dir():
+                shutil.rmtree(folder)
+    else:
+        say(f"Kept your settings and sign-ins in {CONFIG} (remove them with --purge).")
+    print("Done. Now remove the package: sudo dnf remove leafgit")
+    print("In a toolbox also: sudo rm /usr/local/bin/leafgit /usr/local/bin/lgit")
 
 
 def mcp_config() -> None:
@@ -479,7 +545,10 @@ def install_update() -> None:
         raise HostError("LeafGit was not installed from its RPM, so it cannot update itself.")
     latest, _ = latest_release()
     if version_tuple(latest) <= version_tuple(current):
-        set_status("update", "success", f"{current} is already the newest version.")
+        if outdated():  # installed earlier, but the container was never switched
+            update_finish(running_version())
+        else:
+            set_status("update", "success", f"{current} is already the newest version.")
         return
     # First the large download, while the running version keeps working.
     set_status("update", "waiting", f"Downloading LeafGit {latest} (a few GB the first time)...")
@@ -519,6 +588,9 @@ def update_finish(previous: str) -> None:
                 systemctl("restart", "leafgit.service")
             wait_ready()
             write_file(shared_dir(BRIDGE) / "ready", "")
+    except SyncBusy as exc:
+        message = f"{version} is installed. A sync is still running: run `leafgit up` after it."
+        raise HostError(message) from exc
     except HostError as exc:
         old = f"{DOWNLOADS}/v{previous}/leafgit-{previous}-1.noarch.rpm"
         back = f"sudo dnf downgrade {old} && leafgit up"
@@ -751,6 +823,8 @@ def dispatch(prog: str, args: list[str], cwd: Path) -> None:
         forward(args, cwd)
     elif command in lifecycle and not rest:
         lifecycle[command]()
+    elif command == "uninstall" and set(rest) <= {"--purge", "--yes"}:
+        uninstall("--purge" in rest, "--yes" in rest)
     elif command == "logs":
         os.execvp("podman", ["podman", "logs", *rest, "leafgit"])
     elif command == "_login" and len(rest) == 1 and rest[0] in LOGIN_URLS:

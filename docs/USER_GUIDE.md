@@ -113,7 +113,7 @@ Nút **⚙** trên thanh trên cùng gom mọi cấu hình:
 
 **Cập nhật (chỉ bản cài RPM):** LeafGit kiểm tra GitHub mỗi ngày; có bản mới thì nút ⚙ hiện chấm vàng. Bấm **Update**: tải image mới (vài GB), host hỏi mật khẩu, cài RPM rồi khởi động lại. Terminal, biên dịch và MCP đang chạy bị ngắt. Bấm hủy mật khẩu thì không có gì thay đổi. Trong terminal dùng `leafgit update`.
 
-Bản 1.7.0 đầu tiên phải cài tay: `sudo dnf install ./leafgit-1.7.0-1.noarch.rpm`, rồi `leafgit up`.
+Cài tay (lần đầu, hoặc từ bản trước 1.7.0): `sudo dnf install ./leafgit-<version>.noarch.rpm`, rồi `leafgit up` (từ 1.7.1, lệnh này tự khởi động lại container đang chạy bản cũ; ở 1.7.0 dùng `leafgit down && leafgit up`).
 
 ## 2. Hướng dẫn chi tiết Giao diện Web UI (7 Tab)
 
@@ -251,7 +251,7 @@ sudo ln -s /run/host/usr/bin/lgit /usr/local/bin/lgit
 - **Đăng nhập (hộp thoại `🔐 Accounts` trên Web UI):**
   - **GitHub:** **chỉ** đăng nhập qua `gh auth login` — bấm **Sign in with Firefox** trong Accounts (mở `https://github.com/login/device` và hiển thị mã dùng một lần) hoặc chạy `lgit auth github` (`lgit auth github --logout` để đăng xuất). Không dùng Personal Access Token (PAT).
   - **Overleaf & NotebookLM:** bấm **Sign in with Firefox** trong Accounts; LeafGit mở Firefox với một profile riêng (`~/.local/share/leafgit/firefox`) và tự kiểm tra/nhập cookie. Với Overleaf, bạn vẫn có thể dán cookie `overleaf_session2` thủ công trên Web UI hoặc qua `lgit auth overleaf --cookie "..."`.
-- **Gỡ cài đặt:** chạy lần lượt `leafgit down`, `sudo dnf remove leafgit`, `podman rmi ghcr.io/duy-huan/leafgit:latest`; các repo bài báo và `~/.config/leafgit` vẫn được giữ nguyên.
+- **Gỡ cài đặt:** chạy `leafgit uninstall` (dừng LeafGit, gỡ mount, unit, image, skill; giữ cấu hình và phiên đăng nhập, thêm `--purge` để xóa cả), sau đó `sudo dnf remove leafgit`; trong Toolbx xóa thêm hai symlink `/usr/local/bin/{leafgit,lgit}`. Repo bài báo không bao giờ bị đụng đến. Nhãn SELinux của repo đã đăng ký không tự trả lại (`restorecon -R <repo>` nếu cần).
 
 ### 3.1. Đăng nhập, Đăng ký & Quản lý Dự án
 

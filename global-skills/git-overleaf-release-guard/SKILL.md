@@ -9,12 +9,18 @@ Run all checks, report each as PASS or FAIL, and do not push or sync if any fail
 
 ## 1. Clean build files (untracked ones only)
 
-Logs under `others/`, `materials/` and `.paper_materials/` are research data: never delete them. Tracked files (for example a `.bbl` a venue asks for) stay.
+Only a file that sits next to the `.tex` of the same name is a build file (`main.log` beside `main.tex`). Any other `.log` or `.out` may be an experiment result: never delete it. Tracked files (for example a `.bbl` a venue asks for) stay.
+
+First list, and read the list:
 
 ```bash
-set -- '*.aux' '*.log' '*.out' '*.bbl' '*.fls' '*.fdb_latexmk' ':(exclude)others/*' ':(exclude)materials/*' ':(exclude).paper_materials/*'
-git ls-files --others -- "$@"          # read this list first
-git ls-files --others -z -- "$@" | xargs -0 -r rm -f --
+git ls-files --others -z -- '*.aux' '*.log' '*.out' '*.bbl' '*.fls' '*.fdb_latexmk' | while IFS= read -r -d '' f; do case "$f" in others/*|materials/*|.paper_materials/*) continue ;; esac; if [ -f "${f%.*}.tex" ]; then printf '%s\n' "$f"; fi; done
+```
+
+Then, only if every listed file is a LaTeX by-product, delete those:
+
+```bash
+git ls-files --others -z -- '*.aux' '*.log' '*.out' '*.bbl' '*.fls' '*.fdb_latexmk' | while IFS= read -r -d '' f; do case "$f" in others/*|materials/*|.paper_materials/*) continue ;; esac; if [ -f "${f%.*}.tex" ]; then rm -f -- "$f"; fi; done
 ```
 
 ## 2. Overleaf Free limits

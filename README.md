@@ -140,13 +140,14 @@ global-skills/verify_global_skills.py --live    # also asks the claude and agy C
 
 ## 6. Uninstall
 
+`leafgit uninstall` stops LeafGit and removes its mounts, units, images and paper skills; settings and sign-ins stay unless you add `--purge`.
+
 ```bash
-leafgit down
+leafgit uninstall          # add --purge to drop settings and sign-ins too
 sudo dnf remove leafgit
-podman rmi ghcr.io/duy-huan/leafgit:latest
 ```
 
-Your paper repositories and `~/.config/leafgit` are left untouched. If you created Toolbx symlinks, remove `/usr/local/bin/leafgit` and `/usr/local/bin/lgit` inside the Toolbx container.
+Paper repositories are never touched. Inside a Toolbx also remove `/usr/local/bin/leafgit` and `/usr/local/bin/lgit`.
 
 ---
 

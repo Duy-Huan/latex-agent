@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import errno
 import fcntl
 import importlib.util
@@ -167,6 +168,10 @@ class FakeHostEnv:
         ) -> subprocess.CompletedProcess[str] | None:
             if cmd == ["systemctl", "--user", "is-active", "--quiet", "leafgit.service"]:
                 return subprocess.CompletedProcess(cmd, 0 if state["running"] else 3, "", "")
+            if cmd == ["rpm", "-q", "--qf", "%{VERSION}", "leafgit"]:
+                return subprocess.CompletedProcess(cmd, 1, "", "")
+            if cmd == ["podman", "inspect", "leafgit", "--format", "{{.ImageName}}"]:
+                return subprocess.CompletedProcess(cmd, 125, "", "no such container")
             if cmd == ["systemctl", "--user", "daemon-reload"]:
                 return subprocess.CompletedProcess(cmd, 0, "", "")
             if cmd == ["systemctl", "--user", "start", "leafgit.service"]:
@@ -1855,3 +1860,126 @@ def test_dispatch_update_commands(env: FakeHostEnv, monkeypatch: pytest.MonkeyPa
     assert seen == ["1.7.0"]
     with pytest.raises(host.HostError, match="Unexpected version"):
         host.dispatch("leafgit", ["_update-finish", "x; rm"], env.home)
+
+
+def _running_image(env: FakeHostEnv, image: str) -> None:
+    env.stub_command(
+        ["podman", "inspect", "leafgit", "--format", "{{.ImageName}}"], stdout=f"{image}\n"
+    )
+
+
+def test_up_restarts_a_container_left_on_the_previous_version(env: FakeHostEnv) -> None:
+    _release(env, installed="1.7.1")
+    _running_image(env, f"{host.IMAGE}:1.7.1")
+    host.up()
+    restart = ["systemctl", "--user", "restart", "leafgit.service"]
+    env.run_calls.clear()
+    host.up()  # same version, same mounts: left alone
+    assert restart not in [c for c, _ in env.run_calls]
+
+    _running_image(env, f"{host.IMAGE}:1.7.0")
+    host.up()
+    assert restart in [c for c, _ in env.run_calls]
+
+
+def test_update_during_a_long_sync_does_not_suggest_a_downgrade(
+    env: FakeHostEnv, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _release(env, "v1.7.1", "1.7.1")
+
+    @contextlib.contextmanager
+    def busy() -> Any:
+        raise host.SyncBusy("A sync is still running; try again later.")
+        yield
+
+    monkeypatch.setattr(host, "no_sync", busy)
+    with pytest.raises(host.HostError) as caught:
+        host.update_finish("1.7.0")
+    assert "is installed" in str(caught.value) and "leafgit up" in str(caught.value)
+    assert "downgrade" not in str(caught.value)
+
+
+def test_update_again_finishes_a_switch_that_did_not_happen(
+    env: FakeHostEnv, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _release(env, "v1.7.1", "1.7.1")
+    _running_image(env, f"{host.IMAGE}:1.7.0")
+    seen: list[str] = []
+    monkeypatch.setattr(host, "update_finish", seen.append)
+    host.update()
+    assert seen == ["1.7.0"]
+
+
+# ---------------------------------------------------------------------------
+# uninstall
+# ---------------------------------------------------------------------------
+
+
+def _uninstallable(env: FakeHostEnv, monkeypatch: pytest.MonkeyPatch) -> tuple[Path, Path]:
+    env.allow_container_lifecycle(is_running=True)
+    repo = _init_git_repo(env.home / "paper")
+    host.save_registered([str(repo)])
+    host.start()
+    installer = env.tmp_path / "install-global-skills.sh"
+    installer.write_text("")
+    monkeypatch.setattr(host, "SKILLS_INSTALLER", installer)
+    env.stub_command([str(installer), "--uninstall"])
+    images = ["podman", "images", "--format", "{{.Repository}}:{{.Tag}}", host.IMAGE]
+    env.stub_command(images, stdout=f"{host.IMAGE}:1.7.0\n{host.IMAGE}:1.7.1\n")
+    env.stub_command(["podman", "rmi", f"{host.IMAGE}:1.7.0"])
+    env.stub_command(["podman", "rmi", f"{host.IMAGE}:1.7.1"], returncode=1)
+    return repo, installer
+
+
+def test_uninstall_keeps_settings_and_repos(
+    env: FakeHostEnv, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    repo, installer = _uninstallable(env, monkeypatch)
+    host.dispatch("leafgit", ["uninstall", "--yes"], env.home)
+    calls = [c for c, _ in env.run_calls]
+    assert [str(installer), "--uninstall"] in calls
+    assert ["podman", "rmi", f"{host.IMAGE}:1.7.0"] in calls
+    assert not env.dropin.exists()
+    assert env.config.is_dir() and host.MOUNT_LIST.is_file() and (repo / ".git").is_dir()
+    out = capsys.readouterr()
+    assert "dnf remove leafgit" in out.out and "Kept the image" in out.err
+
+
+@pytest.mark.parametrize("ours", [True, False])
+def test_uninstall_purge_removes_only_what_leafgit_made(
+    env: FakeHostEnv, monkeypatch: pytest.MonkeyPatch, ours: bool
+) -> None:
+    session = env.home / ".config/overleaf-cli"
+    if not ours:
+        session.mkdir(parents=True)  # the user's own overleaf-cli, there before LeafGit
+    repo, _ = _uninstallable(env, monkeypatch)
+    host.uninstall(purge=True, assume_yes=True)
+    assert not env.config.exists() and not host.MOUNT_LIST.parent.exists()
+    assert session.exists() is not ours
+    assert (repo / ".git").is_dir()
+
+
+def test_uninstall_purge_does_not_follow_a_linked_folder(
+    env: FakeHostEnv, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _uninstallable(env, monkeypatch)
+    elsewhere = env.tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    (elsewhere / "keep").write_text("x")
+    shutil.rmtree(host.MOUNT_LIST.parent)
+    host.MOUNT_LIST.parent.symlink_to(elsewhere)
+    host.uninstall(purge=True, assume_yes=True)
+    assert (elsewhere / "keep").is_file() and not host.MOUNT_LIST.parent.is_symlink()
+
+
+def test_uninstall_asks_first(env: FakeHostEnv, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(host.sys, "stdin", FakeTTY(False))
+    with pytest.raises(host.HostError, match="in a terminal"):
+        host.uninstall(purge=False, assume_yes=False)
+    monkeypatch.setattr(host.sys, "stdin", FakeTTY(True))
+    asked: list[str] = []
+    monkeypatch.setattr("builtins.input", lambda prompt: asked.append(prompt) or "no")
+    with pytest.raises(host.HostError, match="Nothing was removed"):
+        host.uninstall(purge=True, assume_yes=False)
+    assert "ALL settings" in asked[0]
+    assert env.run_calls == []
