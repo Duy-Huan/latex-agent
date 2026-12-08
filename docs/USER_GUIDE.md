@@ -97,6 +97,24 @@ paper-repo/
 
 ---
 
+## ⚙ Settings và cập nhật
+
+Nút **⚙** trên thanh trên cùng gom mọi cấu hình:
+
+| Mục | Nội dung |
+|---|---|
+| Accounts | Đăng nhập GitHub, Overleaf, NotebookLM (nút **Accounts** mở thẳng mục này) |
+| Active paper | Chọn và khóa project Overleaf / notebook |
+| Projects | Đăng ký hoặc **Open Project…** |
+| Auto-sync | Chu kỳ và bật/tắt daemon |
+| Agents | Tên máy, vai trò, cấu hình MCP để copy |
+| Appearance | Sáng / tối |
+| Updates | Version đang chạy, release mới nhất, **Check now**, **Update** |
+
+**Cập nhật (chỉ bản cài RPM):** LeafGit kiểm tra GitHub mỗi ngày; có bản mới thì nút ⚙ hiện chấm vàng. Bấm **Update**: tải image mới (vài GB), host hỏi mật khẩu, cài RPM rồi khởi động lại. Terminal, biên dịch và MCP đang chạy bị ngắt. Bấm hủy mật khẩu thì không có gì thay đổi. Trong terminal dùng `leafgit update`.
+
+Bản 1.7.0 đầu tiên phải cài tay: `sudo dnf install ./leafgit-1.7.0-1.noarch.rpm`, rồi `leafgit up`.
+
 ## 2. Hướng dẫn chi tiết Giao diện Web UI (7 Tab)
 
 - **Bản cài RPM (khuyến nghị):** khởi động bằng `leafgit up`, sau đó mở trình duyệt tại **`http://127.0.0.1:8080`** (MCP chạy tại **`http://127.0.0.1:8090/mcp`**).
@@ -227,7 +245,7 @@ sudo ln -s /run/host/usr/bin/leafgit /usr/local/bin/leafgit
 sudo ln -s /run/host/usr/bin/lgit /usr/local/bin/lgit
 ```
 
-- **Điều khiển container (`leafgit`):** `leafgit up`, `leafgit down`, `leafgit status`, `leafgit logs [-f]`, `leafgit update`, `leafgit mcp-config`. Web UI chạy tại `http://127.0.0.1:8080`, MCP tại `http://127.0.0.1:8090/mcp`.
+- **Điều khiển container (`leafgit`):** `leafgit up`, `leafgit down`, `leafgit status`, `leafgit logs [-f]`, `leafgit update` (cài release mới nhất, hỏi mật khẩu), `leafgit mcp-config`. Web UI chạy tại `http://127.0.0.1:8080`, MCP tại `http://127.0.0.1:8090/mcp`.
 - **Phân biệt lệnh & đăng ký repo:** `leafgit status` kiểm tra trạng thái **container**, còn `lgit status` kiểm tra trạng thái **bài báo** (`lgit ps [--json]` liệt kê mọi dự án đã đăng ký kèm trạng thái). Chạy `lgit register` / `lgit unregister` ngay trong thư mục repo; chỉ những repo đã đăng ký mới được mount vào container, và việc đăng ký/hủy đăng ký sẽ khởi động lại container.
 - **Giới hạn thư mục repo:** phải là một Git repo (hoặc Git worktree thật) nằm dưới `$HOME` hoặc `/mnt`, không có khoảng trắng/ký tự đặc biệt, không nằm trong thư mục ẩn (bắt đầu bằng `.`), và nằm trên hệ thống tệp `btrfs`/`ext2`/`ext3`/`ext4`/`xfs` khi bật SELinux (không hỗ trợ `rclone`, `NTFS`, `exFAT`).
 - **Đăng nhập (hộp thoại `🔐 Accounts` trên Web UI):**
@@ -265,7 +283,7 @@ sudo ln -s /run/host/usr/bin/lgit /usr/local/bin/lgit
 | `lgit unlock overleaf\|notebooklm [-p <tên>]` | Mở khóa (phải gõ lại tên bài) để đổi sang cái khác |
 | `lgit ps` | Xem mỗi bài đang gắn với project/notebook nào, đã khóa chưa |
 
-Trên Web UI: mở **Accounts**, mục **Links of the active paper**, chọn rồi bấm **Link & lock**.
+Trên Web UI: mở **⚙ Settings → Active paper**, mục **Links of the active paper**, chọn rồi bấm **Link & lock**.
 
 - `link` và `unlock` cần terminal thật, nên shell không tương tác của agent không chạy được. Agent cũng không còn tool MCP `notebooklm_bind`.
 - Khóa là rào chắn chống làm nhầm, **không** phải phân quyền: một tiến trình có quyền ghi file của bạn vẫn sửa được cấu hình. LeafGit cũng không chặn được agent tạo project bằng công cụ khác nằm ngoài nó.

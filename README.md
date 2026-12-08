@@ -39,7 +39,7 @@ sudo ln -s /run/host/usr/bin/lgit /usr/local/bin/lgit
 leafgit up           # Generate mounts, start container & host bridge
 leafgit status       # Container state, Web UI/MCP health, registered repos
 leafgit logs -f      # Follow container logs
-leafgit update       # Pull ghcr.io/duy-huan/leafgit:latest and restart
+leafgit update       # Install the newest release (asks for your password)
 leafgit down         # Stop container and bridge units
 leafgit mcp-config   # Print MCP config snippets for Claude Code & Antigravity
 ```
@@ -68,9 +68,13 @@ Registering or unregistering updates `~/.config/containers/systemd/leafgit.conta
 
 ---
 
+### Settings and updates
+
+**⚙ Settings** gathers accounts, paper links, projects, auto-sync, agent connection, theme and updates. On the RPM install LeafGit checks GitHub daily for a new release and shows a dot; **Update** downloads it, asks for your password on the host and restarts. Installing 1.7.0 itself is done by hand once.
+
 ## 3. Sign In (GitHub, Overleaf, NotebookLM)
 
-Open **🔐 Accounts** in the top bar of the Web UI (`http://127.0.0.1:8080`):
+Open **🔐 Accounts** (part of **⚙ Settings**) in the top bar of the Web UI (`http://127.0.0.1:8080`):
 
 - **GitHub:** Uses **`gh auth login` only** (no Personal Access Tokens anywhere). Click **Sign in with Firefox** in the Accounts modal to start the device flow (opens Firefox to `https://github.com/login/device` and shows the one-time code), or run:
   ```bash
@@ -164,6 +168,6 @@ pip install -e ".[dev]"
 
 ruff check .
 ruff format --check .
-mypy leafgit packaging/leafgit_host.py
+mypy leafgit packaging/*.py
 pytest
 ```
