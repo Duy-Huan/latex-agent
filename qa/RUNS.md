@@ -208,3 +208,19 @@ Nhánh `Duy-Huan/packaging` ghép `w-gitsync` (extension VS Code thật + `/api/
 | Ma trận CLI / API / UI | 222 / 468 / 331 ca, 0 lỗi, 0 thiếu |
 
 Lỗi gặp khi ghép (sửa trong cùng đợt): ca QA còn dùng `/fix` và agent giả chỉ sửa khi gặp `/fix`; `clean` đặt trước `GET /api/pdf`; thẻ VS Code gọi `/api/vscode/info` lúc tải trang chứ không phải lúc mở tab; ca TikZ bị tải lại tệp xóa mất khối vừa gõ (ghi ra đĩa thay vì chỉ trong trình soạn); `latex_tools` đọc log cạnh nguồn thay vì `build/`. Chưa kiểm: extension chạy trong VS Code thật; bản RPM cài; Firefox/Safari.
+
+## 3n. Bản cài 1.14.0 (2026-12-10)
+
+`rpm -q leafgit` = `leafgit-1.14.0-1.noarch` (PR #15, tag `v1.14.0`; cài bằng `lgit update --no-tex`, dnf không hỏi mật khẩu trong box). `lgit up` chạy đúng 1.14.0 (`/openapi.json`), `/api/vscode/info` trả gói 0.1.0, `/api/vscode/extension.vsix` tải được (9,6 KB, có `extension.js`, `lib.js`, `package.json`), RPM có phụ thuộc `texlive-tikz-cd`, `texlive-pgfplots`, `poppler-utils` và `pdftoppm` có trên máy.
+
+Ma trận với thư viện đã cài (`LEAFGIT_LIB=/usr/lib/leafgit`):
+
+| Bề mặt | Ca | Lỗi | Thiếu |
+|---|---|---|---|
+| CLI | 222 | 13 | 0 |
+| HTTP, WebSocket, MCP | 468 | 0 | 0 |
+| Web IDE (Playwright) | 331 | 2 | 0 |
+
+Giống 3k, các ca lỗi là khác biệt của môi trường: 12 ca CLI cần Overleaf giả (công cụ `overleaf` thật đi kèm ở đầu `PATH`, chưa đăng nhập) và `lgit update`/ca UI "ngoài RPM thì tắt kiểm tra cập nhật" vốn giả định chạy từ mã nguồn. Ca "+ New Project from settings" lỗi một lần trong lượt đầy đủ (hộp Accounts chưa kịp ẩn) nhưng đạt hai lần khi chạy riêng trên bản cài: nghi đua thời gian, theo dõi nếu lặp lại. TikZ (cần `standalone`, `tikz-cd`, `pgfplots`, `pdftoppm`), build vào `build/`, chat agent, layout và LaTeX Workshop đều đạt trên mã đã cài.
+
+Chưa kiểm: extension chạy trong VS Code thật, Firefox/Safari, đăng nhập Overleaf/GitHub/NotebookLM thật.
