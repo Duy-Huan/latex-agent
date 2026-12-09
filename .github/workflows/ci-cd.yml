@@ -6,6 +6,12 @@ on:
     tags: ["v*"]
   pull_request:
     branches: [main, dev]
+  workflow_dispatch:
+    inputs:
+      run_agent_evals:
+        description: "Run the coder_eval tasks with a real agent (needs ANTHROPIC_API_KEY, costs tokens)"
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -86,6 +92,73 @@ jobs:
         with:
           name: playwright-e2e-screenshots
           path: playwright-screenshots/*.png
+          retention-days: 14
+
+  test-matrix:
+    name: Test matrix (CLI, API/MCP, Playwright)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install TeX Live and tmux
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends \
+            texlive-latex-base texlive-latex-recommended latexmk latexdiff tmux
+      - name: Install LeafGit & Playwright
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[e2e]"
+          playwright install chromium
+      - name: Run every case; fail on a failed case or on anything without one
+        run: python tests/qa/run_matrix.py --out matrix-report --doc matrix-report/TEST_MATRIX.md
+      - name: Upload the report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-matrix
+          path: matrix-report/
+          retention-days: 14
+
+  agent-evals:
+    name: Agent evals (coder_eval)
+    runs-on: ubuntu-latest
+    env:
+      TELEMETRY_ENABLED: "false" # coder_eval reports usage to its vendor unless told not to
+      ENABLE_CLAUDEAI_MCP_SERVERS: "false"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13" # coder_eval needs it
+      - name: Install coder_eval (pinned) and LeafGit
+        run: |
+          python -m venv "$RUNNER_TEMP/ce"
+          "$RUNNER_TEMP/ce/bin/pip" install -q "coder-eval==0.12.19"
+          python -m pip install -q -e .
+      - name: Validate every task (no agent, no tokens)
+        run: '"$RUNNER_TEMP/ce/bin/coder-eval" plan tests/evals/tasks/*.yaml'
+      - uses: actions/setup-node@v4
+        if: github.event_name == 'workflow_dispatch' && inputs.run_agent_evals
+        with:
+          node-version: "22"
+      - name: Run the tasks with a real agent
+        if: github.event_name == 'workflow_dispatch' && inputs.run_agent_evals
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+        run: |
+          npm install -g @anthropic-ai/claude-code
+          LEAFGIT_REPO="$PWD" LEAFGIT_PYTHON="$(command -v python)" \
+            "$RUNNER_TEMP/ce/bin/coder-eval" run tests/evals/tasks/*.yaml -j 3 \
+            --run-dir eval-report --junit-xml eval-report/junit.xml
+      - name: Upload the eval report
+        if: always() && github.event_name == 'workflow_dispatch' && inputs.run_agent_evals
+        uses: actions/upload-artifact@v4
+        with:
+          name: agent-evals
+          path: eval-report/
           retention-days: 14
 
   rpm:
@@ -210,13 +283,15 @@ jobs:
 
   release:
     name: Auto Tag & GitHub Release
-    needs: [lint-and-typecheck, test, e2e-playwright, rpm, install]
+    needs: [lint-and-typecheck, test, e2e-playwright, test-matrix, agent-evals, rpm, install]
     if: >-
       always() && !cancelled() &&
       github.event_name == 'push' && github.ref == 'refs/heads/main' &&
       needs.lint-and-typecheck.result == 'success' &&
       needs.test.result == 'success' &&
       needs.e2e-playwright.result == 'success' &&
+      needs.test-matrix.result == 'success' &&
+      needs.agent-evals.result == 'success' &&
       needs.rpm.result == 'success' &&
       needs.install.result == 'success'
     runs-on: ubuntu-latest

@@ -155,13 +155,13 @@ def test_compile_pdf_git_overleaf_and_websocket(
 
     fake_gm = MagicMock()
     fake_gm.commit.return_value = "abc1234"
-    fake_gm.push.return_value = "ok"
+    fake_gm.publish.return_value = {"branch": "main", "pushed": 1}
     fake_gm.auto_backup.return_value = None
     monkeypatch.setattr(web_app_module, "GitManager", lambda _p: fake_gm)
     commit_push_res = client.post("/api/git/commit", json={"message": "Web push", "push": True})
     assert commit_push_res.status_code == 200
     assert commit_push_res.json()["pushed"] is True
-    fake_gm.push.assert_called_once()
+    fake_gm.publish.assert_called_once()
 
     # Mock Overleaf client
     fake_ol = MagicMock()

@@ -72,6 +72,8 @@ def _root_options(
 app.command("new")(new_cmd)
 plugin_app = typer.Typer(help="The overleaf and notebooklm tools: versions and updates.")
 app.add_typer(plugin_app, name="plugin")
+git_app = typer.Typer(help="Commit the paper and push it to GitHub.", no_args_is_help=True)
+app.add_typer(git_app, name="git")
 project_app = typer.Typer(help="Manage registered local LaTeX paper repositories.")
 app.add_typer(project_app, name="project")
 
@@ -163,6 +165,15 @@ def _safe_repo_path(root: Path, rel_path: str) -> Path:
     return target
 
 
+def _named_bib(root: Path, bib_file: str) -> Path:
+    """A .bib the author named must exist; only the default refs.bib may be absent."""
+    path = _safe_repo_path(root, bib_file)
+    if bib_file != "refs.bib" and not path.is_file():
+        console.print(Text(f"Error: no such file: {bib_file}", style="red"))
+        raise typer.Exit(code=1)
+    return path
+
+
 def _redact_url_creds(text: str) -> str:
     return _URL_CREDS_RE.sub(r"\1<redacted>@", text)
 
@@ -239,7 +250,7 @@ def bib_list(
     from leafgit.bib_manager import BibManager
 
     proj = _get_project(project)
-    bib_path = _safe_repo_path(proj.path, bib_file)
+    bib_path = _named_bib(proj.path, bib_file)
     entries = BibManager().list_entries(bib_path)
     if not entries:
         console.print(f"No references found in '{bib_file}'.")
@@ -297,7 +308,7 @@ def bib_normalize(
     from leafgit.bib_manager import BibManager, ScholarBibClient, ScholarError
 
     proj = _get_project(project)
-    bib_path = _safe_repo_path(proj.path, bib_file)
+    bib_path = _named_bib(proj.path, bib_file)
     mgr = BibManager(scholar_client=ScholarBibClient(proxy=proxy))
     try:
         report = mgr.normalize_file(
@@ -324,7 +335,7 @@ def bib_enrich(
     from leafgit.bib_manager import PaperReader
 
     proj = _get_project(project)
-    bib_path = _safe_repo_path(proj.path, bib_file)
+    bib_path = _named_bib(proj.path, bib_file)
     report = PaperReader(proj.path).enrich_bib(bib_path, cite_key=cite_key)
     console.print(
         f"[green]Enriched {len(report['enriched'])}/{report['total']} entry(ies).[/green]"
@@ -869,6 +880,9 @@ def status() -> None:
     st = gm.status()
     console.print(f"Active project: [bold]{active.name}[/bold] ({active.local_path})")
     console.print(f"Git branch: {st.branch} | clean={st.clean}")
+    remote = gm.remote_state()
+    if remote["ahead"] or remote["behind"]:
+        console.print(f"GitHub: {remote['ahead']} to push, {remote['behind']} to pull")
 
 
 @app.command("pull")
@@ -894,6 +908,75 @@ def pull(
         )
     )
     console.print(f"[green]Pulled {len(files)} file(s) from Overleaf into '{proj.name}'.[/green]")
+
+
+def _push_to_github(gm: GitManager, project: str) -> None:
+    with _git_errors():
+        result = gm.publish()
+    EventBus().publish_sync(
+        SyncEvent(
+            event_type="git_push",
+            project=project,
+            message=f"CLI pushed {result['branch']} to origin",
+            payload=result,
+        )
+    )
+    console.print(
+        f"[green]Pushed '{result['branch']}' to origin[/green] ({result['pushed']} new commit(s))."
+    )
+
+
+@contextlib.contextmanager
+def _git_errors() -> Iterator[None]:
+    try:
+        yield
+    except GitError as exc:
+        console.print(Text(f"Error: {exc}", style="red"))
+        raise typer.Exit(code=1) from exc
+
+
+@git_app.command("commit")
+def git_commit_cmd(
+    paths: list[str] = typer.Argument(None, help="Files to commit; all changes when left out."),
+    message: str = typer.Option(..., "--message", "-m", help="Commit message."),
+    push_after: bool = typer.Option(False, "--push", help="Then push the branch to GitHub."),
+    project: str | None = typer.Option(None, "--project", "-p", help="Target project name."),
+) -> None:
+    """Commit the paper's changes (nothing is sent to Overleaf)."""
+    proj = _get_project(project)
+    if not message.strip():
+        console.print("[red]Error:[/red] Write a commit message.")
+        raise typer.Exit(code=1)
+    gm = GitManager(proj.path)
+    with _git_errors():
+        sha = gm.commit(message, paths=paths or None)
+    if sha is None:
+        console.print("Nothing to commit.")
+    else:
+        EventBus().publish_sync(
+            SyncEvent(
+                event_type="git_commit",
+                project=proj.name,
+                message=f"CLI committed {sha}",
+                payload={"commit": sha, "pushed": False},
+            )
+        )
+        console.print(f"[green]Committed {sha}[/green] in '{proj.name}'.")
+    if push_after:
+        _push_to_github(gm, proj.name)
+    else:
+        ahead = gm.remote_state()["ahead"]
+        if ahead:
+            console.print(f"{ahead} commit(s) not on GitHub yet: lgit git push")
+
+
+@git_app.command("push")
+def git_push_cmd(
+    project: str | None = typer.Option(None, "--project", "-p", help="Target project name."),
+) -> None:
+    """Push the current branch to GitHub (never forced; Overleaf is not touched)."""
+    proj = _get_project(project)
+    _push_to_github(GitManager(proj.path), proj.name)
 
 
 @app.command("push")
@@ -1112,7 +1195,7 @@ def monitor(
 @app.command("ui")
 def ui(
     host: str = typer.Option("127.0.0.1", "--host", help="Bind host."),
-    port: int = typer.Option(8765, "--port", help="Bind port."),
+    port: int = typer.Option(8765, "--port", min=1, max=65535, help="Bind port."),
 ) -> None:
     """Start the LeafGit Web IDE & Sync Dashboard server."""
     uvicorn.run("leafgit.web.app:app", host=host, port=port, reload=False)
@@ -1531,7 +1614,11 @@ def orca_export_sidecar_cmd(
     """Export zero-dependency leafgit_orca_sidecar.py to run inside your ai-agents box."""
     from leafgit.orca_pool import export_sidecar_script
 
-    written = export_sidecar_script(out)
+    try:
+        written = export_sidecar_script(out)
+    except OSError as exc:
+        console.print(Text(f"Error: cannot write {out}: {exc.strerror}", style="red"))
+        raise typer.Exit(code=1) from exc
     console.print(f"[green]Exported Orca sidecar ->[/green] {written}")
 
 
@@ -1835,6 +1922,62 @@ def connect_open_cmd(
     _say(f"Connected. Web UI of {name}: {address}")
     if browser:
         remote.host_output(["xdg-open", address])
+
+
+@app.command("memory")
+def memory_cmd(
+    name: str | None = typer.Argument(None, help="Print one memory file, e.g. DECISIONS."),
+    project: str | None = typer.Option(None, "--project", "-p", help="Target project name."),
+    as_json: bool = typer.Option(False, "--json", help="Machine-readable output."),
+) -> None:
+    """Show the paper's agent memory (.agents/): entries, timeline, skills and tickets."""
+    from leafgit.memory_view import overview
+
+    proj = _get_project(project)
+    data = overview(proj.path)
+    if name:
+        wanted = name.removesuffix(".md").upper()
+        data["files"] = [f for f in data["files"] if f["name"].upper() == wanted]
+        if not data["files"]:
+            console.print(Text(f"Error: no memory file named '{name}'.", style="red"))
+            raise typer.Exit(code=1)
+    if as_json:
+        print(json.dumps(data, indent=2, ensure_ascii=False))
+        return
+    if not data["present"]:
+        console.print("This paper has no .agents/ memory. `lgit new` creates one.")
+        return
+    if name:
+        _print_memory_file(data["files"][0])
+        return
+    _print_memory_overview(proj.name, data)
+
+
+def _print_memory_file(memory: dict[str, Any]) -> None:
+    console.print(Text(f"{memory['path']}  ({len(memory['entries'])} entries)", style="bold"))
+    for entry in memory["entries"]:
+        console.print(Text(f"• {entry['title']}", style="cyan"))
+        if entry["body"]:
+            console.print(Text("  " + entry["body"].replace("\n", "\n  ")))
+
+
+def _print_memory_overview(project: str, data: dict[str, Any]) -> None:
+    # Text objects: the memory is written by agents and must not be read as Rich markup.
+    most = max([len(f["entries"]) for f in data["files"]] or [1]) or 1
+    table = Table("File", "Entries", "", "Updated", title=f"Agent memory of {project}")
+    for memory in data["files"]:
+        count = len(memory["entries"])
+        bar = "█" * round(20 * count / most)
+        table.add_row(Text(memory["name"]), str(count), Text(bar, style="green"), memory["updated"])
+    console.print(table)
+    tickets = ", ".join(f"{n} {status}" for status, n in sorted(data["tickets"].items()))
+    console.print(Text(f"Tickets: {tickets or 'none'}"))
+    if data["skills"]:
+        console.print(Text("Skills:  " + ", ".join(s["name"] for s in data["skills"])))
+    if data["timeline"]:
+        console.print(Text("Timeline", style="bold"))
+        for event in data["timeline"][:15]:
+            console.print(Text(f"  {event['date']} ┤ {event['file']:<10} {event['title']}"))
 
 
 @app.command("info")

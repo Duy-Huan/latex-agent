@@ -35,6 +35,12 @@ pytest tests/test_server.py --no-cov
 # E2E: a standalone script, not collected by pytest. Needs pdflatex and `playwright install chromium`.
 python tests/e2e_playwright.py --screenshots-dir <dir>
 
+# Test matrix: CLI + HTTP/MCP + Playwright, in an isolated sandbox (fake accounts, no network);
+# fails when a command, route, MCP tool or page handler has no case. Writes docs/TEST_MATRIX.md.
+python tests/qa/run_matrix.py --out matrix-report --doc docs/TEST_MATRIX.md
+# Agent evals (UiPath coder_eval, pinned): `plan` costs no tokens; `run` needs ANTHROPIC_API_KEY
+coder_eval plan tests/evals/tasks
+
 lgit ui                              # Web IDE (dev), 127.0.0.1:8765
 lgit mcp                             # MCP over stdio
 

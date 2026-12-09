@@ -22,7 +22,8 @@ from leafgit.event_bus import EventBus, SyncEvent
 from leafgit.fsutil import atomic_write_text
 from leafgit.git_ops import GitManager
 from leafgit.overleaf_wrapper import OverleafClient, source_files
-from leafgit.registry import ProjectConfig, ProjectRegistry
+from leafgit.registry import ProjectConfig, ProjectRegistry, get_default_config_dir
+from leafgit.server import app_dir
 
 # A Git hook or agent setting written by a tool call would run code later.
 _OFF_LIMITS = {".git", ".claude", ".leafgit"}
@@ -121,6 +122,10 @@ def _safe_project_path(root: Path, rel_path: str) -> Path:
     parts = {part.lower() for part in target.relative_to(resolved_root).parts}
     if parts & _OFF_LIMITS:
         raise ValueError(f"Path '{rel_path}' is inside .git, .claude or .leafgit.")
+    # A paper may contain LeafGit's own state (a repository at $HOME): links and cookies live there.
+    private = (get_default_config_dir(), app_dir())
+    if any(target.is_relative_to(folder.resolve()) for folder in private):
+        raise ValueError(f"Path '{rel_path}' is LeafGit's own settings, not part of the paper.")
     return target
 
 
@@ -1409,6 +1414,20 @@ class _AsgiApp:
         await self._handler(scope, receive, send)
 
 
+def _one_response(send: Any) -> Any:
+    """Drop the second response the MCP library sends when an SSE client disconnects."""
+    started = repeated = False
+
+    async def once(message: dict[str, Any]) -> None:
+        nonlocal started, repeated
+        if message["type"] == "http.response.start":
+            repeated, started = started, True
+        if not repeated:
+            await send(message)
+
+    return once
+
+
 def create_mcp_sse_app(http_manager: StreamableHTTPSessionManager | None = None) -> Any:
     """Create the MCP ASGI app (SSE, plus Streamable HTTP) capturing the calling agent."""
     from urllib.parse import parse_qs
@@ -1438,7 +1457,7 @@ def create_mcp_sse_app(http_manager: StreamableHTTPSessionManager | None = None)
             if http_manager is not None and path.endswith(("/mcp", "/mcp/http")):
                 await http_manager.handle_request(scope, receive, send)
             else:
-                await inner(scope, receive, send)
+                await inner(scope, receive, _one_response(send))
         finally:
             current_agent_source.reset(token)
 

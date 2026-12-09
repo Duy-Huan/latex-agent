@@ -1,0 +1,25 @@
+# Real `claude`, LeafGit's own flags and prompts (see ../drive.py).
+task_id: "vietnamese_fix"
+description: "/fix understands a Vietnamese request"
+tags: [product]
+agent:
+  type: none
+sandbox:
+  driver: tempdir
+  template_sources:
+    - type: template_dir
+      path: ../paper
+pre_run:
+  - command: >-
+      git init -q -b main && git add -A && git -c user.name=e -c user.email=e@example.invalid commit -qm base &&
+      PYTHONPATH="$LEAFGIT_REPO" "$LEAFGIT_PYTHON" "$LEAFGIT_REPO/tests/evals/drive.py" chat '/fix Sửa lỗi chính tả trong phần giới thiệu, không đổi gì khác.'
+    timeout: 300
+success_criteria:
+  - type: run_command
+    description: "typo corrected"
+    command: |
+      grep -q "We receive the inputs" main.tex
+  - type: run_command
+    description: "one line changed"
+    command: |
+      test "$(git diff --numstat | tr -s "\t" " ")" = "1 1 main.tex"

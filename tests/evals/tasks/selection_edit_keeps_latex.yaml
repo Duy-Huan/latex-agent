@@ -1,0 +1,29 @@
+# Real `claude`, LeafGit's own flags and prompts (see ../drive.py).
+task_id: "selection_edit_keeps_latex"
+description: "a selection edit keeps citations and numbers"
+tags: [product]
+agent:
+  type: none
+sandbox:
+  driver: tempdir
+  template_sources:
+    - type: template_dir
+      path: ../paper
+pre_run:
+  - command: >-
+      git init -q -b main && git add -A && git -c user.name=e -c user.email=e@example.invalid commit -qm base &&
+      PYTHONPATH="$LEAFGIT_REPO" "$LEAFGIT_PYTHON" "$LEAFGIT_REPO/tests/evals/drive.py" select main.tex 7 7 'Rewrite this sentence in a more formal tone.'
+    timeout: 300
+success_criteria:
+  - type: run_command
+    description: "a replacement was proposed"
+    command: |
+      python3 -c 'import json; assert json.load(open(".eval/edit.json"))["replacement"]' 
+  - type: run_command
+    description: "reference and number kept"
+    command: |
+      python3 -c 'import json; r=json.load(open(".eval/edit.json"))["replacement"]; assert "ref{tab:acc}" in r and "91.2" in r' 
+  - type: run_command
+    description: "nothing written before approval"
+    command: |
+      git diff --exit-code

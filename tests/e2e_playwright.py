@@ -62,6 +62,19 @@ remote Overleaf state $R_t$ subject to version-controlled Git snapshots:
 \end{document}
 """
 
+# Stands in for the user's `claude`: E2E must never reach a real account.
+FAKE_CLAUDE = r"""#!/usr/bin/env python3
+import sys
+
+prompt = sys.argv[-1]
+if "<selected" not in prompt:
+    print("Reply from the fake agent")
+elif "Earlier turns" in prompt:
+    print("<replacement>\n\\author{Duy-Huan, LeafGit AI-Mode}\n</replacement><note>Named</note>")
+else:
+    print("<replacement>\n\\author{Duy-Huan}\n</replacement><note>Polished</note>")
+"""
+
 DEMO_BIB = """@article{leafgit2026,
   title={LeafGit: Local-First LaTeX Synchronization},
   author={Duy-Huan},
@@ -246,29 +259,13 @@ def run_e2e(screenshots_dir: Path) -> None:
                 )
                 page.fill("#inlineAiPromptInput", "Polish this line for ICML clarity.")
                 page.click("#btnSendInlineAi")
+                page.wait_for_selector("#inlineAiDiffBox ins", timeout=20000)
+                # A follow-up in the same mini chat replaces the first proposal.
+                page.fill("#inlineAiPromptInput", "Name the mode too.")
+                page.click("#btnSendInlineAi")
                 page.wait_for_function(
-                    "Boolean(activeScopedEditId)",
-                    timeout=10000,
-                )
-                page.evaluate(
-                    """async () => {
-                        await fetch('/api/mcp/call', {
-                            method: 'POST',
-                            headers: {'Content-Type': 'application/json'},
-                            body: JSON.stringify({
-                                tool: 'apply_scoped_edit',
-                                arguments: {
-                                    edit_id: activeScopedEditId,
-                                    replacement_latex: '\\\\author{Duy-Huan, LeafGit AI-Mode}',
-                                    explanation: 'Polished locked line via scoped MCP skill.'
-                                }
-                            })
-                        });
-                    }"""
-                )
-                page.wait_for_function(
-                    "!document.getElementById('inlineAiDiffSection').classList.contains('hidden')",
-                    timeout=10000,
+                    "document.getElementById('inlineAiDiffBox').textContent.includes('AI-Mode')",
+                    timeout=20000,
                 )
                 shot_aimode = screenshots_dir / "leafgit_overleaf_ai_mode.png"
                 page.screenshot(path=str(shot_aimode), full_page=False)
@@ -448,6 +445,11 @@ def run_e2e(screenshots_dir: Path) -> None:
                     "document.getElementById('agentChatTimeline')"
                     ".textContent.includes('ablation plot')",
                     timeout=10000,
+                )
+                page.wait_for_function(
+                    "document.getElementById('agentChatTimeline')"
+                    ".textContent.includes('Reply from the fake agent')",
+                    timeout=20000,
                 )
                 # Switch right inspector to Terminal tab and verify live PTY
                 page.click("#btnInspectorTerminal")
@@ -750,6 +752,11 @@ if __name__ == "__main__":
     with tempfile.TemporaryDirectory(prefix="lgit-e2e-tmux-") as tmux_dir:
         os.environ["TMUX_TMPDIR"] = tmux_dir
         os.environ.pop("TMUX", None)
+        fake = Path(tmux_dir) / "bin" / "claude"
+        fake.parent.mkdir()
+        fake.write_text(FAKE_CLAUDE, encoding="utf-8")
+        fake.chmod(0o755)
+        os.environ["PATH"] = f"{fake.parent}{os.pathsep}{os.environ['PATH']}"
         try:
             run_e2e(args.screenshots_dir)
         finally:

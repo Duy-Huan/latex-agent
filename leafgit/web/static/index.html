@@ -301,6 +301,9 @@
       <button id="tabBtnNotebookLM" onclick="switchTab('notebooklm')" class="px-2 py-1 text-xs font-medium rounded-lg text-zinc-400 hover:text-zinc-100 transition">
         NotebookLM
       </button>
+      <button id="tabBtnMemory" onclick="switchTab('memory')" class="px-2 py-1 text-xs font-medium rounded-lg text-zinc-400 hover:text-zinc-100 transition">
+        Memory
+      </button>
       <button id="tabBtnIssues" onclick="switchTab('issues')" class="px-2 py-1 text-xs font-medium rounded-lg text-zinc-400 hover:text-zinc-100 transition">
         Issues
       </button>
@@ -737,56 +740,52 @@
       <span>✨</span><span>Ask AI to Edit Selection</span>
     </button>
 
-    <!-- Overleaf AI-Mode Floating Inline Scoped Edit Pop-up -->
-    <div id="inlineAiPopup" class="hidden fixed bottom-6 left-1/2 -translate-x-1/2 z-50 w-[640px] max-w-[94vw] bg-[#16161b] border border-zinc-700 rounded-2xl shadow-2xl p-4 space-y-3 text-xs text-zinc-100">
-      <div class="flex items-center justify-between gap-2">
+    <!-- Mini chat on a selection: ask, read the diff, approve or reject -->
+    <div id="inlineAiPopup" class="hidden fixed z-50 w-[480px] max-w-[94vw] max-h-[76vh] flex flex-col bg-[#16161b] border border-zinc-700 rounded-2xl shadow-2xl text-xs text-zinc-100">
+      <div class="flex items-center justify-between gap-2 px-3 py-2 border-b border-zinc-800">
         <div class="flex items-center gap-2 min-w-0">
-          <span class="text-[#f2a68d] font-semibold">✨ Overleaf AI-Mode</span>
-          <span id="inlineAiScopeBadge" class="px-2 py-0.5 rounded-lg bg-amber-950/70 border border-amber-700/60 font-mono text-[11px] text-amber-200 truncate">🔒 Locked: main.tex:L1-L1</span>
+          <span class="text-[#f2a68d] font-semibold shrink-0">✨ Edit with AI</span>
+          <span id="inlineAiScopeBadge" class="px-2 py-0.5 rounded-lg bg-zinc-800 font-mono text-[10px] text-zinc-300 truncate" title="Only these lines can change"></span>
         </div>
         <div class="flex items-center gap-2 shrink-0">
-          <select id="inlineAiProvider" class="bg-[#101014] border border-zinc-700 rounded-lg px-2 py-0.5 text-[11px] text-zinc-200 focus:outline-none">
+          <select id="inlineAiProvider" class="bg-[#101014] border border-zinc-700 rounded-lg px-1.5 py-0.5 text-[11px] text-zinc-200 focus:outline-none">
             <option value="claude">✦ Claude</option>
             <option value="agy">◈ Agy</option>
             <option value="codex">⬡ Codex</option>
           </select>
-          <label class="flex items-center gap-1 text-[11px] text-zinc-400 cursor-pointer" title="Automatically apply & recompile when AI returns scoped edit">
+          <label class="flex items-center gap-1 text-[10px] text-zinc-500 cursor-pointer" title="Apply and recompile without asking">
             <input id="inlineAiAutoApply" type="checkbox" class="accent-emerald-500" />
-            <span>Auto-apply</span>
+            <span>Auto</span>
           </label>
-          <button type="button" onclick="closeInlineAiPopup()" class="px-1.5 py-0.5 rounded hover:bg-zinc-800 text-zinc-400 hover:text-zinc-100">✕</button>
+          <button type="button" onclick="closeInlineAiPopup()" class="px-1.5 py-0.5 rounded hover:bg-zinc-800 text-zinc-400 hover:text-zinc-100" title="Close (drops an unapproved proposal)">✕</button>
         </div>
       </div>
 
-      <!-- Locked LaTeX Span Preview -->
-      <pre id="inlineAiOriginalPreview" class="max-h-24 overflow-auto bg-[#0d0d10] border border-zinc-800/90 rounded-xl p-2.5 font-mono text-[11px] text-zinc-300 whitespace-pre-wrap"></pre>
-
-      <!-- 1-Click Academic Polish Presets -->
-      <div class="flex items-center gap-1.5 flex-wrap">
-        <button type="button" onclick="applyInlinePreset('Polish academic tone and clarity for a top-tier conference while preserving all LaTeX macros and citations.')" class="px-2.5 py-1 rounded-lg bg-zinc-800/90 hover:bg-zinc-700 text-[11px] text-zinc-200 transition">✨ Academic Polish</button>
-        <button type="button" onclick="applyInlinePreset('Make this passage more concise without losing technical precision or citations.')" class="px-2.5 py-1 rounded-lg bg-zinc-800/90 hover:bg-zinc-700 text-[11px] text-zinc-200 transition">✂️ Concise</button>
-        <button type="button" onclick="applyInlinePreset('Fix grammar, phrasing, and flow only.')" class="px-2.5 py-1 rounded-lg bg-zinc-800/90 hover:bg-zinc-700 text-[11px] text-zinc-200 transition">🔧 Fix Grammar</button>
-        <button type="button" onclick="applyInlinePreset('Fix LaTeX syntax, math notation, and formatting in this selection.')" class="px-2.5 py-1 rounded-lg bg-zinc-800/90 hover:bg-zinc-700 text-[11px] text-zinc-200 transition">📐 Fix LaTeX/Math</button>
+      <div id="inlineAiScroll" class="flex-1 min-h-0 overflow-y-auto px-3 py-2 space-y-2">
+        <pre id="inlineAiOriginalPreview" class="max-h-20 overflow-auto bg-[#0d0d10] border border-zinc-800 rounded-xl p-2 font-mono text-[11px] text-zinc-400 whitespace-pre-wrap"></pre>
+        <div id="inlineAiLog" class="space-y-2"></div>
+        <div id="inlineAiStatusRow" class="hidden flex items-center gap-2 text-[11px] text-zinc-400">
+          <span class="w-2 h-2 rounded-full bg-amber-400 animate-pulse"></span><span id="inlineAiStatusText">Thinking…</span>
+        </div>
+        <div id="inlineAiDiffSection" class="hidden rounded-xl border border-zinc-700 overflow-hidden">
+          <div id="inlineAiDiffBox" class="max-h-60 overflow-auto bg-[#0b0b0e] p-2.5 font-mono text-[12px] leading-relaxed whitespace-pre-wrap break-words"></div>
+          <div class="flex items-center justify-end gap-2 px-2 py-1.5 bg-[#101015] border-t border-zinc-800">
+            <button id="btnRejectScopedEdit" type="button" onclick="rejectScopedEdit()" class="px-3 py-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-200 font-medium transition">✕ Reject</button>
+            <button id="btnAcceptScopedEdit" type="button" onclick="acceptScopedEdit(true)" class="px-3.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-semibold transition">✓ Approve</button>
+          </div>
+        </div>
       </div>
 
-      <!-- Direct Inline Chat Input -->
-      <div class="flex items-center gap-2">
-        <input id="inlineAiPromptInput" type="text" onkeydown="if(event.key==='Enter'){event.preventDefault();submitInlineAiEdit();}else if(event.key==='Escape'){closeInlineAiPopup();}" placeholder="Tell Claude / Agy / Codex how to revise ONLY this locked selection (synced to Tab 5)..." class="flex-1 bg-[#0e0e12] border border-zinc-700 focus:border-[#d97757] rounded-xl px-3 py-2 text-xs text-zinc-100 placeholder-zinc-500 focus:outline-none" />
-        <button id="btnSendInlineAi" type="button" onclick="submitInlineAiEdit()" class="px-3.5 py-2 rounded-xl bg-zinc-100 hover:bg-white text-zinc-950 font-semibold text-xs transition shrink-0">Send ↑</button>
-      </div>
-
-      <!-- Live Waiting / Hard-Locked Red-Green Diff Review -->
-      <div id="inlineAiStatusRow" class="hidden flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-[#101015] border border-zinc-800 text-[11px] text-zinc-400">
-        <span id="inlineAiStatusText" class="flex items-center gap-2"><span class="w-2 h-2 rounded-full bg-amber-400 animate-pulse"></span><span>Waiting for AI scoped edit via MCP...</span></span>
-        <button type="button" onclick="switchTab('agents')" class="text-sky-400 hover:underline shrink-0">View in Tab 5 ↗</button>
-      </div>
-
-      <div id="inlineAiDiffSection" class="hidden space-y-2">
-        <div id="inlineAiExplanation" class="text-[11px] text-zinc-300"></div>
-        <div id="inlineAiDiffBox" class="max-h-44 overflow-auto bg-[#0b0b0e] border border-zinc-800 rounded-xl p-2.5 font-mono text-[11px] space-y-0.5"></div>
-        <div class="flex items-center justify-end gap-2">
-          <button id="btnRejectScopedEdit" type="button" onclick="rejectScopedEdit()" class="px-3 py-1.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-zinc-200 font-medium transition">✕ Reject</button>
-          <button id="btnAcceptScopedEdit" type="button" onclick="acceptScopedEdit(true)" class="px-3.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-semibold transition">✓ Accept &amp; Recompile</button>
+      <div class="px-3 pb-3 pt-2 border-t border-zinc-800 space-y-2">
+        <div id="inlineAiPresets" class="flex items-center gap-1.5 flex-wrap">
+          <button type="button" onclick="applyInlinePreset('Polish academic tone and clarity for a top-tier conference while preserving all LaTeX macros and citations.')" class="px-2 py-1 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-[11px] text-zinc-200">✨ Polish</button>
+          <button type="button" onclick="applyInlinePreset('Make this passage more concise without losing technical precision or citations.')" class="px-2 py-1 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-[11px] text-zinc-200">✂️ Concise</button>
+          <button type="button" onclick="applyInlinePreset('Fix grammar, phrasing, and flow only.')" class="px-2 py-1 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-[11px] text-zinc-200">🔧 Grammar</button>
+          <button type="button" onclick="applyInlinePreset('Fix LaTeX syntax, math notation, and formatting in this selection.')" class="px-2 py-1 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-[11px] text-zinc-200">📐 LaTeX/Math</button>
+        </div>
+        <div class="flex items-center gap-2">
+          <input id="inlineAiPromptInput" type="text" onkeydown="if(event.key==='Enter'){event.preventDefault();submitInlineAiEdit();}else if(event.key==='Escape'){closeInlineAiPopup();}" placeholder="How should this change?" class="flex-1 bg-[#0e0e12] border border-zinc-700 focus:border-[#d97757] rounded-xl px-3 py-2 text-xs text-zinc-100 placeholder-zinc-500 focus:outline-none" />
+          <button id="btnSendInlineAi" type="button" onclick="submitInlineAiEdit()" class="px-3.5 py-2 rounded-xl bg-zinc-100 hover:bg-white text-zinc-950 font-semibold text-xs shrink-0 disabled:opacity-40">Send ↑</button>
         </div>
       </div>
     </div>
@@ -799,12 +798,13 @@
       <div class="bg-slate-900 border border-slate-800 rounded-xl p-4 space-y-3">
         <h2 class="text-sm font-semibold text-emerald-400">GitHub Commit &amp; Push</h2>
         <div id="gitSummary" class="text-xs text-slate-300 space-y-1">Loading git status...</div>
+        <div id="gitFiles" class="max-h-40 overflow-y-auto text-xs space-y-0.5"></div>
         <input id="commitMessage" type="text" placeholder="Commit message (e.g., Refine Section 3)" class="w-full bg-slate-950 border border-slate-700 rounded px-3 py-1.5 text-sm focus:outline-none focus:border-emerald-500" />
-        <div class="flex items-center justify-between">
-          <label class="flex items-center gap-2 text-xs text-slate-300">
-            <input id="pushGithubCheck" type="checkbox" class="accent-emerald-500" /> Push to origin
-          </label>
-          <button id="btnGitCommit" onclick="gitCommit()" class="px-3 py-1.5 rounded bg-emerald-600 hover:bg-emerald-500 text-xs font-semibold text-white">Commit</button>
+        <div id="gitPushNote" class="text-xs text-slate-400"></div>
+        <div class="flex items-center justify-end gap-2">
+          <button id="btnGitPush" onclick="gitPush()" class="px-3 py-1.5 rounded bg-slate-700 hover:bg-slate-600 text-xs font-semibold text-white">Push</button>
+          <button id="btnGitCommit" onclick="gitCommit(false)" class="px-3 py-1.5 rounded bg-emerald-700 hover:bg-emerald-600 text-xs font-semibold text-white">Commit</button>
+          <button id="btnGitCommitPush" onclick="gitCommit(true)" class="px-3 py-1.5 rounded bg-emerald-600 hover:bg-emerald-500 text-xs font-semibold text-white">Commit &amp; Push</button>
         </div>
       </div>
 
@@ -1200,7 +1200,7 @@
             <textarea
               id="chatComposerInput"
               rows="2"
-              placeholder="Message Claude, Antigravity, or Codex — type / for native CLI commands (/compact, /model, /remote-control, /leafgit-remote)..."
+              placeholder="Ask about the paper (answers only), or /fix to let the agent edit it. Type / for all commands."
               oninput="updateSlashMenu()"
               onkeydown="handleComposerKeydown(event)"
               onpaste="handleComposerPaste(event)"
@@ -1623,6 +1623,30 @@
   </main>
 
   <!-- Revision Tickets (.agents/issues): list | ticket and its word diff | PDF -->
+  <main id="tabMemory" class="hidden flex-1 overflow-y-auto p-5 space-y-4 bg-slate-950 text-xs text-slate-200">
+    <div class="flex items-center justify-between gap-2">
+      <div>
+        <h2 class="text-sm font-semibold text-emerald-400">Agent memory</h2>
+        <p class="text-slate-400">What the agents recorded about this paper in <code class="font-mono">.agents/</code>. Read-only.</p>
+      </div>
+      <button id="btnRefreshMemory" type="button" onclick="loadMemory()" class="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700">↻ Refresh</button>
+    </div>
+    <div id="memoryStats" class="grid grid-cols-2 md:grid-cols-4 gap-3"></div>
+    <div class="grid lg:grid-cols-3 gap-4">
+      <div id="memoryFiles" class="lg:col-span-2 grid md:grid-cols-2 gap-3 content-start"></div>
+      <div class="space-y-3">
+        <div class="bg-slate-900 border border-slate-800 rounded-xl p-3">
+          <h3 class="font-semibold text-slate-100 mb-2">Timeline</h3>
+          <ol id="memoryTimeline" class="border-l border-slate-700 pl-3 space-y-2"></ol>
+        </div>
+        <div class="bg-slate-900 border border-slate-800 rounded-xl p-3">
+          <h3 class="font-semibold text-slate-100 mb-2">Project skills</h3>
+          <ul id="memorySkills" class="space-y-1.5"></ul>
+        </div>
+      </div>
+    </div>
+  </main>
+
   <main id="tabIssues" class="hidden flex-1 flex min-h-0 bg-slate-950 text-xs text-slate-200">
     <aside class="w-72 shrink-0 flex flex-col border-r border-slate-800">
       <div class="p-2 space-y-2 border-b border-slate-800">
@@ -1709,6 +1733,7 @@
         orchestra: 'tabOrchestra',
         notebooklm: 'tabNotebookLM',
         issues: 'tabIssues',
+        memory: 'tabMemory',
       };
       const btns = {
         ide: 'tabBtnIde',
@@ -1719,6 +1744,7 @@
         orchestra: 'tabBtnOrchestra',
         notebooklm: 'tabBtnNotebookLM',
         issues: 'tabBtnIssues',
+        memory: 'tabBtnMemory',
       };
       for (const key of Object.keys(tabs)) {
         const active = key === tab;
@@ -1739,10 +1765,47 @@
         loadSkillsAndReviews();
       }
       if (tab === 'notebooklm') loadNotebookLMStatus();
+      if (tab === 'memory') loadMemory();
       if (tab === 'issues') {
         loadIssues();
         loadIssuePdf();
       }
+    }
+
+    async function loadMemory() {
+      const res = await fetch('/api/memory').catch(() => null);
+      const data = res && res.ok ? await res.json() : { files: [], timeline: [], skills: [], tickets: {} };
+      const card = 'bg-slate-900 border border-slate-800 rounded-xl p-3';
+      const total = data.files.reduce((n, f) => n + f.entries.length, 0);
+      const tickets = Object.values(data.tickets).reduce((a, b) => a + b, 0);
+      const ticketNote = Object.entries(data.tickets).map(([k, v]) => `${v} ${k}`).join(' · ') || 'none';
+      document.getElementById('memoryStats').innerHTML = [
+        ['Entries', total, `${data.files.length} files`],
+        ['Dated events', data.timeline.length, data.timeline[0] ? `latest ${data.timeline[0].date}` : 'none'],
+        ['Project skills', data.skills.length, '.agents/skills'],
+        ['Tickets', tickets, ticketNote],
+      ].map(([label, value, note]) => `<div class="${card}"><div class="text-slate-400">${escHtml(label)}</div><div class="text-2xl font-semibold text-emerald-400">${value}</div><div class="text-slate-500 truncate" title="${escHtml(note)}">${escHtml(note)}</div></div>`).join('');
+      const most = Math.max(1, ...data.files.map(f => f.entries.length));
+      document.getElementById('memoryFiles').innerHTML = data.files.map(f => `
+        <section class="${card}">
+          <div class="flex items-center justify-between gap-2">
+            <button type="button" onclick="openMemoryFile(${jsArg(f.path)})" class="font-semibold text-slate-100 hover:underline">${escHtml(f.name)}</button>
+            <span class="text-slate-500">${f.entries.length} · ${escHtml(f.updated)}</span>
+          </div>
+          <div class="h-1.5 my-2 rounded bg-slate-800"><div class="h-full rounded bg-emerald-500" style="width:${Math.round(100 * f.entries.length / most)}%"></div></div>
+          <ul class="space-y-1 max-h-56 overflow-auto">${f.entries.map(e => `
+            <li><details><summary class="cursor-pointer break-words">${escHtml(e.title)}</summary><div class="pl-3 text-slate-400 whitespace-pre-wrap break-words">${escHtml(e.body)}</div></details></li>`).join('') || '<li class="text-slate-500">Nothing recorded yet.</li>'}
+          </ul>
+        </section>`).join('') || `<div class="${card} md:col-span-2 text-slate-400">This paper has no <code class="font-mono">.agents/memory</code>. <code class="font-mono">lgit new</code> creates one.</div>`;
+      document.getElementById('memoryTimeline').innerHTML = data.timeline.map(e => `
+        <li><div class="font-mono text-slate-500">${escHtml(e.date)} · ${escHtml(e.file)}</div><div class="break-words">${escHtml(e.title)}</div></li>`).join('') || '<li class="text-slate-500">No dated entries.</li>';
+      document.getElementById('memorySkills').innerHTML = data.skills.map(s => `
+        <li><button type="button" onclick="openMemoryFile(${jsArg(s.path)})" class="font-mono text-sky-300 hover:underline">${escHtml(s.name)}</button><div class="text-slate-400">${escHtml(s.description)}</div></li>`).join('') || '<li class="text-slate-500">None.</li>';
+    }
+
+    async function openMemoryFile(path) {
+      switchTab('ide');
+      await openFile(path);
     }
 
     function toggleThemeMode() {
@@ -1768,9 +1831,9 @@
       { label: 'Switch to AI Sessions (Claude / Antigravity / Codex)', group: 'Nav', run: () => switchTab('agents') },
       { label: 'Switch to PaperOrchestra, Skills & Reviews', group: 'Nav', run: () => switchTab('orchestra') },
       { label: 'Switch to Revision Tickets (Issues)', group: 'Nav', run: () => switchTab('issues') },
+      { label: 'Switch to Agent Memory', group: 'Nav', run: () => switchTab('memory') },
       { label: 'Switch to Visual Reference Manager', group: 'Nav', run: () => switchTab('bib') },
       { label: 'Compact Active AI Session Context (/compact)', group: 'AI', run: () => { switchTab('agents'); compactCurrentSession(); } },
-      { label: 'Open Live Model Pool', group: 'AI', run: () => { switchTab('agents'); toggleModelPoolPopover(); } },
       { label: 'Sync Repo Sessions (Multi-Device Hydrate)', group: 'AI', run: () => { switchTab('agents'); hydrateRepoSessions(); } },
       { label: 'Toggle Dark / Light Mode', group: 'Theme', run: () => toggleThemeMode() },
       { label: 'Open Settings', group: 'Nav', run: () => openSettings() },
@@ -2605,25 +2668,86 @@
       }
     }
 
+    let inlineAiShown = '';  // the task state already in the mini chat
+    let inlineAiPoll = null;
+
     function openInlineAiPopup(sel) {
       hideInlineFloatTrigger();
+      dropInlineProposal();
       activeInlineSelection = sel;
-      activeScopedEditId = null;
       document.getElementById('inlineAiScopeBadge').textContent =
-        `🔒 Locked: ${sel.file_path}:L${sel.start_line}-L${sel.end_line}`;
+        `${sel.file_path} L${sel.start_line}-L${sel.end_line}`;
       document.getElementById('inlineAiOriginalPreview').textContent = sel.exact_latex || '';
+      document.getElementById('inlineAiOriginalPreview').classList.remove('hidden');
       document.getElementById('inlineAiProvider').value =
         document.getElementById('activeChatAgentSelect')?.value || 'claude';
       document.getElementById('inlineAiPromptInput').value = '';
-      document.getElementById('inlineAiStatusRow').classList.add('hidden');
+      document.getElementById('inlineAiPromptInput').placeholder = 'How should this change?';
+      document.getElementById('inlineAiLog').innerHTML = '';
+      document.getElementById('inlineAiPresets').classList.remove('hidden');
       document.getElementById('inlineAiDiffSection').classList.add('hidden');
+      setInlineAiBusy(false);
       document.getElementById('inlineAiPopup').classList.remove('hidden');
+      placeInlineAiPopup(sel);
       document.getElementById('inlineAiPromptInput').focus();
+    }
+
+    // Beside the selected lines when they are on screen, always inside the window.
+    function placeInlineAiPopup(sel) {
+      const popup = document.getElementById('inlineAiPopup');
+      let anchor = null;
+      if (sel && window.cmView && sel.file_path === currentFile) {
+        const doc = window.cmView.state.doc;
+        if (sel.end_line <= doc.lines) anchor = window.cmView.coordsAtPos(doc.line(sel.end_line).from);
+      }
+      if (anchor) {
+        popup.dataset.left = anchor.left + 40;
+        popup.dataset.top = anchor.bottom + 10;
+      } else if (sel) {
+        popup.dataset.left = window.innerWidth;
+        popup.dataset.top = window.innerHeight;
+      }
+      const left = Math.max(12, Math.min(Number(popup.dataset.left), window.innerWidth - popup.offsetWidth - 12));
+      const top = Math.max(60, Math.min(Number(popup.dataset.top), window.innerHeight - popup.offsetHeight - 12));
+      popup.style.left = `${left}px`;
+      popup.style.top = `${top}px`;
+    }
+
+    function setInlineAiBusy(busy) {
+      document.getElementById('inlineAiStatusRow').classList.toggle('hidden', !busy);
+      document.getElementById('btnSendInlineAi').disabled = busy;
+      if (!busy && inlineAiPoll) { clearInterval(inlineAiPoll); inlineAiPoll = null; }
+    }
+
+    function addInlineAiBubble(who, text) {
+      const bubble = document.createElement('div');
+      const mine = who === 'user';
+      bubble.className = `flex ${mine ? 'justify-end' : 'justify-start'}`;
+      bubble.innerHTML = `<div class="max-w-[90%] rounded-2xl px-3 py-1.5 whitespace-pre-wrap break-words ${
+        mine ? 'bg-[#24242b] text-zinc-100' : who === 'error' ? 'bg-rose-950/60 text-rose-200' : 'bg-[#1c1c21] text-zinc-200'
+      }">${escHtml(text)}</div>`;
+      document.getElementById('inlineAiLog').appendChild(bubble);
+    }
+
+    function scrollInlineAi() {
+      const box = document.getElementById('inlineAiScroll');
+      box.scrollTop = box.scrollHeight;
+      placeInlineAiPopup(null);
+    }
+
+    // A proposal nobody approved must not stay waiting to be applied.
+    function dropInlineProposal() {
+      const id = activeScopedEditId;
+      activeScopedEditId = null;
+      inlineAiShown = '';
+      setInlineAiBusy(false);
+      if (id) fetch(`/api/ide/scoped-edit/${id}/reject`, { method: 'POST' }).catch(() => {});
     }
 
     function closeInlineAiPopup() {
       document.getElementById('inlineAiPopup').classList.add('hidden');
       hideInlineFloatTrigger();
+      dropInlineProposal();
     }
 
     function openInlineAiFromPending() {
@@ -2654,21 +2778,27 @@
       inp.focus();
     }
 
+    // The agent works on the file on disk, so what was typed has to be there first.
+    async function saveBeforeScopedEdit(filePath) {
+      if (currentFile !== filePath) return true;
+      const res = await fetch('/api/files/content', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ path: currentFile, content: getEditorValue() }),
+      }).catch(() => null);
+      if (!res || !res.ok) showToast('Could not save the file, so nothing was sent to the AI', true);
+      return Boolean(res && res.ok);
+    }
+
     async function submitInlineAiEdit() {
-      if (!activeInlineSelection) return;
-      const instruction = document.getElementById('inlineAiPromptInput').value.trim();
+      if (!activeInlineSelection || document.getElementById('btnSendInlineAi').disabled) return;
+      const input = document.getElementById('inlineAiPromptInput');
+      const instruction = input.value.trim();
       if (!instruction) return showToast('Enter an edit instruction first', true);
       const provider = document.getElementById('inlineAiProvider').value || 'claude';
-      const autoApply = document.getElementById('inlineAiAutoApply').checked;
-
-      // Ensure latest editor buffer is saved before locking line slice
-      if (currentFile === activeInlineSelection.file_path) {
-        await fetch('/api/file', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ path: currentFile, content: getEditorValue() }),
-        });
-      }
+      const previous = activeScopedEditId || '';
+      setInlineAiBusy(true);
+      if (!await saveBeforeScopedEdit(activeInlineSelection.file_path)) return setInlineAiBusy(false);
 
       const res = await fetch('/api/ide/scoped-edit/request', {
         method: 'POST',
@@ -2680,54 +2810,133 @@
           instruction,
           provider,
           session_id: selectedAgentSessionId,
-          auto_apply: autoApply,
-          pty_session_id: activePtyId,
+          auto_apply: document.getElementById('inlineAiAutoApply').checked,
+          run_agent: true,
+          previous_edit_id: previous,
         }),
       });
       if (!res.ok) {
         const err = await res.json().catch(() => ({}));
+        setInlineAiBusy(false);
         return showToast(err.detail || 'Failed to create scoped edit task', true);
       }
       const data = await res.json();
       activeScopedEditId = data.task.edit_id;
-      document.getElementById('inlineAiStatusText').innerHTML =
-        `<span class="w-2 h-2 rounded-full bg-amber-400 animate-pulse"></span>` +
-        `<span>Locked <strong>${escHtml(activeScopedEditId)}</strong> · Sent to ${escHtml(provider)} CLI &amp; synced to Tab 5...</span>`;
-      document.getElementById('inlineAiStatusRow').classList.remove('hidden');
+      input.value = '';
+      input.placeholder = 'Ask for another change…';
+      addInlineAiBubble('user', instruction);
+      document.getElementById('inlineAiPresets').classList.add('hidden');
       document.getElementById('inlineAiDiffSection').classList.add('hidden');
-      showToast(`Scoped edit ${activeScopedEditId} sent to ${provider}!`);
+      document.getElementById('inlineAiStatusText').textContent = `${provider} is working…`;
+      scrollInlineAi();
+      // The WebSocket normally brings the answer first; this covers a dropped connection.
+      if (inlineAiPoll) clearInterval(inlineAiPoll);
+      inlineAiPoll = setInterval(async () => {
+        const id = activeScopedEditId;
+        if (!id) return;
+        const poll = await fetch(`/api/ide/scoped-edit/${id}`).catch(() => null);
+        if (!poll || !poll.ok) return;
+        const { task } = await poll.json();
+        if (id === activeScopedEditId && (task.status !== 'pending' || task.error || task.explanation)) {
+          renderInlineAiDiff(task);
+        }
+      }, 2000);
+    }
+
+    // Word-level diff; very long selections fall back to the whole block.
+    function selectionDiffHtml(before, after) {
+      const a = before.split(/(\s+)/).filter(Boolean);
+      const b = after.split(/(\s+)/).filter(Boolean);
+      const part = (kind, text) => {
+        if (!text) return '';
+        if (kind === 'del') return `<del class="bg-rose-950 text-rose-300">${escHtml(text)}</del>`;
+        if (kind === 'ins') return `<ins class="bg-emerald-900/70 text-emerald-200 no-underline">${escHtml(text)}</ins>`;
+        return `<span class="text-zinc-300">${escHtml(text)}</span>`;
+      };
+      if (a.length * b.length > 4e6) return part('del', before) + '\n' + part('ins', after);
+      const lcs = Array.from({ length: a.length + 1 }, () => new Uint16Array(b.length + 1));
+      for (let i = a.length - 1; i >= 0; i--) {
+        for (let j = b.length - 1; j >= 0; j--) {
+          lcs[i][j] = a[i] === b[j] ? lcs[i + 1][j + 1] + 1 : Math.max(lcs[i + 1][j], lcs[i][j + 1]);
+        }
+      }
+      const out = [];
+      let i = 0, j = 0, del = '', ins = '';
+      const flush = () => { out.push(part('del', del), part('ins', ins)); del = ''; ins = ''; };
+      while (i < a.length || j < b.length) {
+        if (i < a.length && j < b.length && a[i] === b[j]) {
+          // A lone space between two changed words belongs to the change.
+          if (/^\s+$/.test(a[i]) && (del || ins) && !(a[i + 1] !== undefined && a[i + 1] === b[j + 1])) {
+            del += a[i]; ins += b[j];
+          } else {
+            flush(); out.push(part('same', a[i]));
+          }
+          i++; j++;
+        } else if (j >= b.length || (i < a.length && lcs[i + 1][j] >= lcs[i][j + 1])) {
+          del += a[i++];
+        } else {
+          ins += b[j++];
+        }
+      }
+      flush();
+      return out.join('');
     }
 
     function renderInlineAiDiff(task) {
       if (!task) return;
+      const popup = document.getElementById('inlineAiPopup');
+      const hidden = popup.classList.contains('hidden');
+      if (activeScopedEditId && task.edit_id !== activeScopedEditId) return;
+      // An answer for a mini chat the author already closed stays closed.
+      if (!activeScopedEditId && task.history && task.status !== 'ready') return;
+      const state = [task.edit_id, task.status, task.error, task.explanation].join('|');
+      if (state === inlineAiShown) return;
+      inlineAiShown = state;
       activeScopedEditId = task.edit_id;
-      document.getElementById('inlineAiPopup').classList.remove('hidden');
-      document.getElementById('inlineAiScopeBadge').textContent =
-        `🔒 Locked: ${task.file_path}:L${task.start_line}-L${task.end_line}`;
-      document.getElementById('inlineAiStatusRow').classList.add('hidden');
-      document.getElementById('inlineAiExplanation').textContent =
-        task.explanation || 'AI proposed a hard-locked scoped revision:';
-
-      const diffLines = (task.unified_diff || '').split('\n');
-      document.getElementById('inlineAiDiffBox').innerHTML = diffLines.map(line => {
-        if (line.startsWith('+') && !line.startsWith('+++')) {
-          return `<div class="bg-emerald-950/60 text-emerald-300 px-2 py-0.5 rounded">${escHtml(line)}</div>`;
-        }
-        if (line.startsWith('-') && !line.startsWith('---')) {
-          return `<div class="bg-rose-950/60 text-rose-300 px-2 py-0.5 rounded">${escHtml(line)}</div>`;
-        }
-        return `<div class="text-zinc-500 px-2 py-0.5">${escHtml(line)}</div>`;
-      }).join('');
-      document.getElementById('inlineAiDiffSection').classList.remove('hidden');
-      if (task.status === 'accepted') {
-        openFile(task.file_path);
-        refreshPdf();
-        showToast(`Auto-applied scoped edit ${task.edit_id}!`);
+      if (hidden) {  // a proposal an agent sent over MCP
+        activeInlineSelection = { ...task, exact_latex: task.original_latex };
+        document.getElementById('inlineAiLog').innerHTML = '';
+        popup.classList.remove('hidden');
+        placeInlineAiPopup(activeInlineSelection);
       }
+      document.getElementById('inlineAiScopeBadge').textContent =
+        `${task.file_path} L${task.start_line}-L${task.end_line}`;
+      document.getElementById('inlineAiOriginalPreview').classList.add('hidden');
+      document.getElementById('inlineAiPresets').classList.add('hidden');
+      setInlineAiBusy(false);
+      const section = document.getElementById('inlineAiDiffSection');
+      if (task.error) {
+        addInlineAiBubble('error', task.error);
+        section.classList.add('hidden');
+      } else if (task.proposed_latex === null || task.proposed_latex === undefined) {
+        addInlineAiBubble('agent', task.explanation);
+        section.classList.add('hidden');
+      } else if (task.status === 'accepted') {
+        closeAppliedScopedEdit(task, true);
+        return;
+      } else if (task.status === 'ready') {
+        addInlineAiBubble('agent', task.explanation || 'Proposed change:');
+        document.getElementById('inlineAiDiffBox').innerHTML =
+          selectionDiffHtml(task.original_latex, task.proposed_latex);
+        section.classList.remove('hidden');
+      }
+      scrollInlineAi();
+    }
+
+    async function closeAppliedScopedEdit(task, recompile) {
+      activeScopedEditId = null;  // applied: closing must not reject it
+      closeInlineAiPopup();
+      await openFile(task.file_path);
+      if (recompile) {
+        await saveAndCompile();
+      }
+      showToast(`Applied to ${task.file_path}:L${task.start_line}-L${task.end_line}`);
     }
 
     async function acceptScopedEdit(recompile = true) {
       if (!activeScopedEditId) return;
+      // Typing done while the agent worked is kept; a change to these lines is refused.
+      if (!await saveBeforeScopedEdit(activeInlineSelection?.file_path)) return;
       const res = await fetch(`/api/ide/scoped-edit/${activeScopedEditId}/accept`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -2738,17 +2947,16 @@
         return showToast(err.detail || 'Could not apply scoped edit', true);
       }
       const data = await res.json();
+      activeScopedEditId = null;
       closeInlineAiPopup();
       await openFile(data.task.file_path);
       if (recompile) await refreshPdf();
-      showToast(`Applied scoped edit to ${data.task.file_path}:L${data.task.start_line}-L${data.task.end_line}!`);
+      showToast(`Applied to ${data.task.file_path}:L${data.task.start_line}-L${data.task.end_line}`);
     }
 
-    async function rejectScopedEdit() {
-      if (!activeScopedEditId) return closeInlineAiPopup();
-      await fetch(`/api/ide/scoped-edit/${activeScopedEditId}/reject`, { method: 'POST' });
+    function rejectScopedEdit() {
       closeInlineAiPopup();
-      showToast('Rejected scoped edit — file unchanged');
+      showToast('Rejected — file unchanged');
     }
 
     (function initInlineAiListeners() {
@@ -2862,11 +3070,7 @@
       const data = await res.json();
       document.getElementById('branchBadge').textContent = `branch: ${data.status.branch}`;
       document.getElementById('branchBadge').title = data.status.branch;  // it may be cut off
-      document.getElementById('gitSummary').innerHTML = `
-        <div>Branch: <strong class="text-slate-100">${escHtml(data.status.branch)}</strong> (${data.status.clean ? 'clean' : 'modified'})</div>
-        <div>Modified: ${escHtml(data.status.modified.join(', ')) || 'none'}</div>
-        <div>Untracked: ${escHtml(data.status.untracked.join(', ')) || 'none'}</div>
-      `;
+      renderGitCard(data);
       document.getElementById('gitDiff').textContent = data.diff || '(working tree clean)';
       document.getElementById('gitLog').innerHTML = data.log
         .map(c => `<li><span class="text-emerald-400">${escHtml(c.sha)}</span> <span class="text-slate-500">${escHtml(c.date)}</span> ${escHtml(c.message)}</li>`)
@@ -2996,18 +3200,57 @@
       ).join('');
     }
 
-    async function gitCommit() {
+    function renderGitCard(data) {
+      const st = data.status, remote = data.remote || {};
+      const files = [...st.staged, ...st.modified, ...st.untracked].filter((f, i, all) => all.indexOf(f) === i);
+      const ahead = Number(remote.ahead || 0), behind = Number(remote.behind || 0);
+      document.getElementById('gitSummary').innerHTML =
+        `<div>Branch: <strong class="text-slate-100">${escHtml(st.branch)}</strong> (${st.clean ? 'clean' : files.length + ' changed'})</div>`;
+      document.getElementById('gitFiles').innerHTML = files.length
+        ? files.map(f => `<label class="flex items-center gap-2"><input type="checkbox" class="git-file accent-emerald-500" value="${escHtml(f)}" checked /> <span class="truncate">${escHtml(f)}</span></label>`).join('')
+        : '<div class="text-slate-500">Nothing to commit</div>';
+      let note = 'No remote: add an origin to push.';
+      if (remote.remote) {
+        note = ahead ? `${ahead} commit(s) not pushed` : 'Everything is pushed';
+        if (behind) note += `; ${behind} on GitHub not here yet (use Sync)`;
+      }
+      document.getElementById('gitPushNote').textContent = note;
+      const push = document.getElementById('btnGitPush');
+      push.textContent = ahead ? `Push (${ahead})` : 'Push';
+      push.disabled = !remote.remote || !ahead;
+    }
+
+    function gitError(detail) {
+      return typeof detail === 'string' ? detail : 'Git failed';
+    }
+
+    async function gitCommit(push) {
       const message = document.getElementById('commitMessage').value.trim();
       if (!message) return showToast('Enter a commit message', true);
-      const push = document.getElementById('pushGithubCheck').checked;
+      const boxes = [...document.querySelectorAll('#gitFiles .git-file')];
+      const picked = boxes.filter(b => b.checked).map(b => b.value);
+      if (boxes.length && !picked.length) return showToast('Choose at least one file', true);
+      const body = { message, push };
+      if (boxes.length && picked.length < boxes.length) body.paths = picked;
       const res = await fetch('/api/git/commit', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ message, push }),
+        body: JSON.stringify(body),
       });
-      if (!res.ok) return showToast('Git commit failed', true);
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) return showToast(gitError(data.detail), true);
       document.getElementById('commitMessage').value = '';
-      showToast('Git commit completed');
+      if (!data.commit) showToast('Nothing to commit');
+      else if (data.push_error) showToast(`Committed ${data.commit}, but the push failed: ${data.push_error}`, true);
+      else showToast(data.pushed ? `Committed ${data.commit} and pushed` : `Committed ${data.commit}`);
+      loadGitStatus();
+    }
+
+    async function gitPush() {
+      const res = await fetch('/api/git/push', { method: 'POST' });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) return showToast(gitError(data.detail), true);
+      showToast(`Pushed ${data.branch} to origin`);
       loadGitStatus();
     }
 
@@ -3403,6 +3646,13 @@
       if (bibEntriesCache.length) {
         const keep = selectedBibEntry && bibEntriesCache.find(e => e.cite_key === selectedBibEntry.cite_key);
         selectBibEntry(keep || bibEntriesCache[0]);
+      } else {
+        // An empty file has nothing to act on; do not keep the last file's entry selected.
+        selectedBibEntry = null;
+        document.getElementById('bibDetailTitle').textContent = 'No reference selected';
+        document.getElementById('bibDetailMeta').textContent = '';
+        document.getElementById('bibDetailLinks').innerHTML = '';
+        document.getElementById('bibRawEditor').value = '';
       }
     }
 
@@ -3590,11 +3840,10 @@
     let selectedAgentSessionId = null;
     let ptySocket = null;
     let ptyTerm = null;
+    let ptyInputSub = null;  // one input listener at a time, or each key is sent once per connection
     let activePtyId = null;
     let pendingAttachments = [];
     let currentRemoteUrl = '';
-    let modelPool = [];
-    let activeModelFilter = 'all';
 
     function providerMeta(provider) {
       if (provider === 'agy') {
@@ -3605,95 +3854,6 @@
       }
       return { icon: '✦', name: 'Claude', text: 'text-[#f2a68d]', dot: 'bg-[#d97757]', pill: 'bg-[#2a1f1a] border-[#d97757]/50 text-[#f2a68d]' };
     }
-
-    async function loadModelPool(forceRefresh = false) {
-      if (!forceRefresh && modelPool.length) return;
-      const btn = document.getElementById('btnSyncModelPool');
-      if (btn && forceRefresh) btn.textContent = '↻ Syncing...';
-      const res = await fetch(`/api/agent/models${forceRefresh ? '?refresh=true' : ''}`);
-      if (btn) btn.textContent = '↻ Sync Live';
-      if (!res.ok) return;
-      const data = await res.json();
-      modelPool = data.models || [];
-      renderModelPool();
-      const srcEl = document.getElementById('modelPoolSources');
-      if (srcEl && data.providers) {
-        const p = data.providers;
-        const badge = (label, info) => {
-          const live = info && info.source !== 'offline_default';
-          return `<span class="${live ? 'text-emerald-400' : 'text-zinc-500'}">${label}: ${escHtml(info?.source || 'offline')}</span>`;
-        };
-        const ts = (data.fetched_at || '').slice(11, 19);
-        srcEl.innerHTML = `<span class="flex flex-wrap gap-2">${badge('Claude', p.claude)}${badge('Agy', p.agy)}${badge('Codex', p.codex)}</span><span class="font-mono text-zinc-500">${ts}Z</span>`;
-      }
-      if (forceRefresh) showToast(`Synced ${modelPool.length} models from providers`);
-    }
-
-    function toggleModelPoolPopover() {
-      const pop = document.getElementById('modelPoolPopover');
-      pop.classList.toggle('hidden');
-      if (!pop.classList.contains('hidden')) {
-        loadModelPool(false).then(() => renderModelPool());
-      }
-    }
-
-    function filterModelPool(provider) {
-      activeModelFilter = provider;
-      document.querySelectorAll('[data-pool-tab]').forEach(btn => {
-        const isSel = btn.getAttribute('data-pool-tab') === provider;
-        btn.classList.toggle('bg-zinc-700', isSel);
-        btn.classList.toggle('bg-zinc-900', !isSel);
-      });
-      renderModelPool();
-    }
-
-    function renderModelPool() {
-      const list = document.getElementById('modelPoolList');
-      if (!list) return;
-      const currentId = document.getElementById('activeChatModelId').value;
-      const filtered = activeModelFilter === 'all'
-        ? modelPool
-        : modelPool.filter(m => m.provider === activeModelFilter);
-      list.innerHTML = filtered.map(m => {
-        const pm = providerMeta(m.provider);
-        const sel = m.id === currentId;
-        return `<button type="button" data-model-id="${escHtml(m.id)}" onclick="selectPoolModel(${jsArg(m.id)})" class="w-full text-left p-2.5 rounded-xl border transition flex items-start gap-2.5 ${
-          sel ? 'bg-[#25252d] border-zinc-500' : 'bg-[#131317] hover:bg-[#1e1e25] border-zinc-800/80'
-        }">
-          <span class="mt-0.5 text-sm ${pm.text}">${pm.icon}</span>
-          <div class="flex-1 min-w-0">
-            <div class="flex items-center justify-between gap-2">
-              <span class="text-xs font-semibold text-zinc-100">${escHtml(m.label)}</span>
-              <span class="text-[10px] px-1.5 py-0.5 rounded border ${pm.pill}">${escHtml(m.tier)}</span>
-            </div>
-            <div class="text-[11px] text-zinc-400 mt-0.5 leading-snug">${escHtml(m.best_for)}</div>
-          </div>
-        </button>`;
-      }).join('');
-    }
-
-    function selectPoolModel(modelId) {
-      const found = modelPool.find(m => m.id === modelId);
-      if (!found) return;
-      const pm = providerMeta(found.provider);
-      document.getElementById('activeChatAgentSelect').value = found.provider;
-      document.getElementById('activeChatModelId').value = found.id;
-      document.getElementById('activeModelIcon').textContent = pm.icon;
-      document.getElementById('activeModelIcon').className = pm.text;
-      document.getElementById('activeModelLabel').textContent = found.label;
-      document.getElementById('activeModelTier').textContent = found.tier;
-      document.getElementById('modelPoolPopover').classList.add('hidden');
-      renderModelPool();
-      showToast(`Selected model: ${found.label} (${found.cli} CLI)`);
-    }
-
-    document.addEventListener('click', (e) => {
-      const pop = document.getElementById('modelPoolPopover');
-      const btn = document.getElementById('btnModelPoolPicker');
-      if (pop && !pop.classList.contains('hidden') && !pop.contains(e.target) && !btn.contains(e.target)) {
-        pop.classList.add('hidden');
-      }
-    });
 
     // For values inside inline handlers: HTML escaping alone is undone before the JS runs.
     function jsArg(value) {
@@ -3994,7 +4154,6 @@
     }
 
     async function loadAgentSessions(autoSelect = true) {
-      loadModelPool();
       loadActiveRemotesHub();
       const agent = document.getElementById('agentFilterSelect').value;
       const hasCommit = document.getElementById('agentHasCommitCheck').checked;
@@ -4034,9 +4193,47 @@
       if (autoSelect && !selectedAgentSessionId && sessions.length) selectAgentSession(sessions[0].id);
     }
 
+    const undoneChanges = new Set();
+
+    function renderChangeCard(change) {
+      const undone = change.undone || undoneChanges.has(change.change_id);
+      const line = text => {
+        const tone = text.startsWith('+') && !text.startsWith('+++') ? 'bg-emerald-950/60 text-emerald-300'
+          : text.startsWith('-') && !text.startsWith('---') ? 'bg-rose-950/60 text-rose-300' : 'text-zinc-500';
+        return `<div class="px-2 ${tone}">${escHtml(text) || '&nbsp;'}</div>`;
+      };
+      const refused = (change.refused || []).map(p => `<div class="px-3 py-1 text-amber-300">Not allowed, put back: ${escHtml(p)}</div>`).join('');
+      return `<div class="w-full rounded-xl border border-zinc-700 overflow-hidden text-[11px]">
+        ${change.files.map(f => `<details open><summary class="cursor-pointer px-3 py-1.5 bg-[#1c1c21] font-mono text-zinc-200">${escHtml(f.path)}</summary>
+          <div class="max-h-60 overflow-auto font-mono whitespace-pre-wrap break-words bg-[#0b0b0e] py-1">${f.diff.split('\n').map(line).join('')}</div></details>`).join('')}
+        ${refused}
+        <div class="flex items-center justify-between gap-2 px-3 py-1.5 bg-[#101015] border-t border-zinc-800">
+          <span class="text-zinc-400">${undone ? 'Undone.' : 'Applied to the files.'}</span>
+          ${undone || !change.files.some(f => f.undoable) ? '' : `<button type="button" data-undo="${escHtml(change.change_id)}" onclick="undoChatChange(${jsArg(change.change_id)})" class="px-3 py-1 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-200 font-medium">↶ Undo</button>`}
+        </div>
+      </div>`;
+    }
+
+    async function undoChatChange(changeId) {
+      const res = await fetch(`/api/chat/changes/${changeId}/undo`, { method: 'POST' });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) return showToast(data.detail || 'Could not undo', true);
+      undoneChanges.add(changeId);
+      if (selectedAgentSessionId) await selectAgentSession(selectedAgentSessionId);
+      await reloadChangedFile(data.files.map(f => f.path));
+      showToast('Undone');
+    }
+
+    // The editor must not keep, and later save, the text from before a change on disk.
+    async function reloadChangedFile(paths) {
+      await loadFiles();
+      if (currentFile && paths.includes(currentFile)) await openFile(currentFile);
+    }
+
     function renderAttachmentChips(attachments) {
       if (!attachments || !attachments.length) return '';
       return `<div class="flex flex-wrap gap-2 mb-2.5">${attachments.map(a => {
+        if (a.change_id) return renderChangeCard(a);
         if (a.is_image && a.url) {
           return `<img src="${escHtml(a.url)}" alt="${escHtml(a.original_name || a.filename)}" onclick="openImageLightbox(${jsArg(a.url)})" class="h-24 max-w-[200px] object-cover rounded-xl border border-zinc-700/80 cursor-zoom-in hover:opacity-90 transition" />`;
         }
@@ -4138,8 +4335,8 @@
       }
       document.getElementById('agentDetailLinks').innerHTML = links.join('');
       document.getElementById('agentCommitDiffBox').classList.add('hidden');
-      const waitingEl = document.getElementById('chatEngineWaiting');
-      if (waitingEl) waitingEl.classList.add('hidden');
+      if (messages.length && messages[messages.length - 1].role === 'assistant') chatWaiting.delete(id);
+      showChatWaiting(id);
 
       const avatarBadge = `<div class="w-7 h-7 rounded-full border flex items-center justify-center text-xs shrink-0 ${pm.pill}">${pm.icon}</div>`;
       const speakerLabel = s.model_name ? `${pm.name} · ${s.model_name}` : pm.name;
@@ -4216,7 +4413,6 @@
       loadAgentSessions(false);
     }
 
-    let currentPinnedFiles = [];
 
     function switchInspectorTab(mode) {
       const isProc = mode === 'processes';
@@ -4361,58 +4557,12 @@
       }
     }
 
-    function renderPinnedFiles() {
-      const el = document.getElementById('ctxPinnedList');
-      if (!el) return;
-      el.innerHTML = currentPinnedFiles.length
-        ? currentPinnedFiles.map((f, idx) =>
-            `<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-[#101014] border border-zinc-700 text-[11px] font-mono text-zinc-200">
-              <span>@${escHtml(f)}</span>
-              <button type="button" onclick="removePinnedFile(${idx})" class="text-zinc-500 hover:text-rose-400">✕</button>
-            </span>`
-          ).join('')
-        : '<span class="text-zinc-600 text-[11px]">Pin files like main.tex or skills/ieee_conference.md</span>';
-    }
-
-    async function addPinnedFile() {
-      if (!selectedAgentSessionId) return showToast('Select a session first', true);
-      const inp = document.getElementById('ctxPinInput');
-      const val = inp.value.trim();
-      if (!val) return;
-      const next = [...new Set([...currentPinnedFiles, val])];
-      const res = await fetch(`/api/agent/sessions/${selectedAgentSessionId}/pins`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ pinned_files: next }),
-      });
-      if (!res.ok) return showToast('Failed to pin file', true);
-      inp.value = '';
-      currentPinnedFiles = next;
-      renderPinnedFiles();
-      showToast(`Pinned @${val}`);
-    }
-
-    async function removePinnedFile(idx) {
-      if (!selectedAgentSessionId) return;
-      const next = currentPinnedFiles.filter((_, i) => i !== idx);
-      const res = await fetch(`/api/agent/sessions/${selectedAgentSessionId}/pins`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ pinned_files: next }),
-      });
-      if (res.ok) {
-        currentPinnedFiles = next;
-        renderPinnedFiles();
-      }
-    }
-
-    async function compactCurrentSession(useEditorText = false) {
+    async function compactCurrentSession() {
       if (!selectedAgentSessionId) return showToast('Select a session to compact', true);
-      const summary = useEditorText ? document.getElementById('ctxSummaryInput').value.trim() : '';
       const res = await fetch(`/api/agent/sessions/${selectedAgentSessionId}/compact`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ summary: summary || null, pinned_files: currentPinnedFiles }),
+        body: JSON.stringify({}),
       });
       if (!res.ok) return showToast('Failed to compact session', true);
       showToast('Session context compacted cleanly!');
@@ -4538,7 +4688,11 @@
       }
       const query = val.trim().toLowerCase();
       const provider = document.getElementById('activeChatAgentSelect').value || 'claude';
-      const list = NATIVE_SLASH_COMMANDS[provider] || NATIVE_SLASH_COMMANDS.claude;
+      const list = [
+        { cmd: '/ask', desc: 'Only answer: the agent reads the paper and changes nothing' },
+        { cmd: '/fix', desc: 'Let the agent edit the paper, then show the diff with Undo' },
+        ...(NATIVE_SLASH_COMMANDS[provider] || NATIVE_SLASH_COMMANDS.claude),
+      ];
       const matches = list.filter(c => c.cmd.toLowerCase().startsWith(query));
       if (!matches.length) {
         menu.classList.add('hidden');
@@ -4546,7 +4700,7 @@
       }
       menu.innerHTML =
         `<div class="px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wider text-zinc-500 flex items-center justify-between">` +
-          `<span>Native ${escHtml(provider)} CLI Commands (Passthrough)</span>` +
+          `<span>LeafGit and native ${escHtml(provider)} CLI commands</span>` +
           `<span class="font-mono text-zinc-600">Esc to close</span>` +
         `</div>` +
         matches.map(c => `
@@ -4604,6 +4758,8 @@
         return;
       }
       const content = rawText;
+      // `/fix` edits files on disk: what is in the editor must be there first.
+      if (/^\/fix\b/i.test(content) && currentFile && !await saveBeforeScopedEdit(currentFile)) return;
       const agent = document.getElementById('activeChatAgentSelect').value || 'claude';
       const modelId = document.getElementById('activeChatModelId').value || null;
 
@@ -4638,34 +4794,57 @@
           role: 'user',
           content: content || '(Attached files)',
           attachments: attachmentsToSend,
-          pty_session_id: activePtyId,
+          pty_session_id: content.startsWith('/') && !/^\/(ask|fix)\b/i.test(content) ? activePtyId : null,
         }),
       });
       if (!res.ok) return showToast('Failed to send message', true);
       const saved = await res.json();
 
-      // Dispatch to 2-way native CLI bridge (agent CLI) when PTY is not attached
-      if (!saved.forwarded_to_pty && content) {
-        await fetch('/api/remote-sync/dispatch', {
+      const sessionId = selectedAgentSessionId;
+      if (!saved.forwarded_to_pty) {
+        const refs = attachmentsToSend.map(a => a.rel_path && `@${a.rel_path}`).filter(Boolean);
+        const sent = await fetch('/api/remote-sync/dispatch', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             provider: agent,
             session_uid: currentSessionUid || '',
             model_name: modelId,
-            prompt: content,
+            prompt: [content || 'See the attached files.', ...refs].join(' '),
+            run: true,
+            session_id: sessionId,
           }),
-        }).catch(() => {});
+        }).catch(() => null);
+        if (!sent || !sent.ok) return showToast(`Could not start ${agent}`, true);
+        chatWaiting.set(sessionId, agent);
+        pollChatReply(sessionId);
       }
-      await selectAgentSession(selectedAgentSessionId);
+      await selectAgentSession(sessionId);
+      if (saved.forwarded_to_pty) showToast('Sent to the live terminal — read the answer there');
+    }
+
+    const chatWaiting = new Map();  // chat id -> agent still working on it
+
+    function showChatWaiting(id) {
       const waitingEl = document.getElementById('chatEngineWaiting');
-      const waitingLbl = document.getElementById('chatEngineWaitingLabel');
-      if (waitingEl && waitingLbl) {
-        waitingLbl.textContent = saved.forwarded_to_pty
-          ? `Sent to live ${activePtyId} CLI terminal — streaming response...`
-          : `Dispatched to native ${agent} CLI — waiting for real-time reply...`;
-        waitingEl.classList.remove('hidden');
+      if (!waitingEl) return;
+      const agent = chatWaiting.get(id);
+      waitingEl.classList.toggle('hidden', !agent);
+      if (agent) document.getElementById('chatEngineWaitingLabel').textContent = `${agent} is working…`;
+    }
+
+    // The WebSocket normally brings the reply first; this covers a dropped connection.
+    async function pollChatReply(id) {
+      const res = await fetch(`/api/agent/sessions/${id}`).catch(() => null);
+      if (res && res.ok) {
+        const messages = (await res.json()).messages || [];
+        if (messages.length && messages[messages.length - 1].role === 'assistant') {
+          chatWaiting.delete(id);
+          if (selectedAgentSessionId === id) await selectAgentSession(id);
+          return;
+        }
       }
+      if (chatWaiting.has(id)) setTimeout(() => pollChatReply(id), 2000);
     }
 
     function openRemoteConnectModal(provider) {
@@ -4788,12 +4967,13 @@
       ptySocket.onopen = () => {
         badge.textContent = `live: ${cmd}`;
         badge.className = 'text-[10px] px-2 py-0.5 rounded-full bg-emerald-950 text-emerald-300 border border-emerald-700/70';
-        document.getElementById('chatForwardPtyHint').textContent = `Live -> ${cmd} PTY`;
+        document.getElementById('chatForwardPtyHint').textContent = `/commands -> ${cmd} terminal`;
         // The shell must wrap at the width the terminal really has.
         ptySocket.send(JSON.stringify({ type: 'resize', cols: ptyTerm?.cols || 80, rows: ptyTerm?.rows || 24 }));
         if (useXterm && ptyTerm) {
           ptyTerm.focus();
-          ptyTerm.onData(d => { if (ptySocket && ptySocket.readyState === 1) ptySocket.send(d); });
+          if (ptyInputSub) ptyInputSub.dispose();
+          ptyInputSub = ptyTerm.onData(d => { if (ptySocket && ptySocket.readyState === 1) ptySocket.send(d); });
         }
       };
       ptySocket.onmessage = (e) => {
@@ -5081,16 +5261,19 @@
       await openReviewMatrix(activeReviewFile);
     }
 
+    // Runs as `/fix` in the chat, where the change can be read and undone.
     async function autoFixReviewItem(itemId) {
       if (!activeReviewFile) return;
-      const provider = document.getElementById('activeChatAgentSelect')?.value || 'claude';
-      const res = await fetch(`/api/reviews/${encodeURIComponent(activeReviewFile)}/auto-fix`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ item_id: itemId || null, provider }),
-      });
-      if (!res.ok) return showToast('Failed to dispatch /leafgit-revise', true);
-      showToast(`Dispatched ${itemId || activeReviewFile} to ${provider} via /leafgit-revise!`);
+      const res = await fetch(`/api/reviews/${encodeURIComponent(activeReviewFile)}/matrix`).catch(() => null);
+      const rows = res && res.ok ? (await res.json()).rows : [];
+      const row = rows.find(r => r.item_id === itemId);
+      const comment = row ? Object.entries(row).filter(([k]) => /comment|concern|text|issue/i.test(k)).map(([, v]) => v).join(' ') : '';
+      switchTab('agents');
+      await loadAgentSessions();
+      document.getElementById('chatComposerInput').value =
+        `/fix Revise the paper to address reviewer comment ${itemId || '(all)'} in .paper_materials/reviews/${activeReviewFile}` +
+        `${comment ? `: "${comment}"` : ''}. If it needs experiments or data the paper does not have, change nothing and say so.`;
+      await sendChatMessage();
     }
 
     async function exportRebuttalLetter() {
@@ -6193,7 +6376,7 @@
       ws.onmessage = (msg) => {
         const ev = JSON.parse(msg.data);
         appendEvent(ev);
-        if (ev.event_type === 'scoped_edit_ready' && ev.payload) {
+        if (['scoped_edit_ready', 'scoped_edit_answered', 'scoped_edit_failed'].includes(ev.event_type) && ev.payload) {
           renderInlineAiDiff(ev.payload);
           loadAgentProcesses();
         } else if (
@@ -6204,6 +6387,7 @@
           loadAgentSessions(false);
           loadActiveRemotesHub();
           loadAgentProcesses();
+          if (ev.payload && ev.payload.changed && ev.payload.changed.length) reloadChangedFile(ev.payload.changed);
           const targetId = ev.payload && ev.payload.session_id;
           if (targetId && (selectedAgentSessionId === targetId || !selectedAgentSessionId)) {
             selectAgentSession(targetId);

@@ -159,6 +159,69 @@ RPM do CI build (`dev` 6d8e476), cài trong hai container.
 
 Còn mở (mức C): ở trang server rộng 1400 px, tên nhánh bị cắt còn vài chữ và chữ "LeafGit" bị ẩn; tab Issues hiện khung PDF trắng khi chưa biên dịch.
 
+## 3g. Bản phát hành 1.11.0 (2026-12-09)
+
+`leafgit-1.11.0-1.noarch.rpm`, sha256 `19584f134c33ff45a75e5d6b51f85a80a7b57201b58fd97fa027bd85b797dc1c`. Hai container podman: hạ về 1.10.0 rồi nâng bằng chính `lgit update`.
+
+| Kiểm | Kết quả |
+|---|---|
+| `lgit update` 1.10.0 → 1.11.0 (`--no-tex --no-plugins`) ở cả hai máy; `rpm -V` sạch | Đạt |
+| Nối laptop ↔ PC; PC trả 401 khi không có token; cổng trung chuyển trả 403 với Host/Origin lạ | Đạt |
+| Giết phiên SSH phía PC: trả 502 rồi tự nối lại | Đạt |
+| Terminal trên PC không thấy token; mở lại trang vẫn thấy output sinh ra lúc rời đi | Đạt |
+| `lgit new` ba template: biên dịch được; trùng tên bị từ chối | Đạt |
+| Ticket: tạo, nộp qua MCP, `approve` không có terminal bị từ chối, duyệt trong terminal; `write_latex_file` không ghi được ticket | Đạt |
+| `export-rebuttal --with-latexdiff`: hai file `.tex` biên dịch được, `repo check` không báo | Đạt |
+| Web qua cổng trung chuyển: New Project, Issues, HTML trong ticket không chạy | Đạt |
+| `dnf remove`: hết `/usr/lib/leafgit`, `/var/lib/leafgit`, `/usr/bin/lgit`; cấu hình trong home còn nguyên | Đạt |
+| Tài khoản thật (RPM giải nén, không cài; config riêng): `lgit new --from-overleaf` project thử, biên dịch được; ID bịa bị từ chối | Đạt |
+
+Không kiểm lại trên bản này: hỏi đồng ý khi cập nhật plugin (cả hai plugin đang mới nhất; mã không đổi so với 1.10.0, đã kiểm ở 3e); sync Overleaf/NotebookLM với tài khoản thật (đã kiểm ở 3e).
+
+Chưa kiểm: hai máy vật lý, Tailscale/ZeroTier thật, đăng nhập Firefox thật cho server, laptop ngủ thật; bản cài trên toolbox của tác giả (cần mật khẩu sudo).
+
+## 3h. Bản cài 1.11.0 trên toolbox của tác giả (2026-12-09)
+
+| Kiểm | Kết quả |
+|---|---|
+| `rpm -V`, `lgit info`, `auth status`, `status`, `repo check`, `compile`, `plugin list`, `serve status`, `connect list`, `issue list`, `update --check`, `nlm status`, `skills list` | Đạt |
+| Playwright: tám tab của Web IDE, không lỗi JavaScript hay HTTP | Đạt |
+| Chat ở tab Sessions | **Lỗi Q42** |
+| Bôi đen → AI sửa | **Lỗi Q43** |
+
+| Mã | Mức | Mô tả | Trạng thái |
+|---|---|---|---|
+| Q42 | B | Chat không bao giờ có câu trả lời: tin nhắn vào hàng đợi mà không tiến trình nào đọc | Đã sửa trên `dev`, chưa phát hành |
+| Q43 | B | Sửa đoạn bôi đen đứng mãi ở trạng thái chờ, cùng nguyên nhân; chat hiện cả lệnh nội bộ | Đã sửa trên `dev`, chưa phát hành |
+
+Kiểm bản sửa từ mã nguồn (cổng riêng, bài tạm) với `claude` thật: đề xuất sau vài giây, yêu cầu tiếp, hỏi không sửa, **Approve** mới ghi file, **Reject** không đổi file, chat trả lời và nhớ lượt trước. `agy` và `codex` chỉ kiểm bằng bản giả.
+
+## 3i. Ma trận kiểm thử tự động và agent eval (2026-12-09, trên `dev`)
+
+Ma trận sinh từ mã nguồn và đo độ bao phủ bằng cách chạy: mỗi lệnh `lgit`, route HTTP, công cụ MCP và handler `on*`/listener của trang đều phải có ít nhất một ca chạm tới, nếu không thì job fail. Chi tiết và danh sách ca: [TEST_MATRIX.md](TEST_MATRIX.md). Chạy: `python tests/qa/run_matrix.py --out matrix-report --doc docs/TEST_MATRIX.md` (CI: job `test-matrix`). Agent eval bằng coder_eval nằm ở `tests/evals/` (job `agent-evals`, chỉ chạy `plan` trừ khi kích hoạt tay).
+
+| Bề mặt | Ca | Lỗi | Thiếu |
+|---|---|---|---|
+| CLI (`lgit`, tiến trình thật) | 214 | 0 | 0 |
+| HTTP, WebSocket, MCP | 418 | 0 | 0 |
+| Web IDE (Playwright) | 274 | 0 | 0 |
+
+"100%" nghĩa là mọi mục đã liệt kê đều được chạy; phần ngoài phạm vi (tài khoản thật, Firefox của host, `sudo`, nối hai máy, agent thật) nằm trong mục "NOT_COVERED" của TEST_MATRIX.md.
+
+### Phạm vi của "100%" (đo được, không phải lời hứa)
+
+| Lớp | Đo bằng | Kết quả (2026-12-09) |
+|---|---|---|
+| Dòng mã của `leafgit/` | `pytest` (cổng 100%) | 100% (10589 dòng) |
+| Nhánh `if`/vòng lặp của `leafgit/` | `pytest --cov-branch` | 99%: còn 88 nhánh chưa có test (chủ yếu nhánh "bỏ qua vòng lặp" và thoát hàm; nhiều nhất ở `model_pool.py`, `web/app.py`, `bib_manager.py`, `cli.py`). Chưa đưa vào cổng CI |
+| Lệnh CLI, route HTTP/WS, công cụ MCP, handler của trang | `tests/qa/run_matrix.py` | 100% mục được chạm ít nhất một lần, có ca thành công và ca từ chối |
+| Dịch vụ ngoài (Firefox host, `zenity`, `sudo dnf`, `ssh`, `gh`) | `tests/test_desktop.py`, `test_updates.py`, `test_plugins.py`, `test_remote.py`, bản giả trong sandbox | Chạy với bản giả, không chạy thật |
+| Tài khoản thật (GitHub, Overleaf, NotebookLM) | Kiểm tay có chỉ định ở mục 3b, 3c, 3e | Chỉ trên project/notebook thử |
+| Agent thật | `tests/evals/` (đã chạy tay với `claude`: 9/9 bài sản phẩm, 4/4 MCP; kích hoạt skill chưa ổn định) | CI chỉ chạy `plan` |
+| Nối hai máy thật qua SSH | Chưa kiểm | Cần laptop thật |
+
+Không có phép đo nào chứng minh "không sót tổ hợp thao tác nào"; các nhánh chưa phủ ở trên là việc tiếp theo.
+
 ## 4. Lỗi
 
 Mức: A = mất dữ liệu hoặc lỗ hổng, B = tính năng hỏng, C = khó hiểu hoặc hiển thị. Đã sửa nghĩa là sửa trong 1.9.0 kèm test, **chưa** kiểm lại trên bản cài.
@@ -202,6 +265,17 @@ Mức: A = mất dữ liệu hoặc lỗ hổng, B = tính năng hỏng, C = kh�
 | Q39 | Y01 | B | Thư mục `.agents/` của repo bị đồng bộ lên Overleaf, đồng tác giả đọc được ghi chú của agent | Sửa trong 1.10.0 |
 | Q40 | W01 | B | Cookie Overleaf đi qua tham số dòng lệnh khi đăng nhập, user khác trên máy đọc được | Sửa trong 1.10.0 |
 | Q41 | G02 | A | Cập nhật plugin chạy mã vừa tải trước khi hỏi, kể cả khi trả lời "no", ngay sau sudo (agent nhánh main tìm ra) | Sửa trong 1.10.0 |
+| Q44 | B | Ghi file qua `/api/file` mất dữ liệu: route không tồn tại, Web UI báo lưu thành công | Đã sửa trên `dev` |
+| Q45 | C | Mục "Open Live Model Pool" trong palette không làm gì (mã chết) | Đã gỡ trên `dev` |
+| Q46 | C | Nén phiên chat xóa các file đã ghim | Đã sửa trên `dev` |
+| Q47 | C | `bib normalize` với file không có trả 500 | Đã sửa trên `dev` (502/404 rõ ràng) |
+| Q48 | B | Công cụ MCP ghi được vào cấu hình LeafGit nằm trong bài | Đã sửa trên `dev` |
+| Q49 | C | Ngắt kết nối MCP SSE giữa chừng in traceback | Đã sửa trên `dev` |
+| Q50 | B | Terminal web: sau khi đổi qua lại claude/agy/codex/shell, mỗi phím gõ bị gửi nhiều lần | Đã sửa trên `dev` |
+| Q51 | C | Chọn file `.bib` rỗng vẫn giữ mục cũ được chọn (Delete/Sync tác động nhầm) | Đã sửa trên `dev` |
+| Q52 | B | Commit trong lúc Web UI làm mới trạng thái báo `index.lock` (git status giữ khóa) | Đã sửa trên `dev` (`--no-optional-locks`) |
+| Q53 | B | Thiếu nút commit riêng và push trên Web UI, thiếu `lgit git commit/push` | Đã thêm trên `dev` |
+| Q54 | C | `/api/git/commit` mặc định `push=true` | Đổi mặc định thành `false` trên `dev` |
 
 ### 4.2. Còn mở
 

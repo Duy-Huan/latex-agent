@@ -81,6 +81,8 @@ class PaperOrchestra:
 
     def save_outline(self, outline_json: dict[str, Any]) -> OrchestraState:
         """Step 1 (Outline Agent): persist structured JSON outline and advance stage."""
+        if not isinstance(outline_json, dict):
+            raise ValueError("The outline must be a JSON object.")
         state = self._load()
         state.outline_json = outline_json
         state.current_stage = "plotting_and_lit"

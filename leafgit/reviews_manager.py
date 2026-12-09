@@ -69,6 +69,9 @@ class ReviewsManager:
             raise ValueError(f"Unsafe review filename: {review_file}")
         return target
 
+    def review_exists(self, review_file: str) -> bool:
+        return self._safe_review_path(review_file).is_file()
+
     def _matrix_path(self, review_file: str) -> Path:
         p = self._safe_review_path(review_file)
         return self.reviews_dir / f"{p.stem}_matrix.json"
@@ -328,6 +331,9 @@ class ReviewsManager:
 
     def export_rebuttal_letter(self, review_files: list[str] | None = None) -> dict[str, str]:
         """Export publication-ready Point-by-Point Rebuttal Letter in Markdown and LaTeX."""
+        for name in review_files or []:
+            if not self.review_exists(name) and not self.get_matrix(name):
+                raise FileNotFoundError(f"No such review: {name}")
         self.reviews_dir.mkdir(parents=True, exist_ok=True)
         files = review_files or [item["name"] for item in self.list_reviews() if item["has_matrix"]]
         md_sections = ["# Point-by-Point Response to Reviewers\n"]

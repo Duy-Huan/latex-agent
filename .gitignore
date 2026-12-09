@@ -33,3 +33,5 @@ htmlcov/
 # Local config & secrets
 .env
 session.json
+matrix-report/
+eval-report/
