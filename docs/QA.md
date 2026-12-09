@@ -159,6 +159,27 @@ RPM do CI build (`dev` 6d8e476), cài trong hai container.
 
 Còn mở (mức C): ở trang server rộng 1400 px, tên nhánh bị cắt còn vài chữ và chữ "LeafGit" bị ẩn; tab Issues hiện khung PDF trắng khi chưa biên dịch.
 
+## 3g. Bản phát hành 1.11.0 (2026-12-09)
+
+`leafgit-1.11.0-1.noarch.rpm`, sha256 `19584f134c33ff45a75e5d6b51f85a80a7b57201b58fd97fa027bd85b797dc1c`. Hai container podman: hạ về 1.10.0 rồi nâng bằng chính `lgit update`.
+
+| Kiểm | Kết quả |
+|---|---|
+| `lgit update` 1.10.0 → 1.11.0 (`--no-tex --no-plugins`) ở cả hai máy; `rpm -V` sạch | Đạt |
+| Nối laptop ↔ PC; PC trả 401 khi không có token; cổng trung chuyển trả 403 với Host/Origin lạ | Đạt |
+| Giết phiên SSH phía PC: trả 502 rồi tự nối lại | Đạt |
+| Terminal trên PC không thấy token; mở lại trang vẫn thấy output sinh ra lúc rời đi | Đạt |
+| `lgit new` ba template: biên dịch được; trùng tên bị từ chối | Đạt |
+| Ticket: tạo, nộp qua MCP, `approve` không có terminal bị từ chối, duyệt trong terminal; `write_latex_file` không ghi được ticket | Đạt |
+| `export-rebuttal --with-latexdiff`: hai file `.tex` biên dịch được, `repo check` không báo | Đạt |
+| Web qua cổng trung chuyển: New Project, Issues, HTML trong ticket không chạy | Đạt |
+| `dnf remove`: hết `/usr/lib/leafgit`, `/var/lib/leafgit`, `/usr/bin/lgit`; cấu hình trong home còn nguyên | Đạt |
+| Tài khoản thật (RPM giải nén, không cài; config riêng): `lgit new --from-overleaf` project thử, biên dịch được; ID bịa bị từ chối | Đạt |
+
+Không kiểm lại trên bản này: hỏi đồng ý khi cập nhật plugin (cả hai plugin đang mới nhất; mã không đổi so với 1.10.0, đã kiểm ở 3e); sync Overleaf/NotebookLM với tài khoản thật (đã kiểm ở 3e).
+
+Chưa kiểm: hai máy vật lý, Tailscale/ZeroTier thật, đăng nhập Firefox thật cho server, laptop ngủ thật; bản cài trên toolbox của tác giả (cần mật khẩu sudo).
+
 ## 4. Lỗi
 
 Mức: A = mất dữ liệu hoặc lỗ hổng, B = tính năng hỏng, C = khó hiểu hoặc hiển thị. Đã sửa nghĩa là sửa trong 1.9.0 kèm test, **chưa** kiểm lại trên bản cài.
