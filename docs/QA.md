@@ -213,14 +213,14 @@ Ma trận sinh từ mã nguồn và đo độ bao phủ bằng cách chạy: m�
 | Lớp | Đo bằng | Kết quả (2026-12-09) |
 |---|---|---|
 | Dòng mã của `leafgit/` | `pytest` (cổng 100%) | 100% (10589 dòng) |
-| Nhánh `if`/vòng lặp của `leafgit/` | `pytest --cov-branch` | 99%: còn 88 nhánh chưa có test (chủ yếu nhánh "bỏ qua vòng lặp" và thoát hàm; nhiều nhất ở `model_pool.py`, `web/app.py`, `bib_manager.py`, `cli.py`). Chưa đưa vào cổng CI |
+| Nhánh `if`/vòng lặp của `leafgit/` | `pytest` (cổng 100%, `branch = true`) | 100% (2634 nhánh) từ 1.12.1; trước đó 88 nhánh chưa có test, đã bổ sung trong `tests/test_branches_{a,b,c}.py` |
 | Lệnh CLI, route HTTP/WS, công cụ MCP, handler của trang | `tests/qa/run_matrix.py` | 100% mục được chạm ít nhất một lần, có ca thành công và ca từ chối |
 | Dịch vụ ngoài (Firefox host, `zenity`, `sudo dnf`, `ssh`, `gh`) | `tests/test_desktop.py`, `test_updates.py`, `test_plugins.py`, `test_remote.py`, bản giả trong sandbox | Chạy với bản giả, không chạy thật |
 | Tài khoản thật (GitHub, Overleaf, NotebookLM) | Kiểm tay có chỉ định ở mục 3b, 3c, 3e | Chỉ trên project/notebook thử |
 | Agent thật | `tests/evals/` (đã chạy tay với `claude`: 9/9 bài sản phẩm, 4/4 MCP; kích hoạt skill chưa ổn định) | CI chỉ chạy `plan` |
 | Nối hai máy thật qua SSH | Chưa kiểm | Cần laptop thật |
 
-Không có phép đo nào chứng minh "không sót tổ hợp thao tác nào"; các nhánh chưa phủ ở trên là việc tiếp theo.
+Không có phép đo nào chứng minh "không sót tổ hợp thao tác nào": độ phủ dòng và nhánh chỉ cho biết mỗi nhánh được chạy ít nhất một lần.
 
 ## 4. Lỗi
 
@@ -275,7 +275,8 @@ Mức: A = mất dữ liệu hoặc lỗ hổng, B = tính năng hỏng, C = kh�
 | Q51 | C | Chọn file `.bib` rỗng vẫn giữ mục cũ được chọn (Delete/Sync tác động nhầm) | Đã sửa trên `dev` |
 | Q52 | B | Commit trong lúc Web UI làm mới trạng thái báo `index.lock` (git status giữ khóa) | Đã sửa trên `dev` (`--no-optional-locks`) |
 | Q53 | B | Thiếu nút commit riêng và push trên Web UI, thiếu `lgit git commit/push` | Đã thêm trên `dev` |
-| Q54 | C | `/api/git/commit` mặc định `push=true` | Đổi mặc định thành `false` trên `dev` |
+| Q54 | C | `/api/git/commit` mặc định `push=true` | Đổi mặc định thành `false` trong 1.12.0 |
+| Q55 | C | `/ws/pty` có nhánh thoát không thể xảy ra (`stop_event`) | Đã gỡ trong 1.12.1 |
 
 ### 4.2. Còn mở
 
