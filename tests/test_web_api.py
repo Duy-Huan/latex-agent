@@ -584,3 +584,14 @@ def test_folders_for_choosing_a_project(config_dir: Path, tmp_path: Path) -> Non
     assert client.get("/api/host/folders", params={"path": "relative"}).status_code == 400
     locked = TestClient(web_app_module.create_app(config_dir=config_dir, auth_token="t"))
     assert locked.get("/api/host/folders").status_code == 401
+
+
+def test_clean_endpoint_deletes_build_files(config_dir: Path, sample_git_repo: Path) -> None:
+    client = TestClient(web_app_module.create_app(config_dir=config_dir))
+    client.post("/api/projects", json={"name": "paper1", "local_path": str(sample_git_repo)})
+    (sample_git_repo / "main.aux").write_text("stale", encoding="utf-8")
+
+    done = client.post("/api/clean").json()
+
+    assert done["count"] == 1 and "main.aux" in done["removed"]
+    assert not (sample_git_repo / "main.aux").exists()

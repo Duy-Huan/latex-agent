@@ -489,3 +489,14 @@ def test_ps_cli_table_and_json(config_dir: Path, sample_git_repo: Path, tmp_path
     assert "no git" in res_table.output
     assert "missing" in res_table.output
     assert "linked" in res_table.output
+
+
+def test_clean_cli_deletes_build_files(config_dir: Path, sample_git_repo: Path) -> None:
+    runner.invoke(cli.app, ["project", "add", "paper1", str(sample_git_repo)])
+    (sample_git_repo / "main.aux").write_text("stale", encoding="utf-8")
+
+    res = runner.invoke(cli.app, ["clean"])
+
+    assert res.exit_code == 0, res.output
+    assert "removed main.aux" in res.output and "Deleted 1 build files" in res.output
+    assert not (sample_git_repo / "main.aux").exists()
