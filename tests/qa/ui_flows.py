@@ -398,6 +398,11 @@ def editor_and_pdf(ui: UI, paths: Paths) -> None:
         ui.has("#pdfZoomLabel", "85%")
         ui.click(ui.on("changeZoom(0.15)"))
         ui.has("#pdfZoomLabel", "100%")
+    with ui.case("PDF", "typing a page number goes to that page"):
+        page_box = ui.page.locator("#pdfPageInput")
+        page_box.fill("1")
+        page_box.dispatch_event("change")
+        ui.true("document.getElementById('pdfPageInput').value === '1'")
     label = lambda: ui.page.locator("#pdfZoomLabel").text_content() or ""  # noqa: E731
     with ui.case("PDF", "the zoom list: a percentage, fit page and fit width"):
         ui.page.select_option("#pdfZoomSelect", "2")
