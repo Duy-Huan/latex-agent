@@ -1,0 +1,68 @@
+{
+  "name": "leafgit",
+  "displayName": "LeafGit",
+  "description": "Read, review and sync a LaTeX paper through a running LeafGit server: files at any commit, changes with diff, history, branches, Sync now, compile, GitHub issues and pull requests.",
+  "version": "0.1.0",
+  "publisher": "leafgit",
+  "license": "MIT",
+  "engines": { "vscode": "^1.85.0" },
+  "categories": ["SCM Providers", "Other"],
+  "main": "./extension.js",
+  "activationEvents": ["onView:leafgit.files", "onUri", "onCommand:leafgit.refresh"],
+  "capabilities": {
+    "untrustedWorkspaces": { "supported": true }
+  },
+  "contributes": {
+    "viewsContainers": {
+      "activitybar": [{ "id": "leafgit", "title": "LeafGit", "icon": "media/leafgit.svg" }]
+    },
+    "views": {
+      "leafgit": [
+        { "id": "leafgit.files", "name": "Project files" },
+        { "id": "leafgit.changes", "name": "Changes" },
+        { "id": "leafgit.history", "name": "History" },
+        { "id": "leafgit.branches", "name": "Branches" },
+        { "id": "leafgit.github", "name": "GitHub" }
+      ]
+    },
+    "commands": [
+      { "command": "leafgit.refresh", "title": "LeafGit: Refresh", "icon": "$(refresh)" },
+      { "command": "leafgit.setToken", "title": "LeafGit: Set server token" },
+      { "command": "leafgit.clearToken", "title": "LeafGit: Forget server token" },
+      { "command": "leafgit.pickRef", "title": "LeafGit: Browse files at branch or commit", "icon": "$(git-branch)" },
+      { "command": "leafgit.openFile", "title": "LeafGit: Open file (read-only)" },
+      { "command": "leafgit.openChange", "title": "LeafGit: Open diff" },
+      { "command": "leafgit.showCommit", "title": "LeafGit: Show commit" },
+      { "command": "leafgit.switchBranch", "title": "LeafGit: Switch branch" },
+      { "command": "leafgit.newBranch", "title": "LeafGit: New branch" },
+      { "command": "leafgit.commit", "title": "LeafGit: Commit all changes", "icon": "$(check)" },
+      { "command": "leafgit.syncNow", "title": "LeafGit: Sync now (Git and Overleaf)", "icon": "$(sync)" },
+      { "command": "leafgit.compile", "title": "LeafGit: Compile", "icon": "$(play)" },
+      { "command": "leafgit.openPdf", "title": "LeafGit: Open PDF" },
+      { "command": "leafgit.openGitHub", "title": "LeafGit: Open item on GitHub" },
+      { "command": "leafgit.newIssue", "title": "LeafGit: New GitHub issue" },
+      { "command": "leafgit.newPull", "title": "LeafGit: New GitHub pull request" }
+    ],
+    "menus": {
+      "view/title": [
+        { "command": "leafgit.pickRef", "when": "view == leafgit.files", "group": "navigation" },
+        { "command": "leafgit.compile", "when": "view == leafgit.files", "group": "navigation" },
+        { "command": "leafgit.commit", "when": "view == leafgit.changes", "group": "navigation" },
+        { "command": "leafgit.syncNow", "when": "view == leafgit.changes", "group": "navigation" },
+        { "command": "leafgit.newBranch", "when": "view == leafgit.branches", "group": "navigation" },
+        { "command": "leafgit.newIssue", "when": "view == leafgit.github", "group": "navigation" },
+        { "command": "leafgit.refresh", "when": "view =~ /^leafgit\\./", "group": "navigation" }
+      ]
+    },
+    "configuration": {
+      "title": "LeafGit",
+      "properties": {
+        "leafgit.serverUrl": {
+          "type": "string",
+          "default": "http://127.0.0.1:8765",
+          "markdownDescription": "Address of the running LeafGit server (`lgit up`). The access token, if the server asks for one, is kept in VS Code's secret storage: run **LeafGit: Set server token**."
+        }
+      }
+    }
+  }
+}

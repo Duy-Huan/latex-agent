@@ -69,6 +69,10 @@ contents:
   - src: build/plugins/
     dst: /usr/lib/leafgit/plugins
     type: tree
+  # The VS Code extension (plain JavaScript): the server packages it as a .vsix on request.
+  - src: vscode-extension/
+    dst: /usr/lib/leafgit/vscode-extension
+    type: tree
   - src: packaging/lgit.py
     dst: /usr/lib/leafgit/lgit.py
     file_info:

@@ -949,6 +949,36 @@
         <ul id="gitWorktreeList" class="bg-slate-950 border border-slate-800 rounded-lg p-2.5 space-y-1 text-xs font-mono max-h-72 overflow-y-auto"></ul>
       </div>
     </div>
+
+    <!-- gitsync: VS Code extension card -->
+    <div id="gitsyncVscodeCard" class="bg-slate-900 border border-slate-800 rounded-xl p-4 space-y-3">
+      <div class="flex items-center justify-between flex-wrap gap-2">
+        <h3 class="text-sm font-semibold text-sky-400">🧩 LeafGit for VS Code</h3>
+        <span id="gitsyncVscodeVersion" class="text-[11px] text-slate-400"></span>
+      </div>
+      <p class="text-xs text-slate-300">Read the paper at any commit, review changes with a diff, browse history and branches, sync, compile, and see GitHub issues and pull requests from VS Code. The extension only talks to this server.</p>
+      <ol class="list-decimal list-inside text-xs text-slate-300 space-y-1">
+        <li>Download the package: <a id="gitsyncVscodeDownload" href="/api/vscode/extension.vsix" download class="text-emerald-400 hover:underline">leafgit.vsix</a></li>
+        <li>Install it: <code id="gitsyncVscodeInstall" class="bg-slate-950 border border-slate-800 rounded px-1.5 py-0.5 font-mono">code --install-extension leafgit.vsix</code></li>
+        <li>Open the project: <a id="gitsyncVscodeOpen" href="#" class="text-emerald-400 hover:underline">open in VS Code</a> <span class="text-slate-500">(sets the server address <code id="gitsyncVscodeServer" class="font-mono"></code>; if this server asks for a token, run “LeafGit: Set server token” in VS Code)</span></li>
+      </ol>
+    </div>
+    <script>
+      (async () => {
+        const server = location.origin;
+        document.getElementById('gitsyncVscodeServer').textContent = server;
+        document.getElementById('gitsyncVscodeOpen').href = 'vscode://leafgit.leafgit/open?server=' + encodeURIComponent(server);
+        const res = await fetch('/api/vscode/info').catch(() => null);
+        if (!res || !res.ok) {
+          document.getElementById('gitsyncVscodeVersion').textContent = 'Package not available on this install';
+          return;
+        }
+        const info = await res.json();
+        document.getElementById('gitsyncVscodeVersion').textContent = 'v' + info.version;
+        document.getElementById('gitsyncVscodeInstall').textContent = 'code --install-extension ' + info.name + '-' + info.version + '.vsix';
+        document.getElementById('gitsyncVscodeDownload').textContent = info.name + '-' + info.version + '.vsix';
+      })();
+    </script>
   </main>
 
   <!-- TAB 3: MCP Server Inspector & Interactive Playground -->
