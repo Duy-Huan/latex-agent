@@ -196,3 +196,15 @@ Sửa: `notebooklm_bridge.query` chuyển câu trả lời đệm xuống cuối
 ## 2026-12-09, nhánh `Duy-Huan/w-layout` (trước release, chạy từ mã nguồn)
 
 Bố cục vỏ Web IDE: thanh trái gộp tab, cây tệp kéo/ẩn được, chế độ xem LaTeX/Both/PDF, menu `⋯` ở header, giao diện tối giản (token + CSS lớp). Ma trận có thêm các ca nhóm "Layout" (kéo thanh cây tệp, phím `Ctrl+\` / `Ctrl+B`, menu nhóm, chế độ xem được nhớ, lưu trữ bị chặn). Ảnh chụp đã xem: 1440×900 và 390×844, tối và sáng, các tab IDE/Git & Sync/Agents/NotebookLM/References và hộp Settings. Chưa kiểm trên bản cài.
+
+## 3m. Ghép bốn nhánh cho 1.14.0 (2026-12-09, từ mã nguồn)
+
+Nhánh `Duy-Huan/packaging` ghép `w-gitsync` (extension VS Code thật + `/api/scm`, `/api/github`, `/api/vscode`), `w-tikz` (trình soạn và xem trước TikZ), `w-latexworkshop` (outline, SyncTeX, panel lỗi, đếm từ, gợi ý), `w-layout` (thanh trái, cây tệp kéo/ẩn, chế độ LaTeX/Both/PDF, giao diện tối giản), cùng chat agent không giới hạn (`/ask` chỉ đọc, bỏ `/fix`), Recompile from scratch / `lgit clean`, thu PDF bằng chuột, soft wrap, chọn nơi mở/tạo dự án, và mọi file build vào `build/` (có trong `.gitignore` chuẩn, không gửi lên Overleaf).
+
+| Kiểm | Kết quả |
+|---|---|
+| ruff, ruff format, mypy | sạch |
+| pytest | 795 đạt, phủ 100% dòng và nhánh |
+| Ma trận CLI / API / UI | 222 / 468 / 331 ca, 0 lỗi, 0 thiếu |
+
+Lỗi gặp khi ghép (sửa trong cùng đợt): ca QA còn dùng `/fix` và agent giả chỉ sửa khi gặp `/fix`; `clean` đặt trước `GET /api/pdf`; thẻ VS Code gọi `/api/vscode/info` lúc tải trang chứ không phải lúc mở tab; ca TikZ bị tải lại tệp xóa mất khối vừa gõ (ghi ra đĩa thay vì chỉ trong trình soạn); `latex_tools` đọc log cạnh nguồn thay vì `build/`. Chưa kiểm: extension chạy trong VS Code thật; bản RPM cài; Firefox/Safari.
