@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import codecs
 import contextlib
 import hmac
@@ -12,7 +13,7 @@ import re
 import shutil
 import tempfile
 import threading
-from collections.abc import AsyncIterator, Callable, Mapping
+from collections.abc import AsyncIterator, Callable, Coroutine, Mapping
 from pathlib import Path
 from typing import Any, Literal
 from urllib.parse import urlsplit
@@ -32,6 +33,7 @@ from leafgit.overleaf_wrapper import IGNORED_DIRS, OverleafAuthError, OverleafCl
 from leafgit.registry import (
     LatexEngine,
     ProjectAlreadyExistsError,
+    ProjectConfig,
     ProjectNotFoundError,
     ProjectRegistry,
 )
@@ -169,6 +171,8 @@ class RemoteDispatchRequest(BaseModel):
     session_uid: str = ""
     model_name: str | None = None
     prompt: str
+    run: bool = False  # run the CLI here and put its reply in the chat `session_id`
+    session_id: int | None = None
 
 
 class ResolveSelectionRequest(BaseModel):
@@ -187,6 +191,8 @@ class ScopedEditCreateRequest(BaseModel):
     session_id: int | None = None
     auto_apply: bool = False
     pty_session_id: str | None = None
+    run_agent: bool = False  # run the CLI here and propose the edit
+    previous_edit_id: str = ""
 
 
 class ScopedEditProposalRequest(BaseModel):
@@ -435,6 +441,15 @@ def create_app(config_dir: Path | None = None, auth_token: str | None = None) ->
         async with mcp_http.run():
             yield
         pty_manager.detach_all()  # tmux sessions go on for the next server
+
+    agent_tasks: set[asyncio.Task[None]] = set()
+    agent_locks: dict[str, asyncio.Lock] = {}
+    agy_conversations: dict[str, str] = {}
+
+    def _start_agent_turn(turn: Coroutine[Any, Any, None]) -> None:
+        task = asyncio.create_task(turn)
+        agent_tasks.add(task)  # the loop keeps only a weak reference
+        task.add_done_callback(agent_tasks.discard)
 
     fastapi_app = FastAPI(
         title="LeafGit Web IDE & Sync Dashboard", version="1.11.0", lifespan=lifespan
@@ -1606,7 +1621,7 @@ def create_app(config_dir: Path | None = None, auth_token: str | None = None) ->
                     f"@{a['rel_path']}" for a in req.attachments if a.get("rel_path")
                 )
                 line = f"{req.content} {att_refs}".strip()
-                sess.write(line + "\n")
+                sess.write(line + "\r")  # Enter; agent TUIs read "\n" as a new line
                 forwarded = True
         return {**msg.model_dump(), "forwarded_to_pty": forwarded}
 
@@ -1703,7 +1718,6 @@ def create_app(config_dir: Path | None = None, auth_token: str | None = None) ->
         persist: bool = Query(True),
         token: str | None = Query(None),
     ) -> None:
-        import asyncio
         import contextlib
         import json
 
@@ -1796,11 +1810,43 @@ def create_app(config_dir: Path | None = None, auth_token: str | None = None) ->
             raise HTTPException(status_code=400, detail=str(exc)) from exc
         return {"project": proj.name, **result}
 
+    async def _chat_turn(proj: ProjectConfig, req: RemoteDispatchRequest, sid: int) -> None:
+        from leafgit.agent_runner import AgentError, run_agent
+
+        # One turn at a time per chat: the CLI continues one conversation.
+        async with agent_locks.setdefault(req.session_uid or str(sid), asyncio.Lock()):
+            try:
+                reply = await asyncio.to_thread(
+                    run_agent,
+                    req.provider,
+                    req.prompt,
+                    proj.path,
+                    session_uid=req.session_uid,
+                    model=req.model_name,
+                    conversations=agy_conversations,
+                )
+            except AgentError as exc:
+                reply = f"⚠️ {exc}"
+        session_store.add_message(sid, "assistant", reply, repo_path=proj.path)
+        await bus.publish(
+            SyncEvent(
+                event_type="remote_sync_turn",
+                project=proj.name,
+                message=f"[{req.provider}] replied",
+                payload={"session_id": sid, "session_uid": req.session_uid},
+            )
+        )
+
     @fastapi_app.post("/api/remote-sync/dispatch")
     async def remote_sync_dispatch(req: RemoteDispatchRequest) -> dict[str, Any]:
         from leafgit.remote_bridge import enqueue_outbound_prompt
 
         proj = _active_project()
+        if req.run:
+            if req.session_id is None or session_store.get_session_detail(req.session_id) is None:
+                raise HTTPException(status_code=404, detail="Chat session not found.")
+            _start_agent_turn(_chat_turn(proj, req, req.session_id))
+            return {"project": proj.name, "running": True}
         entry = enqueue_outbound_prompt(
             repo_path=proj.path,
             provider=req.provider,
@@ -1840,6 +1886,43 @@ def create_app(config_dir: Path | None = None, auth_token: str | None = None) ->
             selected_text=req.selected_text,
         )
         return {"project": proj.name, **resolved.model_dump()}
+
+    async def _edit_turn(proj: ProjectConfig, edit_id: str, session_id: int) -> None:
+        from leafgit.agent_runner import AgentError, edit_prompt, parse_edit_reply, run_agent
+        from leafgit.scoped_edit import ScopedEditStore
+
+        store = ScopedEditStore(proj.path)
+        event = "scoped_edit_ready"
+        try:
+            context = store.get_task_with_context(edit_id, context_lines=20)
+            reply = await asyncio.to_thread(
+                run_agent, context["provider"], edit_prompt(context), proj.path, text_only=True
+            )
+            replacement, note = parse_edit_reply(reply)
+            current = store.get_task(edit_id)
+            if current is None or current.status != "pending":
+                return  # rejected or replaced while the agent was working
+            if replacement is None or replacement == current.original_latex:
+                task = store.record_reply(edit_id, explanation=note or "No change needed.")
+                event = "scoped_edit_answered"
+            else:
+                task = store.submit_proposal(edit_id, replacement, note)
+            said = note or "Proposed a change."
+        except (AgentError, OSError, KeyError, ValueError) as exc:
+            try:
+                task = store.record_reply(edit_id, error=str(exc))
+            except KeyError:
+                return
+            event, said = "scoped_edit_failed", f"⚠️ {exc}"
+        session_store.add_message(session_id, "assistant", said, repo_path=proj.path)
+        await bus.publish(
+            SyncEvent(
+                event_type=event,
+                project=proj.name,
+                message=f"Scoped edit {edit_id}: {event.removeprefix('scoped_edit_')}",
+                payload=task.model_dump(),
+            )
+        )
 
     @fastapi_app.post("/api/ide/scoped-edit/request")
     async def ide_scoped_edit_request(req: ScopedEditCreateRequest) -> dict[str, Any]:
@@ -1886,6 +1969,7 @@ def create_app(config_dir: Path | None = None, auth_token: str | None = None) ->
                 provider=req.provider,
                 session_uid=session_uid,
                 auto_apply=req.auto_apply,
+                previous_edit_id=req.previous_edit_id,
             )
         except (ValueError, FileNotFoundError) as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
@@ -1897,15 +1981,21 @@ def create_app(config_dir: Path | None = None, auth_token: str | None = None) ->
             f"Call get_scoped_edit_task('{task.edit_id}') and submit ONLY via "
             f"apply_scoped_edit('{task.edit_id}', replacement_latex)."
         )
-        session_store.add_message(target_sid, "user", scoped_prompt, repo_path=proj.path)
+        if req.run_agent:  # the chat keeps what the author asked, not the instructions to an agent
+            shown = f"✨ {task.file_path} L{task.start_line}-L{task.end_line}: {task.instruction}"
+        else:
+            shown = scoped_prompt
+        session_store.add_message(target_sid, "user", shown, repo_path=proj.path)
 
         forwarded_pty = False
-        if req.pty_session_id:
+        if req.run_agent:
+            _start_agent_turn(_edit_turn(proj, task.edit_id, target_sid))
+        elif req.pty_session_id:
             pty_sess = pty_manager.get(req.pty_session_id)
             if pty_sess and pty_sess.alive:
-                pty_sess.write(scoped_prompt.replace("\n", " ") + "\n")
+                pty_sess.write(scoped_prompt.replace("\n", " ") + "\r")
                 forwarded_pty = True
-        if not forwarded_pty:
+        if not forwarded_pty and not req.run_agent:
             enqueue_outbound_prompt(
                 repo_path=proj.path,
                 provider=req.provider,
@@ -2508,7 +2598,6 @@ def create_app(config_dir: Path | None = None, auth_token: str | None = None) ->
 
     @fastapi_app.websocket("/ws/events")
     async def ws_events(websocket: WebSocket, token: str | None = Query(None)) -> None:
-        import asyncio
         import contextlib
 
         if not _websocket_allowed(websocket, token):

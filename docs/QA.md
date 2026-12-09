@@ -180,6 +180,22 @@ Không kiểm lại trên bản này: hỏi đồng ý khi cập nhật plugin (
 
 Chưa kiểm: hai máy vật lý, Tailscale/ZeroTier thật, đăng nhập Firefox thật cho server, laptop ngủ thật; bản cài trên toolbox của tác giả (cần mật khẩu sudo).
 
+## 3h. Bản cài 1.11.0 trên toolbox của tác giả (2026-12-09)
+
+| Kiểm | Kết quả |
+|---|---|
+| `rpm -V`, `lgit info`, `auth status`, `status`, `repo check`, `compile`, `plugin list`, `serve status`, `connect list`, `issue list`, `update --check`, `nlm status`, `skills list` | Đạt |
+| Playwright: tám tab của Web IDE, không lỗi JavaScript hay HTTP | Đạt |
+| Chat ở tab Sessions | **Lỗi Q42** |
+| Bôi đen → AI sửa | **Lỗi Q43** |
+
+| Mã | Mức | Mô tả | Trạng thái |
+|---|---|---|---|
+| Q42 | B | Chat không bao giờ có câu trả lời: tin nhắn vào hàng đợi mà không tiến trình nào đọc | Đã sửa trên `dev`, chưa phát hành |
+| Q43 | B | Sửa đoạn bôi đen đứng mãi ở trạng thái chờ, cùng nguyên nhân; chat hiện cả lệnh nội bộ | Đã sửa trên `dev`, chưa phát hành |
+
+Kiểm bản sửa từ mã nguồn (cổng riêng, bài tạm) với `claude` thật: đề xuất sau vài giây, yêu cầu tiếp, hỏi không sửa, **Approve** mới ghi file, **Reject** không đổi file, chat trả lời và nhớ lượt trước. `agy` và `codex` chỉ kiểm bằng bản giả.
+
 ## 4. Lỗi
 
 Mức: A = mất dữ liệu hoặc lỗ hổng, B = tính năng hỏng, C = khó hiểu hoặc hiển thị. Đã sửa nghĩa là sửa trong 1.9.0 kèm test, **chưa** kiểm lại trên bản cài.
