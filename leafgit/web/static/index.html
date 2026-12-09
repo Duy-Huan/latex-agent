@@ -737,56 +737,52 @@
       <span>✨</span><span>Ask AI to Edit Selection</span>
     </button>
 
-    <!-- Overleaf AI-Mode Floating Inline Scoped Edit Pop-up -->
-    <div id="inlineAiPopup" class="hidden fixed bottom-6 left-1/2 -translate-x-1/2 z-50 w-[640px] max-w-[94vw] bg-[#16161b] border border-zinc-700 rounded-2xl shadow-2xl p-4 space-y-3 text-xs text-zinc-100">
-      <div class="flex items-center justify-between gap-2">
+    <!-- Mini chat on a selection: ask, read the diff, approve or reject -->
+    <div id="inlineAiPopup" class="hidden fixed z-50 w-[480px] max-w-[94vw] max-h-[76vh] flex flex-col bg-[#16161b] border border-zinc-700 rounded-2xl shadow-2xl text-xs text-zinc-100">
+      <div class="flex items-center justify-between gap-2 px-3 py-2 border-b border-zinc-800">
         <div class="flex items-center gap-2 min-w-0">
-          <span class="text-[#f2a68d] font-semibold">✨ Overleaf AI-Mode</span>
-          <span id="inlineAiScopeBadge" class="px-2 py-0.5 rounded-lg bg-amber-950/70 border border-amber-700/60 font-mono text-[11px] text-amber-200 truncate">🔒 Locked: main.tex:L1-L1</span>
+          <span class="text-[#f2a68d] font-semibold shrink-0">✨ Edit with AI</span>
+          <span id="inlineAiScopeBadge" class="px-2 py-0.5 rounded-lg bg-zinc-800 font-mono text-[10px] text-zinc-300 truncate" title="Only these lines can change"></span>
         </div>
         <div class="flex items-center gap-2 shrink-0">
-          <select id="inlineAiProvider" class="bg-[#101014] border border-zinc-700 rounded-lg px-2 py-0.5 text-[11px] text-zinc-200 focus:outline-none">
+          <select id="inlineAiProvider" class="bg-[#101014] border border-zinc-700 rounded-lg px-1.5 py-0.5 text-[11px] text-zinc-200 focus:outline-none">
             <option value="claude">✦ Claude</option>
             <option value="agy">◈ Agy</option>
             <option value="codex">⬡ Codex</option>
           </select>
-          <label class="flex items-center gap-1 text-[11px] text-zinc-400 cursor-pointer" title="Automatically apply & recompile when AI returns scoped edit">
+          <label class="flex items-center gap-1 text-[10px] text-zinc-500 cursor-pointer" title="Apply and recompile without asking">
             <input id="inlineAiAutoApply" type="checkbox" class="accent-emerald-500" />
-            <span>Auto-apply</span>
+            <span>Auto</span>
           </label>
-          <button type="button" onclick="closeInlineAiPopup()" class="px-1.5 py-0.5 rounded hover:bg-zinc-800 text-zinc-400 hover:text-zinc-100">✕</button>
+          <button type="button" onclick="closeInlineAiPopup()" class="px-1.5 py-0.5 rounded hover:bg-zinc-800 text-zinc-400 hover:text-zinc-100" title="Close (drops an unapproved proposal)">✕</button>
         </div>
       </div>
 
-      <!-- Locked LaTeX Span Preview -->
-      <pre id="inlineAiOriginalPreview" class="max-h-24 overflow-auto bg-[#0d0d10] border border-zinc-800/90 rounded-xl p-2.5 font-mono text-[11px] text-zinc-300 whitespace-pre-wrap"></pre>
-
-      <!-- 1-Click Academic Polish Presets -->
-      <div class="flex items-center gap-1.5 flex-wrap">
-        <button type="button" onclick="applyInlinePreset('Polish academic tone and clarity for a top-tier conference while preserving all LaTeX macros and citations.')" class="px-2.5 py-1 rounded-lg bg-zinc-800/90 hover:bg-zinc-700 text-[11px] text-zinc-200 transition">✨ Academic Polish</button>
-        <button type="button" onclick="applyInlinePreset('Make this passage more concise without losing technical precision or citations.')" class="px-2.5 py-1 rounded-lg bg-zinc-800/90 hover:bg-zinc-700 text-[11px] text-zinc-200 transition">✂️ Concise</button>
-        <button type="button" onclick="applyInlinePreset('Fix grammar, phrasing, and flow only.')" class="px-2.5 py-1 rounded-lg bg-zinc-800/90 hover:bg-zinc-700 text-[11px] text-zinc-200 transition">🔧 Fix Grammar</button>
-        <button type="button" onclick="applyInlinePreset('Fix LaTeX syntax, math notation, and formatting in this selection.')" class="px-2.5 py-1 rounded-lg bg-zinc-800/90 hover:bg-zinc-700 text-[11px] text-zinc-200 transition">📐 Fix LaTeX/Math</button>
+      <div id="inlineAiScroll" class="flex-1 min-h-0 overflow-y-auto px-3 py-2 space-y-2">
+        <pre id="inlineAiOriginalPreview" class="max-h-20 overflow-auto bg-[#0d0d10] border border-zinc-800 rounded-xl p-2 font-mono text-[11px] text-zinc-400 whitespace-pre-wrap"></pre>
+        <div id="inlineAiLog" class="space-y-2"></div>
+        <div id="inlineAiStatusRow" class="hidden flex items-center gap-2 text-[11px] text-zinc-400">
+          <span class="w-2 h-2 rounded-full bg-amber-400 animate-pulse"></span><span id="inlineAiStatusText">Thinking…</span>
+        </div>
+        <div id="inlineAiDiffSection" class="hidden rounded-xl border border-zinc-700 overflow-hidden">
+          <div id="inlineAiDiffBox" class="max-h-60 overflow-auto bg-[#0b0b0e] p-2.5 font-mono text-[12px] leading-relaxed whitespace-pre-wrap break-words"></div>
+          <div class="flex items-center justify-end gap-2 px-2 py-1.5 bg-[#101015] border-t border-zinc-800">
+            <button id="btnRejectScopedEdit" type="button" onclick="rejectScopedEdit()" class="px-3 py-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-200 font-medium transition">✕ Reject</button>
+            <button id="btnAcceptScopedEdit" type="button" onclick="acceptScopedEdit(true)" class="px-3.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-semibold transition">✓ Approve</button>
+          </div>
+        </div>
       </div>
 
-      <!-- Direct Inline Chat Input -->
-      <div class="flex items-center gap-2">
-        <input id="inlineAiPromptInput" type="text" onkeydown="if(event.key==='Enter'){event.preventDefault();submitInlineAiEdit();}else if(event.key==='Escape'){closeInlineAiPopup();}" placeholder="Tell Claude / Agy / Codex how to revise ONLY this locked selection (synced to Tab 5)..." class="flex-1 bg-[#0e0e12] border border-zinc-700 focus:border-[#d97757] rounded-xl px-3 py-2 text-xs text-zinc-100 placeholder-zinc-500 focus:outline-none" />
-        <button id="btnSendInlineAi" type="button" onclick="submitInlineAiEdit()" class="px-3.5 py-2 rounded-xl bg-zinc-100 hover:bg-white text-zinc-950 font-semibold text-xs transition shrink-0">Send ↑</button>
-      </div>
-
-      <!-- Live Waiting / Hard-Locked Red-Green Diff Review -->
-      <div id="inlineAiStatusRow" class="hidden flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-[#101015] border border-zinc-800 text-[11px] text-zinc-400">
-        <span id="inlineAiStatusText" class="flex items-center gap-2"><span class="w-2 h-2 rounded-full bg-amber-400 animate-pulse"></span><span>Waiting for AI scoped edit via MCP...</span></span>
-        <button type="button" onclick="switchTab('agents')" class="text-sky-400 hover:underline shrink-0">View in Tab 5 ↗</button>
-      </div>
-
-      <div id="inlineAiDiffSection" class="hidden space-y-2">
-        <div id="inlineAiExplanation" class="text-[11px] text-zinc-300"></div>
-        <div id="inlineAiDiffBox" class="max-h-44 overflow-auto bg-[#0b0b0e] border border-zinc-800 rounded-xl p-2.5 font-mono text-[11px] space-y-0.5"></div>
-        <div class="flex items-center justify-end gap-2">
-          <button id="btnRejectScopedEdit" type="button" onclick="rejectScopedEdit()" class="px-3 py-1.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-zinc-200 font-medium transition">✕ Reject</button>
-          <button id="btnAcceptScopedEdit" type="button" onclick="acceptScopedEdit(true)" class="px-3.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-semibold transition">✓ Accept &amp; Recompile</button>
+      <div class="px-3 pb-3 pt-2 border-t border-zinc-800 space-y-2">
+        <div id="inlineAiPresets" class="flex items-center gap-1.5 flex-wrap">
+          <button type="button" onclick="applyInlinePreset('Polish academic tone and clarity for a top-tier conference while preserving all LaTeX macros and citations.')" class="px-2 py-1 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-[11px] text-zinc-200">✨ Polish</button>
+          <button type="button" onclick="applyInlinePreset('Make this passage more concise without losing technical precision or citations.')" class="px-2 py-1 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-[11px] text-zinc-200">✂️ Concise</button>
+          <button type="button" onclick="applyInlinePreset('Fix grammar, phrasing, and flow only.')" class="px-2 py-1 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-[11px] text-zinc-200">🔧 Grammar</button>
+          <button type="button" onclick="applyInlinePreset('Fix LaTeX syntax, math notation, and formatting in this selection.')" class="px-2 py-1 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-[11px] text-zinc-200">📐 LaTeX/Math</button>
+        </div>
+        <div class="flex items-center gap-2">
+          <input id="inlineAiPromptInput" type="text" onkeydown="if(event.key==='Enter'){event.preventDefault();submitInlineAiEdit();}else if(event.key==='Escape'){closeInlineAiPopup();}" placeholder="How should this change?" class="flex-1 bg-[#0e0e12] border border-zinc-700 focus:border-[#d97757] rounded-xl px-3 py-2 text-xs text-zinc-100 placeholder-zinc-500 focus:outline-none" />
+          <button id="btnSendInlineAi" type="button" onclick="submitInlineAiEdit()" class="px-3.5 py-2 rounded-xl bg-zinc-100 hover:bg-white text-zinc-950 font-semibold text-xs shrink-0 disabled:opacity-40">Send ↑</button>
         </div>
       </div>
     </div>
@@ -2605,25 +2601,86 @@
       }
     }
 
+    let inlineAiShown = '';  // the task state already in the mini chat
+    let inlineAiPoll = null;
+
     function openInlineAiPopup(sel) {
       hideInlineFloatTrigger();
+      dropInlineProposal();
       activeInlineSelection = sel;
-      activeScopedEditId = null;
       document.getElementById('inlineAiScopeBadge').textContent =
-        `🔒 Locked: ${sel.file_path}:L${sel.start_line}-L${sel.end_line}`;
+        `${sel.file_path} L${sel.start_line}-L${sel.end_line}`;
       document.getElementById('inlineAiOriginalPreview').textContent = sel.exact_latex || '';
+      document.getElementById('inlineAiOriginalPreview').classList.remove('hidden');
       document.getElementById('inlineAiProvider').value =
         document.getElementById('activeChatAgentSelect')?.value || 'claude';
       document.getElementById('inlineAiPromptInput').value = '';
-      document.getElementById('inlineAiStatusRow').classList.add('hidden');
+      document.getElementById('inlineAiPromptInput').placeholder = 'How should this change?';
+      document.getElementById('inlineAiLog').innerHTML = '';
+      document.getElementById('inlineAiPresets').classList.remove('hidden');
       document.getElementById('inlineAiDiffSection').classList.add('hidden');
+      setInlineAiBusy(false);
       document.getElementById('inlineAiPopup').classList.remove('hidden');
+      placeInlineAiPopup(sel);
       document.getElementById('inlineAiPromptInput').focus();
+    }
+
+    // Beside the selected lines when they are on screen, always inside the window.
+    function placeInlineAiPopup(sel) {
+      const popup = document.getElementById('inlineAiPopup');
+      let anchor = null;
+      if (sel && window.cmView && sel.file_path === currentFile) {
+        const doc = window.cmView.state.doc;
+        if (sel.end_line <= doc.lines) anchor = window.cmView.coordsAtPos(doc.line(sel.end_line).from);
+      }
+      if (anchor) {
+        popup.dataset.left = anchor.left + 40;
+        popup.dataset.top = anchor.bottom + 10;
+      } else if (sel) {
+        popup.dataset.left = window.innerWidth;
+        popup.dataset.top = window.innerHeight;
+      }
+      const left = Math.max(12, Math.min(Number(popup.dataset.left), window.innerWidth - popup.offsetWidth - 12));
+      const top = Math.max(60, Math.min(Number(popup.dataset.top), window.innerHeight - popup.offsetHeight - 12));
+      popup.style.left = `${left}px`;
+      popup.style.top = `${top}px`;
+    }
+
+    function setInlineAiBusy(busy) {
+      document.getElementById('inlineAiStatusRow').classList.toggle('hidden', !busy);
+      document.getElementById('btnSendInlineAi').disabled = busy;
+      if (!busy && inlineAiPoll) { clearInterval(inlineAiPoll); inlineAiPoll = null; }
+    }
+
+    function addInlineAiBubble(who, text) {
+      const bubble = document.createElement('div');
+      const mine = who === 'user';
+      bubble.className = `flex ${mine ? 'justify-end' : 'justify-start'}`;
+      bubble.innerHTML = `<div class="max-w-[90%] rounded-2xl px-3 py-1.5 whitespace-pre-wrap break-words ${
+        mine ? 'bg-[#24242b] text-zinc-100' : who === 'error' ? 'bg-rose-950/60 text-rose-200' : 'bg-[#1c1c21] text-zinc-200'
+      }">${escHtml(text)}</div>`;
+      document.getElementById('inlineAiLog').appendChild(bubble);
+    }
+
+    function scrollInlineAi() {
+      const box = document.getElementById('inlineAiScroll');
+      box.scrollTop = box.scrollHeight;
+      placeInlineAiPopup(null);
+    }
+
+    // A proposal nobody approved must not stay waiting to be applied.
+    function dropInlineProposal() {
+      const id = activeScopedEditId;
+      activeScopedEditId = null;
+      inlineAiShown = '';
+      setInlineAiBusy(false);
+      if (id) fetch(`/api/ide/scoped-edit/${id}/reject`, { method: 'POST' }).catch(() => {});
     }
 
     function closeInlineAiPopup() {
       document.getElementById('inlineAiPopup').classList.add('hidden');
       hideInlineFloatTrigger();
+      dropInlineProposal();
     }
 
     function openInlineAiFromPending() {
@@ -2654,21 +2711,24 @@
       inp.focus();
     }
 
+    async function saveBeforeScopedEdit(filePath) {
+      if (currentFile !== filePath) return;
+      await fetch('/api/file', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ path: currentFile, content: getEditorValue() }),
+      });
+    }
+
     async function submitInlineAiEdit() {
-      if (!activeInlineSelection) return;
-      const instruction = document.getElementById('inlineAiPromptInput').value.trim();
+      if (!activeInlineSelection || document.getElementById('btnSendInlineAi').disabled) return;
+      const input = document.getElementById('inlineAiPromptInput');
+      const instruction = input.value.trim();
       if (!instruction) return showToast('Enter an edit instruction first', true);
       const provider = document.getElementById('inlineAiProvider').value || 'claude';
-      const autoApply = document.getElementById('inlineAiAutoApply').checked;
-
-      // Ensure latest editor buffer is saved before locking line slice
-      if (currentFile === activeInlineSelection.file_path) {
-        await fetch('/api/file', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ path: currentFile, content: getEditorValue() }),
-        });
-      }
+      const previous = activeScopedEditId || '';
+      setInlineAiBusy(true);
+      await saveBeforeScopedEdit(activeInlineSelection.file_path);
 
       const res = await fetch('/api/ide/scoped-edit/request', {
         method: 'POST',
@@ -2680,54 +2740,133 @@
           instruction,
           provider,
           session_id: selectedAgentSessionId,
-          auto_apply: autoApply,
-          pty_session_id: activePtyId,
+          auto_apply: document.getElementById('inlineAiAutoApply').checked,
+          run_agent: true,
+          previous_edit_id: previous,
         }),
       });
       if (!res.ok) {
         const err = await res.json().catch(() => ({}));
+        setInlineAiBusy(false);
         return showToast(err.detail || 'Failed to create scoped edit task', true);
       }
       const data = await res.json();
       activeScopedEditId = data.task.edit_id;
-      document.getElementById('inlineAiStatusText').innerHTML =
-        `<span class="w-2 h-2 rounded-full bg-amber-400 animate-pulse"></span>` +
-        `<span>Locked <strong>${escHtml(activeScopedEditId)}</strong> · Sent to ${escHtml(provider)} CLI &amp; synced to Tab 5...</span>`;
-      document.getElementById('inlineAiStatusRow').classList.remove('hidden');
+      input.value = '';
+      input.placeholder = 'Ask for another change…';
+      addInlineAiBubble('user', instruction);
+      document.getElementById('inlineAiPresets').classList.add('hidden');
       document.getElementById('inlineAiDiffSection').classList.add('hidden');
-      showToast(`Scoped edit ${activeScopedEditId} sent to ${provider}!`);
+      document.getElementById('inlineAiStatusText').textContent = `${provider} is working…`;
+      scrollInlineAi();
+      // The WebSocket normally brings the answer first; this covers a dropped connection.
+      if (inlineAiPoll) clearInterval(inlineAiPoll);
+      inlineAiPoll = setInterval(async () => {
+        const id = activeScopedEditId;
+        if (!id) return;
+        const poll = await fetch(`/api/ide/scoped-edit/${id}`).catch(() => null);
+        if (!poll || !poll.ok) return;
+        const { task } = await poll.json();
+        if (id === activeScopedEditId && (task.status !== 'pending' || task.error || task.explanation)) {
+          renderInlineAiDiff(task);
+        }
+      }, 2000);
+    }
+
+    // Word-level diff; very long selections fall back to the whole block.
+    function selectionDiffHtml(before, after) {
+      const a = before.split(/(\s+)/).filter(Boolean);
+      const b = after.split(/(\s+)/).filter(Boolean);
+      const part = (kind, text) => {
+        if (!text) return '';
+        if (kind === 'del') return `<del class="bg-rose-950 text-rose-300">${escHtml(text)}</del>`;
+        if (kind === 'ins') return `<ins class="bg-emerald-900/70 text-emerald-200 no-underline">${escHtml(text)}</ins>`;
+        return `<span class="text-zinc-300">${escHtml(text)}</span>`;
+      };
+      if (a.length * b.length > 4e6) return part('del', before) + '\n' + part('ins', after);
+      const lcs = Array.from({ length: a.length + 1 }, () => new Uint16Array(b.length + 1));
+      for (let i = a.length - 1; i >= 0; i--) {
+        for (let j = b.length - 1; j >= 0; j--) {
+          lcs[i][j] = a[i] === b[j] ? lcs[i + 1][j + 1] + 1 : Math.max(lcs[i + 1][j], lcs[i][j + 1]);
+        }
+      }
+      const out = [];
+      let i = 0, j = 0, del = '', ins = '';
+      const flush = () => { out.push(part('del', del), part('ins', ins)); del = ''; ins = ''; };
+      while (i < a.length || j < b.length) {
+        if (i < a.length && j < b.length && a[i] === b[j]) {
+          // A lone space between two changed words belongs to the change.
+          if (/^\s+$/.test(a[i]) && (del || ins) && !(a[i + 1] !== undefined && a[i + 1] === b[j + 1])) {
+            del += a[i]; ins += b[j];
+          } else {
+            flush(); out.push(part('same', a[i]));
+          }
+          i++; j++;
+        } else if (j >= b.length || (i < a.length && lcs[i + 1][j] >= lcs[i][j + 1])) {
+          del += a[i++];
+        } else {
+          ins += b[j++];
+        }
+      }
+      flush();
+      return out.join('');
     }
 
     function renderInlineAiDiff(task) {
       if (!task) return;
+      const popup = document.getElementById('inlineAiPopup');
+      const hidden = popup.classList.contains('hidden');
+      if (activeScopedEditId && task.edit_id !== activeScopedEditId) return;
+      // An answer for a mini chat the author already closed stays closed.
+      if (!activeScopedEditId && task.history && task.status !== 'ready') return;
+      const state = [task.edit_id, task.status, task.error, task.explanation].join('|');
+      if (state === inlineAiShown) return;
+      inlineAiShown = state;
       activeScopedEditId = task.edit_id;
-      document.getElementById('inlineAiPopup').classList.remove('hidden');
-      document.getElementById('inlineAiScopeBadge').textContent =
-        `🔒 Locked: ${task.file_path}:L${task.start_line}-L${task.end_line}`;
-      document.getElementById('inlineAiStatusRow').classList.add('hidden');
-      document.getElementById('inlineAiExplanation').textContent =
-        task.explanation || 'AI proposed a hard-locked scoped revision:';
-
-      const diffLines = (task.unified_diff || '').split('\n');
-      document.getElementById('inlineAiDiffBox').innerHTML = diffLines.map(line => {
-        if (line.startsWith('+') && !line.startsWith('+++')) {
-          return `<div class="bg-emerald-950/60 text-emerald-300 px-2 py-0.5 rounded">${escHtml(line)}</div>`;
-        }
-        if (line.startsWith('-') && !line.startsWith('---')) {
-          return `<div class="bg-rose-950/60 text-rose-300 px-2 py-0.5 rounded">${escHtml(line)}</div>`;
-        }
-        return `<div class="text-zinc-500 px-2 py-0.5">${escHtml(line)}</div>`;
-      }).join('');
-      document.getElementById('inlineAiDiffSection').classList.remove('hidden');
-      if (task.status === 'accepted') {
-        openFile(task.file_path);
-        refreshPdf();
-        showToast(`Auto-applied scoped edit ${task.edit_id}!`);
+      if (hidden) {  // a proposal an agent sent over MCP
+        activeInlineSelection = { ...task, exact_latex: task.original_latex };
+        document.getElementById('inlineAiLog').innerHTML = '';
+        popup.classList.remove('hidden');
+        placeInlineAiPopup(activeInlineSelection);
       }
+      document.getElementById('inlineAiScopeBadge').textContent =
+        `${task.file_path} L${task.start_line}-L${task.end_line}`;
+      document.getElementById('inlineAiOriginalPreview').classList.add('hidden');
+      document.getElementById('inlineAiPresets').classList.add('hidden');
+      setInlineAiBusy(false);
+      const section = document.getElementById('inlineAiDiffSection');
+      if (task.error) {
+        addInlineAiBubble('error', task.error);
+        section.classList.add('hidden');
+      } else if (task.proposed_latex === null || task.proposed_latex === undefined) {
+        addInlineAiBubble('agent', task.explanation);
+        section.classList.add('hidden');
+      } else if (task.status === 'accepted') {
+        closeAppliedScopedEdit(task, true);
+        return;
+      } else if (task.status === 'ready') {
+        addInlineAiBubble('agent', task.explanation || 'Proposed change:');
+        document.getElementById('inlineAiDiffBox').innerHTML =
+          selectionDiffHtml(task.original_latex, task.proposed_latex);
+        section.classList.remove('hidden');
+      }
+      scrollInlineAi();
+    }
+
+    async function closeAppliedScopedEdit(task, recompile) {
+      activeScopedEditId = null;  // applied: closing must not reject it
+      closeInlineAiPopup();
+      await openFile(task.file_path);
+      if (recompile) {
+        await saveAndCompile();
+      }
+      showToast(`Applied to ${task.file_path}:L${task.start_line}-L${task.end_line}`);
     }
 
     async function acceptScopedEdit(recompile = true) {
       if (!activeScopedEditId) return;
+      // Typing done while the agent worked is kept; a change to these lines is refused.
+      await saveBeforeScopedEdit(activeInlineSelection?.file_path);
       const res = await fetch(`/api/ide/scoped-edit/${activeScopedEditId}/accept`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -2738,17 +2877,16 @@
         return showToast(err.detail || 'Could not apply scoped edit', true);
       }
       const data = await res.json();
+      activeScopedEditId = null;
       closeInlineAiPopup();
       await openFile(data.task.file_path);
       if (recompile) await refreshPdf();
-      showToast(`Applied scoped edit to ${data.task.file_path}:L${data.task.start_line}-L${data.task.end_line}!`);
+      showToast(`Applied to ${data.task.file_path}:L${data.task.start_line}-L${data.task.end_line}`);
     }
 
-    async function rejectScopedEdit() {
-      if (!activeScopedEditId) return closeInlineAiPopup();
-      await fetch(`/api/ide/scoped-edit/${activeScopedEditId}/reject`, { method: 'POST' });
+    function rejectScopedEdit() {
       closeInlineAiPopup();
-      showToast('Rejected scoped edit — file unchanged');
+      showToast('Rejected — file unchanged');
     }
 
     (function initInlineAiListeners() {
@@ -4138,8 +4276,8 @@
       }
       document.getElementById('agentDetailLinks').innerHTML = links.join('');
       document.getElementById('agentCommitDiffBox').classList.add('hidden');
-      const waitingEl = document.getElementById('chatEngineWaiting');
-      if (waitingEl) waitingEl.classList.add('hidden');
+      if (messages.length && messages[messages.length - 1].role === 'assistant') chatWaiting.delete(id);
+      showChatWaiting(id);
 
       const avatarBadge = `<div class="w-7 h-7 rounded-full border flex items-center justify-center text-xs shrink-0 ${pm.pill}">${pm.icon}</div>`;
       const speakerLabel = s.model_name ? `${pm.name} · ${s.model_name}` : pm.name;
@@ -4638,34 +4776,57 @@
           role: 'user',
           content: content || '(Attached files)',
           attachments: attachmentsToSend,
-          pty_session_id: activePtyId,
+          pty_session_id: content.startsWith('/') ? activePtyId : null,
         }),
       });
       if (!res.ok) return showToast('Failed to send message', true);
       const saved = await res.json();
 
-      // Dispatch to 2-way native CLI bridge (agent CLI) when PTY is not attached
-      if (!saved.forwarded_to_pty && content) {
-        await fetch('/api/remote-sync/dispatch', {
+      const sessionId = selectedAgentSessionId;
+      if (!saved.forwarded_to_pty) {
+        const refs = attachmentsToSend.map(a => a.rel_path && `@${a.rel_path}`).filter(Boolean);
+        const sent = await fetch('/api/remote-sync/dispatch', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             provider: agent,
             session_uid: currentSessionUid || '',
             model_name: modelId,
-            prompt: content,
+            prompt: [content || 'See the attached files.', ...refs].join(' '),
+            run: true,
+            session_id: sessionId,
           }),
-        }).catch(() => {});
+        }).catch(() => null);
+        if (!sent || !sent.ok) return showToast(`Could not start ${agent}`, true);
+        chatWaiting.set(sessionId, agent);
+        pollChatReply(sessionId);
       }
-      await selectAgentSession(selectedAgentSessionId);
+      await selectAgentSession(sessionId);
+      if (saved.forwarded_to_pty) showToast('Sent to the live terminal — read the answer there');
+    }
+
+    const chatWaiting = new Map();  // chat id -> agent still working on it
+
+    function showChatWaiting(id) {
       const waitingEl = document.getElementById('chatEngineWaiting');
-      const waitingLbl = document.getElementById('chatEngineWaitingLabel');
-      if (waitingEl && waitingLbl) {
-        waitingLbl.textContent = saved.forwarded_to_pty
-          ? `Sent to live ${activePtyId} CLI terminal — streaming response...`
-          : `Dispatched to native ${agent} CLI — waiting for real-time reply...`;
-        waitingEl.classList.remove('hidden');
+      if (!waitingEl) return;
+      const agent = chatWaiting.get(id);
+      waitingEl.classList.toggle('hidden', !agent);
+      if (agent) document.getElementById('chatEngineWaitingLabel').textContent = `${agent} is working…`;
+    }
+
+    // The WebSocket normally brings the reply first; this covers a dropped connection.
+    async function pollChatReply(id) {
+      const res = await fetch(`/api/agent/sessions/${id}`).catch(() => null);
+      if (res && res.ok) {
+        const messages = (await res.json()).messages || [];
+        if (messages.length && messages[messages.length - 1].role === 'assistant') {
+          chatWaiting.delete(id);
+          if (selectedAgentSessionId === id) await selectAgentSession(id);
+          return;
+        }
       }
+      if (chatWaiting.has(id)) setTimeout(() => pollChatReply(id), 2000);
     }
 
     function openRemoteConnectModal(provider) {
@@ -4788,7 +4949,7 @@
       ptySocket.onopen = () => {
         badge.textContent = `live: ${cmd}`;
         badge.className = 'text-[10px] px-2 py-0.5 rounded-full bg-emerald-950 text-emerald-300 border border-emerald-700/70';
-        document.getElementById('chatForwardPtyHint').textContent = `Live -> ${cmd} PTY`;
+        document.getElementById('chatForwardPtyHint').textContent = `/commands -> ${cmd} terminal`;
         // The shell must wrap at the width the terminal really has.
         ptySocket.send(JSON.stringify({ type: 'resize', cols: ptyTerm?.cols || 80, rows: ptyTerm?.rows || 24 }));
         if (useXterm && ptyTerm) {
@@ -6193,7 +6354,7 @@
       ws.onmessage = (msg) => {
         const ev = JSON.parse(msg.data);
         appendEvent(ev);
-        if (ev.event_type === 'scoped_edit_ready' && ev.payload) {
+        if (['scoped_edit_ready', 'scoped_edit_answered', 'scoped_edit_failed'].includes(ev.event_type) && ev.payload) {
           renderInlineAiDiff(ev.payload);
           loadAgentProcesses();
         } else if (

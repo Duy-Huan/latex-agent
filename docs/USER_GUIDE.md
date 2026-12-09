@@ -439,6 +439,15 @@ Mỗi nhận xét là một file `.agents/issues/REV-xxx.md`. Giữ nguyên ba t
 - Tab **Issues**: lọc, cảnh báo đỏ khi conflict, bôi đen dòng LaTeX rồi bấm **+ Ticket**, xem diff cạnh PDF, **Approve** / **Request Changes**.
 - Đây là rào quy trình, không phải rào bảo mật: agent có terminal vẫn sửa được file.
 
+### 3.11. Bôi đen rồi nhờ AI sửa
+
+1. Tab **IDE**: bôi đen đoạn LaTeX (hoặc chữ trên PDF), bấm **✨ AI Edit Selection**.
+2. Khung chat nhỏ hiện cạnh đoạn đã chọn. Gõ yêu cầu hoặc chọn mẫu sẵn.
+3. AI trả về diff theo từng từ. **Approve** ghi vào file và biên dịch lại; **Reject** hoặc ✕ giữ nguyên file.
+4. Chưa ưng thì gõ tiếp ("ngắn hơn") để nhận đề xuất mới, hoặc hỏi một câu mà không sửa gì.
+
+Chỉ các dòng đã chọn có thể đổi. Claude chạy không có công cụ và không có MCP; Codex chạy với sandbox chỉ đọc, Agy với `--sandbox`. Ô **Auto** áp dụng ngay, không hỏi.
+
 ## 4. Hai phương thức (2 Options) sử dụng AI Agent với LeafGit
 
 LeafGit hỗ trợ song song **2 cách làm việc** tùy theo thói quen của bạn — cả hai đều dùng chung bộ **61 công cụ MCP chính thức**, MCP Prompt `/leafgit-remote`, chung kho `.paper_materials/` và đồng bộ lịch sử phiên thời gian thực qua WebSocket:
@@ -476,7 +485,7 @@ Trong phiên `claude` / `agy` / `codex` đang sống:
 
 1. Mở **Tab `5. AI Sessions`** -> bấm **`+ New Chat Session`**.
 2. Mở **Live Model Pool** trên thanh tiêu đề (bấm **`↻ Sync Live`** để kéo danh sách model mới nhất từ nhà cung cấp) và chọn model phù hợp thuộc **Claude**, **Antigravity**, hoặc **Codex**.
-3. Chọn `Skill` bắt buộc (`ieee_conference`, `acm_sigconf`, `thesis_monograph`, `tikz_diagram`), dán ảnh (`Ctrl+V`) hoặc kéo-thả tài liệu thí nghiệm, rồi nhấn **Enter** để gửi thẳng qua cổng MCP / PTY đang kết nối.
+3. Chọn `Skill` bắt buộc (`ieee_conference`, `acm_sigconf`, `thesis_monograph`, `tikz_diagram`), dán ảnh (`Ctrl+V`) hoặc kéo-thả tài liệu thí nghiệm, rồi nhấn **Enter**. Server chạy CLI của bạn ở chế độ không tương tác (`claude -p`, `agy -p`, `codex exec`) trong thư mục paper và đưa câu trả lời vào khung chat. Quyền dùng công cụ theo cấu hình của chính CLI đó; ở chế độ này CLI không hỏi lại được. Lệnh bắt đầu bằng `/` được gửi vào terminal đang mở (nếu có).
 4. Nếu muốn chuyển sang giao diện web gốc của nhà cung cấp, bấm **`🔗 Remote`** (hoặc gõ `/remote` trên PTY Drawer) và bấm **Detach** để phiên tiếp tục sống trên nền.
 
 > [!TIP]

@@ -32,6 +32,8 @@ class ScopedEditTask(BaseModel):
     proposed_latex: str | None = None
     unified_diff: str = ""
     explanation: str = ""
+    error: str = ""
+    history: list[dict[str, Any]] = Field(default_factory=list)
     created_at: str = Field(default_factory=lambda: datetime.now(UTC).isoformat())
 
 
@@ -90,6 +92,7 @@ class ScopedEditStore:
         provider: str = "claude",
         session_uid: str = "",
         auto_apply: bool = False,
+        previous_edit_id: str = "",
     ) -> ScopedEditTask:
         """Create and lock a scoped edit task for exact 1-indexed lines [start_line..end_line]."""
         target = self._resolve_target(file_path)
@@ -112,6 +115,17 @@ class ScopedEditStore:
             auto_apply=auto_apply,
         )
         tasks = self._load_all()
+        earlier = next((t for t in tasks if t.edit_id == previous_edit_id), None)
+        if earlier is not None and earlier.file_path == task.file_path:
+            # A follow-up in the same mini chat: only the newest proposal can be accepted.
+            turn = {
+                "instruction": earlier.instruction,
+                "proposed_latex": earlier.proposed_latex,
+                "explanation": earlier.explanation,
+            }
+            task.history = [*earlier.history, turn][-6:]
+            if earlier.status != "accepted":
+                earlier.status = "rejected"
         tasks.append(task)
         self._save_all(tasks)
         return task
@@ -165,6 +179,14 @@ class ScopedEditStore:
         self._save_all(tasks)
         if task.auto_apply:
             return self.accept_task(edit_id)
+        return task
+
+    def record_reply(self, edit_id: str, explanation: str = "", error: str = "") -> ScopedEditTask:
+        """Record an answer that proposes no change, or why there is no answer."""
+        tasks, task = self._find(edit_id)
+        task.explanation = explanation.strip()
+        task.error = error.strip()
+        self._save_all(tasks)
         return task
 
     def accept_task(self, edit_id: str) -> ScopedEditTask:

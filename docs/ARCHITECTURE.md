@@ -83,6 +83,7 @@ Ba giao diện dùng chung các module nghiệp vụ; logic không viết riêng
 | Cài đặt | `server.py`, `updates.py` | Server nền (`up`/`down`), kiểm tra và cài bản mới |
 | Viết bài | `compiler.py`, `synctex_mapper.py` | Biên dịch, ánh xạ PDF ↔ nguồn |
 | | `scoped_edit.py`, `diff_hunks.py` | Sửa trong phạm vi đã chọn, diff từng đoạn |
+| | `agent_runner.py` | Web UI chạy `claude`/`agy`/`codex` một lượt (chat, sửa đoạn bôi đen); khi sửa đoạn chọn, `claude` không có công cụ và file chỉ đổi sau khi tác giả duyệt |
 | | `bib_manager.py` | BibTeX, tra cứu Scholar |
 | | `skills_manager.py` | Quy tắc viết theo repo, hình TikZ |
 | | `reviews_manager.py` | Ý kiến reviewer, bảng giải trình |
