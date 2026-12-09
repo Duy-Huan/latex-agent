@@ -150,6 +150,11 @@ def test_notebooklm_bridge_full_lifecycle(tmp_path: Path, monkeypatch: Any) -> N
     q2 = bridge.query("  explain scaled dot-product   attention ")
     assert q2.cached is True
     assert len(calls) == calls_before
+    # Asked again, the answer goes to the end of the history with a newer timestamp
+    history = bridge._load_cache()
+    assert [h.question for h in history].count("Explain scaled dot-product attention") == 1
+    assert history[-1].question == "Explain scaled dot-product attention"
+    assert q2.timestamp == history[-1].timestamp != q1.timestamp
 
     # Plain-text stdout fallback extracts [1], [2] citation markers
     q_plain = bridge.query("plain-text question", use_cache=False)

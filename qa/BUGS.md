@@ -54,6 +54,7 @@ Mức: A = mất dữ liệu hoặc lỗ hổng, B = tính năng hỏng, C = kh�
 | Q53 | B | Thiếu nút commit riêng và push trên Web UI, thiếu `lgit git commit/push` | Đã thêm trên `dev` |
 | Q54 | C | `/api/git/commit` mặc định `push=true` | Đổi mặc định thành `false` trong 1.12.0 |
 | Q55 | C | `/ws/pty` có nhánh thoát không thể xảy ra (`stop_event`) | Đã gỡ trong 1.12.1 |
+| Q56 | B | Hỏi lại một câu đã hỏi trong NotebookLM thì chat không hiện gì mới: câu trả lời lấy từ bộ nhớ đệm nằm ở chỗ cũ, giao diện bỏ bong bóng chờ vì thấy câu đó "đã có", nên trông như chat không gửi được (hay gặp nhất với "hi" ngay sau khi mở lại) | Sửa trên `dev` (câu trả lời đệm chuyển xuống cuối lịch sử với timestamp mới; giao diện chỉ bỏ bong bóng khi đúng bản ghi đó đã hiện) |
 
 ### 4.2. Còn mở
 

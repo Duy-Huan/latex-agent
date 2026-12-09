@@ -1566,6 +1566,42 @@ def notebooklm(ui: UI, paths: Paths) -> None:
         ui.gone("#nlmQaHistory .nlm-dots", 20)
         ui.has("#nlmQaHistory", "slow question?")
         ui.page.unroute("**/api/notebooklm/query")
+    with ui.case("NotebookLM", "a question asked again shows its answer where it was typed", STUB):
+        old = {
+            "question": "repeat me?",
+            "answer": "old answer",
+            "citations": [],
+            "cached": False,
+            "notebook_id": "n",
+            "backend": "notebooklm-py",
+            "degraded": "",
+            "timestamp": "2026-01-01T00:00:00+00:00",
+        }
+        status = ui.js("fetch('/api/notebooklm/status').then(r => r.json())")
+        status["recent_qa"] = [old]
+        stub(ui, "**/api/notebooklm/status", status)
+        # The history already holds this question; the new answer carries a newer timestamp
+        stub(
+            ui,
+            "**/api/notebooklm/query",
+            {
+                **old,
+                "answer": "fresh answer",
+                "cached": True,
+                "timestamp": "2026-01-03T00:00:00+00:00",
+            },
+        )
+        ui.fill("#nlmQueryInput", "repeat me?")
+        ui.click("#btnNlmAsk")
+        ui.until(
+            lambda: (
+                "fresh answer"
+                in (ui.page.locator("#nlmQaHistory [data-nlm-pending]").last.text_content() or "")
+            ),
+            "the repeated question shows its fresh answer at the end",
+        )
+        ui.page.unroute("**/api/notebooklm/query")
+        ui.page.unroute("**/api/notebooklm/status")
     with ui.case("NotebookLM", "a failed question shows why and can be tried again", STUB):
         stub(ui, "**/api/notebooklm/query", {"detail": "NotebookLM is busy"}, 502)
         ui.fill("#nlmQueryInput", "will fail?")

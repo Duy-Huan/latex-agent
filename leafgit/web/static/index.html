@@ -3576,8 +3576,8 @@
       if (!box) return;
       box.querySelectorAll('[data-nlm-pending]').forEach(el => el.remove());
       // An answer the status already lists comes from there; one it does not list stays on screen.
-      const listed = new Set((window._nlmRecentQa || []).map(q => q.question));
-      nlmPending = nlmPending.filter(x => !(x.state === 'done' && listed.has(x.question)));
+      const listed = new Set((window._nlmRecentQa || []).map(q => q.question + '\u0000' + q.timestamp));
+      nlmPending = nlmPending.filter(x => !(x.state === 'done' && listed.has(x.question + '\u0000' + x.stamp)));
       if (nlmPending.length) {
         // The empty-state hint has no place once a question is on screen.
         box.querySelectorAll(':scope > .text-center').forEach(el => el.remove());
@@ -3639,6 +3639,7 @@
           if (!res.ok) throw new Error(d.detail || 'NotebookLM query failed');
           item.state = 'done';
           item.answer = d.answer || '';
+          item.stamp = d.timestamp || '';
           await loadNotebookLMStatus();
           renderNlmPending();
           return d;
