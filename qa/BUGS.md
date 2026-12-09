@@ -57,6 +57,7 @@ Mức: A = mất dữ liệu hoặc lỗ hổng, B = tính năng hỏng, C = kh�
 | Q56 | B | Hỏi lại một câu đã hỏi trong NotebookLM thì chat không hiện gì mới: câu trả lời lấy từ bộ nhớ đệm nằm ở chỗ cũ, giao diện bỏ bong bóng chờ vì thấy câu đó "đã có", nên trông như chat không gửi được (hay gặp nhất với "hi" ngay sau khi mở lại) | Sửa trên `dev` (câu trả lời đệm chuyển xuống cuối lịch sử với timestamp mới; giao diện chỉ bỏ bong bóng khi đúng bản ghi đó đã hiện) |
 | Q57 | B | Gõ hoặc chọn `/remote-control`, `/leafgit-remote`, `/compact`... trong khung chat: agent chạy không có terminal (`claude -p`) nên lệnh không có tác dụng và model trả lời "chưa cài lệnh" (menu `/` còn mời chọn chúng) | Sửa trên `dev` (chat từ chối kèm hướng dẫn dùng CLI Terminal; menu chỉ cho biết lệnh chạy ở terminal) |
 | Q58 | B | Trên điện thoại (390 px) tab Sessions xếp ba cột ngang: danh sách 288 px, chat còn khoảng 60 px và ngăn terminal 375 px nằm ngoài màn hình, nên không chat được; tab Issues cũng tràn. Sửa: dưới 768 px các khung xếp dọc (CSS trong `index.html`); ca UI "on a phone the chat has room" trong flow `session_list`. Tìm thấy khi chụp ảnh điện thoại sau khi phát hành 1.14.0 (chưa có trong bản phát hành). |
+| Q59 | A | Dự án có `.gitignore` đời cũ (không có `/build/`): `build/main.pdf`, `.aux`, `.log` bị bản sao lưu tự động hoặc `LeafGit: Commit all changes` commit vào repo. Tìm thấy khi thử lệnh Commit của extension trong VS Code thật. Sửa: `build/` tự ghi `build/.gitignore` (`*`) khi biên dịch; test `test_build_folder_ignores_itself_in_git`. |
 
 ### 4.2. Còn mở
 
