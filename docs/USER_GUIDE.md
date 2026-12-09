@@ -145,6 +145,14 @@ Nút `📐 TikZ` trên thanh của editor mở cửa sổ soạn hình TikZ cho 
 - Sửa code ở khung trái; khoảng 0,7 giây sau khi bạn ngừng gõ, khối được biên dịch riêng bằng TeX Live (`pdflatex`, không bật shell-escape, tối đa 30 giây) và ảnh hiện ở khung phải. Lỗi LaTeX hiện ngay dưới ảnh, ảnh tốt gần nhất được giữ lại. Các dòng `\usetikzlibrary` / `\usepgfplotslibrary` của tài liệu được dùng lại cho bản xem trước.
 - Hàng nút phía trên là bộ mẫu: node chữ nhật/tròn, mũi tên, đường cong, lưới, trục, `tikzcd`, pgfplots. Bấm một nút để thêm đoạn mã vào đúng chỗ (trước `\end{tikzpicture}`).
 - `Replace block in document` thay khối cũ tại chỗ (nếu khối đã bị đổi trong editor thì báo và không ghi); `Insert into document` chèn khối mới tại con trỏ. Việc chèn chỉ sửa nội dung editor, bạn vẫn lưu và biên dịch như thường lệ.
+#### 1.4. Tính năng kiểu LaTeX Workshop (thanh nhỏ dưới tên file)
+- **☰ Outline**: mở khung bên phải editor liệt kê section, hình, bảng và label (lọc theo Sections / Figures / Labels / All); bấm một dòng để nhảy tới file và dòng đó. Outline đọc file đã lưu; bấm ↻ sau khi lưu.
+- **Problems** (khung dưới PDF): sau mỗi lần biên dịch, đọc `.log` và liệt kê lỗi, cảnh báo, hộp tràn kèm `file:dòng`; lọc bằng các nút và bấm một dòng để nhảy tới nguồn. Cùng dữ liệu có ở CLI `lgit latex problems` (mã thoát 1 nếu có lỗi).
+- **⇄ PDF** (hoặc `Ctrl+Alt+J`): tìm dòng đang đặt con trỏ trong PDF (SyncTeX) và tô sáng vài giây. Chiều ngược lại: nháy đúp lên PDF để nhảy về nguồn. Máy không có `synctex` hoặc chưa biên dịch thì chỉ hiện thông báo lý do, các tính năng khác vẫn chạy.
+- **Gợi ý khi gõ**: gõ `\` cho lệnh, `\begin{` cho môi trường, `\ref{` cho label và `\cite{` cho khóa trong `.bib` của dự án (`Ctrl+Space` để gọi lại). Cần tải được thư viện CodeMirror từ CDN; không có mạng thì ô soạn thảo vẫn dùng được nhưng không có gợi ý.
+- **Words: N**: số từ của phần văn bản (bỏ toán, lệnh, trích dẫn, chú thích); rê chuột để xem theo từng file, bấm để xem trong thông báo. CLI: `lgit latex wordcount`.
+- **Auto-compile** (mặc định tắt): bật thì 2 giây sau khi bạn ngừng gõ, LeafGit lưu và biên dịch như `Ctrl+S`.
+- Agent đọc được cùng dữ liệu qua MCP: `latex_outline`, `latex_problems`, `latex_word_count` (chỉ đọc).
 
 ---
 
@@ -319,6 +327,8 @@ Trên Web UI: mở **⚙ Settings → Active paper**, mục **Links of the activ
 |---|---|
 | `lgit compile [-p <project>] [-e pdflatex\|xelatex\|lualatex\|latexmk] [--clean]` | Biên dịch dự án LaTeX cục bộ bằng TeX Live; `--clean` xoá file build cũ (`.aux`, `.bbl`...) rồi dịch lại từ đầu. |
 | `lgit clean [-p <project>]` | Xoá file build (cache) mà không dịch, như "Clear cache" của Overleaf. |
+| `lgit compile [-p <project>] [-e pdflatex\|xelatex\|lualatex\|latexmk]` | Biên dịch dự án LaTeX cục bộ bằng TeX Live. |
+| `lgit latex outline\|problems\|wordcount [-p <project>]` | Outline (section, hình, bảng, label), lỗi/cảnh báo của lần biên dịch cuối, đếm từ. |
 | `lgit pull [-p <project>] [--no-backup]` | Tự động backup Git cục bộ rồi kéo bản mới nhất từ Overleaf (giữ nguyên `others/`, `.paper_materials/`, `skills/`, `AGENT.md`, `AGENTS.md`, `CLAUDE.md` và tệp bị `.gitignore`). |
 | `lgit git commit [file...] -m "<msg>" [--push] [-p <project>]` | Chỉ commit trên máy (không gửi gì lên Overleaf). Có `file...` thì chỉ commit các file đó, phần còn lại giữ nguyên. `--push` đẩy luôn nhánh lên GitHub. Báo còn bao nhiêu commit chưa lên GitHub. |
 | `lgit git push [-p <project>]` | Đẩy nhánh hiện tại lên `origin` (`push -u`, không bao giờ `--force`, không hỏi mật khẩu). Từ chối khi HEAD tách rời hoặc chưa có `origin`; mật khẩu trong URL bị che khỏi thông báo lỗi. `lgit status` cho biết số commit cần đẩy/kéo. |

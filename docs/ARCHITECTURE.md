@@ -86,6 +86,7 @@ Ba giao diện dùng chung các module nghiệp vụ; logic không viết riêng
 | Viết bài | `compiler.py`, `synctex_mapper.py` | Biên dịch, ánh xạ PDF ↔ nguồn |
 | | `scoped_edit.py`, `diff_hunks.py` | Sửa trong phạm vi đã chọn, diff từng đoạn |
 | | `agent_runner.py` | Web UI chạy `claude`/`agy`/`codex` một lượt (chat, sửa đoạn bôi đen); khi sửa đoạn chọn, `claude` không có công cụ và file chỉ đổi sau khi tác giả duyệt |
+| | `latex_tools.py` | Kiểu LaTeX Workshop: outline, vấn đề từ log biên dịch, đếm từ, khóa `\ref`/`\cite`, SyncTeX xuôi |
 | | `bib_manager.py` | BibTeX, tra cứu Scholar |
 | | `skills_manager.py` | Quy tắc viết theo repo, hình TikZ |
 | | `reviews_manager.py` | Ý kiến reviewer, bảng giải trình |
@@ -199,7 +200,7 @@ Laptop: `trình duyệt → relay 127.0.0.1:880x → ssh -L → LeafGit trên PC
 
 | Nhóm | Tool |
 |---|---|
-| Dự án và file | `list_projects`, `switch_project`, `read_latex_file`, `write_latex_file`, `grep_project`, `compile_project`, `check_repo_layout`, `init_repo_layout` |
+| Dự án và file | `list_projects`, `switch_project`, `read_latex_file`, `write_latex_file`, `grep_project`, `compile_project`, `check_repo_layout`, `init_repo_layout`, `latex_outline`, `latex_problems`, `latex_word_count` |
 | Git và Overleaf | `git_status_and_diff`, `git_commit_and_push`, `git_worktrees_status`, `sync_3way`, `sync_pull_overleaf`, `sync_push_overleaf`, `daemon_sync_once`, `check_worktree_parity` |
 | Sửa có phạm vi | `get_scoped_edit_task`, `apply_scoped_edit` |
 | Tài liệu tham khảo | `list_references`, `normalize_references`, `enrich_bib_metadata`, `verify_citations`, `read_cited_paper` |
@@ -280,3 +281,15 @@ Ngoài skill theo từng repo (`skills/`), gói có 6 skill chung cho agent vi�
 - Gói dựng cho Fedora 45. Nâng toolbox lên Fedora mới thì cần kiểm tra lại phụ thuộc.
 - Server không tự bật sau khi khởi động lại máy.
 - Sự kiện thời gian thực chỉ phát trong cùng tiến trình: thao tác từ CLI hay MCP stdio được ghi vào `events.jsonl` nhưng không đẩy lên Web UI đang mở.
+
+## 10. Công cụ soạn thảo kiểu LaTeX Workshop
+
+`latex_tools.py` chỉ đọc (không ghi file nào, không gọi mạng). Ba bề mặt dùng chung:
+
+- Web: `GET /api/latex/outline|problems|wordcount|completions`, `POST /api/latex/synctex-forward`. CLI: `lgit latex outline|problems|wordcount`. MCP chỉ có ba tool đọc `latex_outline`, `latex_problems`, `latex_word_count`.
+- **Outline**: theo `\input`/`\include`/`\subfile` từ file chính (tối đa 200 file, không ra ngoài repo, bỏ thư mục `IGNORED_DIRS`), lấy `\section`…`\paragraph`, hình, bảng (kèm `\caption`) và `\label`, kèm file:dòng. Đọc file đã lưu, không đọc bản chưa lưu trong editor.
+- **Problems**: `parse_problems` đọc `.log` của lần biên dịch cuối, theo dõi ngăn xếp `(file` để gán file cho cảnh báo (heuristic, vì log ngắt dòng ở 79 ký tự), gom lỗi `file:line:` và `!`, cảnh báo (kể cả dòng nối `(pkg)`) và hộp tràn/thiếu. Bản cũ `compiler.parse_latex_log` vẫn dùng cho kết quả `/api/compile`.
+- **SyncTeX xuôi** chạy `synctex view`; thiếu `synctex`, thiếu PDF hay không có vị trí thì trả `available: false` kèm lý do, giao diện chỉ hiện thông báo. SyncTeX ngược là nháy đúp PDF (`/api/ide/resolve-selection`, có sẵn).
+- **Gợi ý**: lệnh, môi trường và khóa `\ref`/`\cite` ở phía trình duyệt (`lwCompletionContext`, `lwCompleteOptions`); khóa lấy từ `/api/latex/completions`. Phần gắn vào CodeMirror cần `@codemirror/autocomplete` từ CDN; offline thì editor vẫn chạy, chỉ không có gợi ý.
+- **Tự biên dịch khi sửa** mặc định tắt, nhớ trong `localStorage` của trình duyệt; bật thì 2 giây sau lần sửa cuối gọi lại luồng lưu + biên dịch như `Ctrl+S`.
+- **Đếm từ** tự cài (`method: builtin`): bỏ phần trước `\begin{document}`, chú thích, toán, môi trường toán/verbatim, tham số của `\cite`/`\ref`/`\label`…; đây là số gần đúng, không phải `texcount`.

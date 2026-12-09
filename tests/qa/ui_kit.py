@@ -74,6 +74,8 @@ LISTENERS = [
     "chat: drag and drop a file",
     "chat: Enter sends",
     "resizer: dragging resizes the PDF pane",
+    "key: Ctrl+Alt+J shows the line in the PDF",
+    "editor: typing schedules auto-compile",
 ]
 
 

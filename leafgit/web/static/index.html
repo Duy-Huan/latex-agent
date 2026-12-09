@@ -208,6 +208,16 @@
     .split-resizer { width: 5px; cursor: col-resize; background: var(--border-subtle); transition: background 0.15s; }
     .split-resizer:hover { background: #10b981; }
     .cm-editor { height: 100%; font-size: 13.5px; }
+    /* lw: LaTeX Workshop features */
+    .lw-chip { padding: 0 6px; border-radius: 9999px; border: 1px solid #334155; color: #94a3b8; font-size: 10px; }
+    .lw-chip:hover { color: #fff; }
+    .lw-chip-on { background: #334155; color: #fff; }
+    .lw-outline-row { display: flex; align-items: center; gap: 6px; width: 100%; text-align: left; padding: 2px 8px; color: #cbd5e1; }
+    .lw-outline-row:hover { background: #1e293b; }
+    .lw-outline-icon { width: 14px; text-align: center; color: #64748b; flex-shrink: 0; }
+    .lw-problem-row { display: block; width: 100%; text-align: left; padding: 1px 2px; border-radius: 3px; }
+    .lw-problem-row:hover { background: #1e293b; }
+    .lw-sync-mark { position: absolute; background: rgba(250, 204, 21, 0.35); border: 1px solid #facc15; border-radius: 2px; pointer-events: none; }
     .cm-scroller { overflow: auto; }
     .cm-content { overflow-wrap: anywhere; }  /* long lines follow the width of the pane */
     #pdfCanvasContainer canvas {
@@ -679,6 +689,16 @@
         <span id="compileStatusLabel" class="text-slate-400">Ready</span>
       </div>
 
+      <!-- lw: LaTeX Workshop bar -->
+      <div id="lwBar" class="h-7 bg-slate-900/40 border-b border-slate-800 px-3 flex items-center gap-2 text-[11px] text-slate-400">
+        <button id="lwOutlineBtn" type="button" onclick="lwToggleOutline()" class="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200" title="Document outline: sections, figures, labels">☰ Outline</button>
+        <button id="lwSyncBtn" type="button" onclick="lwForwardSearch()" class="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200" title="Show this line in the PDF (Ctrl+Alt+J). Double-click the PDF to jump back.">⇄ PDF</button>
+        <button id="lwWordBtn" type="button" onclick="lwShowWords()" class="px-2 py-0.5 rounded hover:bg-slate-800 text-slate-300" title="Word count">Words: –</button>
+        <label class="flex items-center gap-1 cursor-pointer select-none ml-auto" title="Save and compile 2 s after you stop typing">
+          <input id="lwAutoCompile" type="checkbox" onchange="lwSetAutoCompile(this.checked)" class="accent-emerald-500" /><span>Auto-compile</span>
+        </label>
+      </div>
+
       <!-- Stale-TeX Guard Banner: warns when a sibling Git worktree has newer/live edits for currentFile -->
       <div id="staleTexBanner" class="hidden bg-amber-950/90 border-b border-amber-600/70 px-3 py-2 flex items-center justify-between gap-2 text-xs text-amber-100">
         <div class="flex items-center gap-2 min-w-0">
@@ -717,6 +737,18 @@
 
       <div id="editorHost" class="flex-1 min-h-0 relative">
         <textarea id="fallbackEditor" wrap="soft" class="w-full h-full bg-slate-950 text-slate-100 font-mono text-sm p-4 resize-none focus:outline-none whitespace-pre-wrap" spellcheck="false" placeholder="Select a .tex file from the sidebar..."></textarea>
+        <div id="lwOutlinePanel" class="hidden absolute right-0 top-0 bottom-0 w-72 z-20 bg-slate-900 border-l border-slate-700 flex flex-col text-xs">
+          <div class="flex items-center gap-1.5 px-2 py-1.5 border-b border-slate-800">
+            <span class="font-semibold text-slate-200 mr-1">Outline</span>
+            <button type="button" id="lwOutlineFilter-section" onclick="lwSetOutlineFilter('section')" class="lw-chip lw-chip-on">Sections</button>
+            <button type="button" id="lwOutlineFilter-float" onclick="lwSetOutlineFilter('float')" class="lw-chip">Figures</button>
+            <button type="button" id="lwOutlineFilter-label" onclick="lwSetOutlineFilter('label')" class="lw-chip">Labels</button>
+            <button type="button" id="lwOutlineFilter-all" onclick="lwSetOutlineFilter('all')" class="lw-chip">All</button>
+            <button type="button" onclick="lwLoadOutline()" class="ml-auto text-slate-400 hover:text-white" title="Reload (saved files)">↻</button>
+            <button type="button" onclick="lwToggleOutline(false)" class="text-slate-400 hover:text-white" title="Close">✕</button>
+          </div>
+          <div id="lwOutlineList" class="flex-1 overflow-y-auto py-1"></div>
+        </div>
       </div>
 
       <!-- Real-Time Minor-Segment Git Diff Drawer (VS Code / Overleaf Track Changes Style) -->
@@ -2807,6 +2839,7 @@
         diag.innerHTML = `<div class="text-emerald-400">✓ Compiled successfully with ${data.engine} in ${data.duration_ms}ms (${data.warnings.length} warnings)</div>` +
           (data.warnings || []).map(w => `<div class="text-amber-300">⚠ line ${w.line || '?'}: ${escHtml(w.message)}</div>`).join('');
         await refreshPdf();
+        lwAfterCompile(`<div class="text-emerald-400">✓ Compiled successfully with ${escHtml(data.engine)} in ${data.duration_ms}ms</div>`);
         showToast('Compiled successfully');
       } else {
         document.getElementById('compileStatusLabel').textContent = 'Compile failed';
@@ -2814,6 +2847,7 @@
         diag.innerHTML = (data.errors || [])
           .map(e => `<div class="text-rose-400">✗ ${escHtml(e.file)}:${e.line || '?'} — ${escHtml(e.message)}</div>`)
           .join('') || `<pre class="text-rose-300">${escHtml(data.raw_log_excerpt || 'Error')}</pre>`;
+        lwAfterCompile('<div class="text-rose-400 mb-1">✗ Compilation failed</div>');
         showToast('Compilation failed — see diagnostics', true);
       }
     }
@@ -7184,6 +7218,323 @@
     takeRequestedProject().finally(() => { loadProjects(); loadHosts(); });
   </script>
 
+  <!-- LaTeX Workshop features (area lw): outline, problems, SyncTeX forward search, completion, word count, auto-compile -->
+  <script>
+    let lwOutlineItems = [];
+    let lwOutlineFilter = 'section';
+    let lwProblemsReport = null;
+    let lwProblemsFilter = 'all';
+    let lwRefs = { labels: [], cites: [] };
+    let lwTimer = null;
+    let lwAutoTimer = null;
+    let lwInSet = false;
+
+    function lwSafeStorage(key, value) {
+      try {
+        if (value === undefined) return localStorage.getItem(key);
+        localStorage.setItem(key, value);
+      } catch (_) { /* storage may be blocked */ }
+      return null;
+    }
+
+    function lwCursorLine() {
+      if (window.cmView) {
+        const state = window.cmView.state;
+        return state.doc.lineAt(state.selection.main.head).number;
+      }
+      const ta = document.getElementById('fallbackEditor');
+      return ta.value.slice(0, ta.selectionStart).split('\n').length;
+    }
+
+    async function lwJumpTo(file, line, col = 0) {
+      if (file && file !== currentFile) await openFile(file);
+      const target = Math.max(1, line || 1);
+      if (window.cmView) {
+        const doc = window.cmView.state.doc;
+        const info = doc.line(Math.min(target, doc.lines));
+        const at = Math.min(info.from + col, info.to);
+        window.cmView.dispatch({ selection: { anchor: at }, scrollIntoView: true });
+        window.cmView.focus();
+      } else {
+        const ta = document.getElementById('fallbackEditor');
+        const lines = ta.value.split('\n');
+        const upto = lines.slice(0, Math.min(target, lines.length) - 1).join('\n').length;
+        const at = Math.min(upto + (target > 1 ? 1 : 0) + col, ta.value.length);
+        ta.focus();
+        ta.setSelectionRange(at, at);
+        const height = parseFloat(getComputedStyle(ta).lineHeight) || 20;
+        ta.scrollTop = Math.max(0, (target - 4) * height);
+      }
+    }
+
+    // ---- Outline -------------------------------------------------------
+    const LW_ICONS = { section: '§', figure: '🖼', table: '▦', label: '🏷' };
+
+    function lwToggleOutline(force) {
+      const panel = document.getElementById('lwOutlinePanel');
+      const show = force === undefined ? panel.classList.contains('hidden') : force;
+      panel.classList.toggle('hidden', !show);
+      if (show) lwLoadOutline();
+    }
+
+    function lwSetOutlineFilter(kind) {
+      lwOutlineFilter = kind;
+      lwRenderOutline();
+    }
+
+    async function lwLoadOutline() {
+      try {
+        const res = await fetch('/api/latex/outline');
+        if (!res.ok) return;
+        lwOutlineItems = (await res.json()).outline || [];
+      } catch (_) { return; }
+      lwRenderOutline();
+    }
+
+    function lwRenderOutline() {
+      const list = document.getElementById('lwOutlineList');
+      if (!list) return;
+      for (const kind of ['section', 'float', 'label', 'all']) {
+        document.getElementById(`lwOutlineFilter-${kind}`)?.classList.toggle('lw-chip-on', kind === lwOutlineFilter);
+      }
+      const keep = item => lwOutlineFilter === 'all'
+        || (lwOutlineFilter === 'section' && item.kind === 'section')
+        || (lwOutlineFilter === 'float' && (item.kind === 'figure' || item.kind === 'table'))
+        || (lwOutlineFilter === 'label' && item.kind === 'label');
+      const shown = lwOutlineItems.filter(keep);
+      if (!shown.length) {
+        list.innerHTML = '<div class="p-3 text-slate-500">Nothing to show. Add \\section{...} or \\label{...}.</div>';
+        return;
+      }
+      const top = Math.min(...shown.filter(i => i.kind === 'section').map(i => i.level), 9);
+      list.innerHTML = shown.map(item => {
+        const pad = item.kind === 'section' ? Math.max(0, item.level - top) * 12 : 12;
+        const title = item.title || `(${item.kind})`;
+        return `<button type="button" class="lw-outline-row" style="padding-left:${8 + pad}px"
+          onclick="lwJumpTo(${escHtml(JSON.stringify(item.file))}, ${item.line})"
+          title="${escHtml(item.file)}:${item.line}">
+          <span class="lw-outline-icon">${LW_ICONS[item.kind] || '·'}</span>
+          <span class="truncate">${escHtml(title)}</span>
+          <span class="ml-auto text-slate-500 shrink-0">${item.line}</span></button>`;
+      }).join('');
+    }
+
+    // ---- Word count ----------------------------------------------------
+    async function lwRefreshWords() {
+      try {
+        const res = await fetch('/api/latex/wordcount');
+        if (!res.ok) return null;
+        const data = await res.json();
+        const btn = document.getElementById('lwWordBtn');
+        btn.textContent = `Words: ${data.words}`;
+        btn.title = Object.entries(data.files).map(([f, n]) => `${f}: ${n}`).join('\n');
+        return data;
+      } catch (_) { return null; }
+    }
+
+    async function lwShowWords() {
+      const data = await lwRefreshWords();
+      if (!data) return showToast('Could not count words', true);
+      const parts = Object.entries(data.files).map(([f, n]) => `${f} ${n}`).join(' · ');
+      showToast(`${data.words} words — ${parts}`);
+    }
+
+    // ---- Problems ------------------------------------------------------
+    function lwSetProblemsFilter(kind) {
+      lwProblemsFilter = kind;
+      lwRenderProblems();
+    }
+
+    async function lwLoadProblems() {
+      try {
+        const res = await fetch('/api/latex/problems');
+        if (!res.ok) return false;
+        lwProblemsReport = await res.json();
+      } catch (_) { return false; }
+      lwRenderProblems();
+      return true;
+    }
+
+    function lwRenderProblems() {
+      const panel = document.getElementById('diagnosticsPanel');
+      const report = lwProblemsReport;
+      if (!panel || !report) return;
+      const chip = (kind, label, count) =>
+        `<button type="button" id="lwProblemsFilter-${kind}" onclick="lwSetProblemsFilter('${kind}')"
+          class="lw-chip ${lwProblemsFilter === kind ? 'lw-chip-on' : ''}">${label} ${count}</button>`;
+      const total = report.problems.length;
+      const head = `<div class="flex items-center gap-1.5 mb-1.5 sticky top-0 bg-slate-950 py-0.5">
+        <span class="text-slate-300 font-semibold mr-1">Problems</span>
+        ${chip('all', 'All', total)}${chip('error', '✗ Errors', report.errors)}${chip('warning', '⚠ Warnings', report.warnings)}${chip('badbox', '▭ Boxes', report.badboxes)}
+        <button type="button" onclick="lwLoadProblems()" class="ml-auto text-slate-400 hover:text-white" title="Reload from the compile log">↻</button></div>`;
+      const rows = report.problems
+        .filter(p => lwProblemsFilter === 'all' || p.severity === lwProblemsFilter)
+        .map(p => {
+          const color = p.severity === 'error' ? 'text-rose-400' : p.severity === 'warning' ? 'text-amber-300' : 'text-sky-300';
+          const icon = p.severity === 'error' ? '✗' : p.severity === 'warning' ? '⚠' : '▭';
+          const where = p.file ? `${escHtml(p.file)}:${p.line || '?'}` : `line ${p.line || '?'}`;
+          return `<button type="button" class="lw-problem-row ${color}"
+            onclick="lwJumpTo(${escHtml(JSON.stringify(p.file || ''))}, ${p.line || 1})">${icon} ${where} — ${escHtml(p.message)}</button>`;
+        }).join('');
+      const empty = !report.log_found
+        ? '<div class="text-slate-500">No compile log yet. Press Compile (Ctrl+S).</div>'
+        : (total ? '' : '<div class="text-emerald-400">✓ No problems in the last compile.</div>');
+      panel.innerHTML = head + lwSummary + rows + empty;
+    }
+
+    // ---- SyncTeX forward search (editor -> PDF); PDF -> editor is the double click ----
+    async function lwForwardSearch() {
+      if (!currentFile) return showToast('Open a .tex file first', true);
+      const res = await fetch('/api/latex/synctex-forward', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ file: currentFile, line: lwCursorLine(), column: 0 }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.available) return showToast(data.reason || 'SyncTeX is not available', true);
+      const wrap = document.querySelector(`#pdfCanvasContainer .pdf-page-wrap[data-page-num="${data.page}"]`);
+      if (!wrap) return showToast(`PDF page ${data.page} (the preview is not rendered)`);
+      const scale = parseFloat(wrap.dataset.fitScale || '1') || 1;
+      wrap.querySelectorAll('.lw-sync-mark').forEach(node => node.remove());
+      const mark = document.createElement('div');
+      mark.className = 'lw-sync-mark';
+      mark.style.left = `${Math.max(0, data.h * scale - 4)}px`;
+      mark.style.top = `${Math.max(0, (data.v - data.height) * scale - 2)}px`;
+      mark.style.width = `${Math.max(40, data.width * scale + 8)}px`;
+      mark.style.height = `${Math.max(14, data.height * scale + 4)}px`;
+      wrap.appendChild(mark);
+      const viewport = document.getElementById('pdfViewport');
+      viewport.scrollTop = Math.max(0, wrap.offsetTop + parseFloat(mark.style.top) - 90);
+      setTimeout(() => mark.remove(), 3500);
+      showToast(`PDF page ${data.page}`);
+    }
+
+    // ---- After a compile: problems, outline, words ------------------------
+    let lwSummary = '';
+
+    async function lwAfterCompile(summaryHtml) {
+      lwSummary = summaryHtml;
+      await lwLoadProblems();
+      lwRefresh();
+    }
+
+    function lwRefresh() {
+      clearTimeout(lwTimer);
+      lwTimer = setTimeout(() => {
+        if (!document.getElementById('lwOutlinePanel').classList.contains('hidden')) lwLoadOutline();
+        lwRefreshWords();
+        lwLoadRefs();
+      }, 300);
+    }
+
+    // ---- Auto-compile (off by default) ---------------------------------
+    function lwSetAutoCompile(on) {
+      lwSafeStorage('lwAutoCompile', on ? '1' : '0');
+      showToast(on ? 'Auto-compile on: compiles 2 s after you stop typing' : 'Auto-compile off');
+    }
+
+    function lwOnEdit() {
+      if (lwInSet || !currentFile || !document.getElementById('lwAutoCompile').checked) return;
+      clearTimeout(lwAutoTimer);
+      lwAutoTimer = setTimeout(function run() {
+        if (document.getElementById('compileStatusLabel').textContent === 'Compiling...') {
+          lwAutoTimer = setTimeout(run, 1000);
+          return;
+        }
+        saveAndCompile();
+      }, 2000);
+    }
+    window.lwOnEdit = lwOnEdit;
+
+    // ---- Completion: commands, environments, \ref and \cite keys ---------
+    const LW_COMMANDS = [
+      ['section', '\\section{${1}}'], ['subsection', '\\subsection{${1}}'], ['subsubsection', '\\subsubsection{${1}}'],
+      ['paragraph', '\\paragraph{${1}}'], ['textbf', '\\textbf{${1}}'], ['textit', '\\textit{${1}}'],
+      ['emph', '\\emph{${1}}'], ['texttt', '\\texttt{${1}}'], ['underline', '\\underline{${1}}'],
+      ['cite', '\\cite{${1}}'], ['citep', '\\citep{${1}}'], ['citet', '\\citet{${1}}'],
+      ['ref', '\\ref{${1}}'], ['eqref', '\\eqref{${1}}'], ['autoref', '\\autoref{${1}}'], ['cref', '\\cref{${1}}'],
+      ['label', '\\label{${1}}'], ['footnote', '\\footnote{${1}}'], ['caption', '\\caption{${1}}'],
+      ['includegraphics', '\\includegraphics[width=\\linewidth]{${1}}'], ['input', '\\input{${1}}'],
+      ['usepackage', '\\usepackage{${1}}'], ['newcommand', '\\newcommand{\\${1}}{${2}}'],
+      ['item', '\\item ${1}'], ['frac', '\\frac{${1}}{${2}}'], ['sqrt', '\\sqrt{${1}}'],
+      ['sum', '\\sum_{${1}}^{${2}}'], ['int', '\\int_{${1}}^{${2}}'], ['mathbf', '\\mathbf{${1}}'],
+      ['mathrm', '\\mathrm{${1}}'], ['mathcal', '\\mathcal{${1}}'], ['url', '\\url{${1}}'],
+      ['alpha', '\\alpha'], ['beta', '\\beta'], ['gamma', '\\gamma'], ['delta', '\\delta'],
+      ['lambda', '\\lambda'], ['sigma', '\\sigma'], ['theta', '\\theta'], ['times', '\\times'],
+      ['leq', '\\leq'], ['geq', '\\geq'], ['approx', '\\approx'], ['rightarrow', '\\rightarrow'],
+    ];
+    const LW_ENVS = {
+      figure: '[t]\n\t\\centering\n\t\\includegraphics[width=\\linewidth]{${1}}\n\t\\caption{${2}}\n\t\\label{fig:${3}}\n',
+      table: '[t]\n\t\\centering\n\t\\caption{${1}}\n\t\\label{tab:${2}}\n\t\\begin{tabular}{${3}}\n\t\t\\toprule\n\t\t${4}\n\t\t\\bottomrule\n\t\\end{tabular}\n',
+      equation: '\n\t${1}\n\t\\label{eq:${2}}\n', align: '\n\t${1}\n', itemize: '\n\t\\item ${1}\n',
+      enumerate: '\n\t\\item ${1}\n', abstract: '\n\t${1}\n', theorem: '\n\t${1}\n', lemma: '\n\t${1}\n',
+      proof: '\n\t${1}\n', minipage: '{0.48\\linewidth}\n\t${1}\n', tikzpicture: '\n\t${1}\n',
+      verbatim: '\n${1}\n', tabular: '{${1}}\n\t${2}\n',
+    };
+
+    // The text before the cursor decides what to offer.
+    function lwCompletionContext(before) {
+      let m = /\\[a-zA-Z]*cite[a-zA-Z]*\*?(?:\[[^\]]*\])*\{([^{}]*)$/.exec(before);
+      if (m) return { kind: 'cite', prefix: m[1].split(',').pop().trimStart(), from: before.length - m[1].split(',').pop().trimStart().length };
+      m = /\\(?:[a-zA-Z]*ref|eqref|autoref|cref|Cref|vref|pageref)\*?\{([^{}]*)$/.exec(before);
+      if (m) return { kind: 'ref', prefix: m[1], from: before.length - m[1].length };
+      m = /\\begin\{([a-zA-Z*]*)$/.exec(before);
+      if (m) return { kind: 'env', prefix: m[1], from: before.length - m[1].length };
+      m = /\\([a-zA-Z]*)$/.exec(before);
+      if (m) return { kind: 'cmd', prefix: m[1], from: before.length - m[1].length - 1 };
+      return null;
+    }
+
+    function lwCompleteOptions(ctx) {
+      if (!ctx) return [];
+      const starts = text => text.toLowerCase().startsWith(ctx.prefix.toLowerCase());
+      if (ctx.kind === 'cite') {
+        return lwRefs.cites.filter(c => starts(c.key) || c.title.toLowerCase().includes(ctx.prefix.toLowerCase()) && ctx.prefix.length > 2)
+          .map(c => ({ label: c.key, detail: `${c.author.split(' and ')[0]} ${c.year}`.trim(), info: c.title, type: 'constant', template: c.key }));
+      }
+      if (ctx.kind === 'ref') {
+        return lwRefs.labels.filter(l => starts(l.key))
+          .map(l => ({ label: l.key, detail: `${l.file}:${l.line}`, type: 'variable', template: l.key }));
+      }
+      if (ctx.kind === 'env') {
+        return Object.keys(LW_ENVS).filter(starts).map(name => ({
+          label: name, detail: 'environment', type: 'keyword',
+          template: `${name}}${LW_ENVS[name]}\\end{${name}}`,
+        }));
+      }
+      return LW_COMMANDS.filter(([name]) => starts(name)).map(([name, template]) => ({
+        label: `\\${name}`, detail: 'command', type: 'function', template,
+      }));
+    }
+    window.lwCompletionContext = lwCompletionContext;
+    window.lwCompleteOptions = lwCompleteOptions;
+    window.lwSetRefs = refs => { lwRefs = refs; };
+
+    async function lwLoadRefs() {
+      try {
+        const res = await fetch('/api/latex/completions');
+        if (res.ok) lwRefs = await res.json();
+      } catch (_) { /* completion keeps working with commands only */ }
+    }
+
+    // Opening a file refreshes outline, words and keys; the wrapper also tells edits from loads.
+    const lwOriginalSetEditorValue = window.setEditorValue;
+    window.setEditorValue = function(text) {
+      lwInSet = true;
+      try { lwOriginalSetEditorValue(text); } finally { lwInSet = false; }
+      lwRefresh();
+    };
+
+    document.getElementById('fallbackEditor').addEventListener('input', () => lwOnEdit());
+    document.getElementById('lwAutoCompile').checked = lwSafeStorage('lwAutoCompile') === '1';
+    document.addEventListener('keydown', e => {
+      if (e.ctrlKey && e.altKey && e.key.toLowerCase() === 'j') {
+        e.preventDefault();
+        lwForwardSearch();
+      }
+    });
+  </script>
+
   <!-- Progressive enhancement: CodeMirror 6 (with LaTeX syntax highlighting) + PDF.js -->
   <script type="module">
     try {
@@ -7213,6 +7564,33 @@
       });
     } catch (_) {
       // Offline mode: fallback textarea remains active seamlessly
+    }
+
+    try {
+      // lw: LaTeX completion and the auto-compile edit hook, added to the running editor.
+      const [{ autocompletion, snippet }, { EditorView: LwView }, { StateEffect }] = await Promise.all([
+        import('https://esm.sh/@codemirror/autocomplete@6.18.0'),
+        import('https://esm.sh/@codemirror/view@6'),
+        import('https://esm.sh/@codemirror/state@6'),
+      ]);
+      const lwSource = (context) => {
+        const line = context.state.doc.lineAt(context.pos);
+        const ctx = window.lwCompletionContext(line.text.slice(0, context.pos - line.from));
+        if (!ctx || (!context.explicit && ctx.kind === 'cmd' && !ctx.prefix)) return null;
+        const options = window.lwCompleteOptions(ctx).map(o => ({
+          label: o.label, detail: o.detail, info: o.info, type: o.type,
+          apply: (view, _c, from, to) => snippet(o.template)(view, null, from, to),
+        }));
+        return { from: line.from + ctx.from, options, validFor: /^[\w:.\-*\\]*$/ };
+      };
+      window.cmView.dispatch({
+        effects: StateEffect.appendConfig.of([
+          autocompletion({ override: [lwSource] }),
+          LwView.updateListener.of(update => { if (update.docChanged) window.lwOnEdit(); }),
+        ]),
+      });
+    } catch (_) {
+      // Offline: commands, \ref and \cite completion stay off; the rest of the editor works
     }
 
     try {

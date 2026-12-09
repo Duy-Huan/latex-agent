@@ -217,6 +217,12 @@ class ScopedEditAcceptRequest(BaseModel):
     recompile: bool = True
 
 
+class SynctexForwardRequest(BaseModel):
+    file: str
+    line: int
+    column: int = 0
+
+
 class RevertHunkRequest(BaseModel):
     path: str
     hunk_id: str
@@ -879,6 +885,41 @@ def create_app(config_dir: Path | None = None, auth_token: str | None = None) ->
         from leafgit import tikz
 
         return tikz.render(req.code, tikz.preamble_lines(req.text), req.dpi)
+
+    @fastapi_app.get("/api/latex/outline")
+    def latex_outline() -> dict[str, Any]:
+        from leafgit import latex_tools
+
+        proj = _active_project()
+        return {"outline": latex_tools.outline(proj.path, proj.main_tex)}
+
+    @fastapi_app.get("/api/latex/problems")
+    def latex_problems() -> dict[str, Any]:
+        from leafgit import latex_tools
+
+        proj = _active_project()
+        return latex_tools.problems(proj.path, proj.main_tex)
+
+    @fastapi_app.get("/api/latex/wordcount")
+    def latex_wordcount() -> dict[str, Any]:
+        from leafgit import latex_tools
+
+        proj = _active_project()
+        return latex_tools.word_count(proj.path, proj.main_tex)
+
+    @fastapi_app.get("/api/latex/completions")
+    def latex_completions() -> dict[str, Any]:
+        from leafgit import latex_tools
+
+        proj = _active_project()
+        return latex_tools.completions(proj.path, proj.main_tex)
+
+    @fastapi_app.post("/api/latex/synctex-forward")
+    def latex_synctex_forward(req: SynctexForwardRequest) -> dict[str, Any]:
+        from leafgit import latex_tools
+
+        proj = _active_project()
+        return latex_tools.synctex_forward(proj.path, proj.main_tex, req.file, req.line, req.column)
 
     @fastapi_app.get("/api/export-zip")
     def export_zip_api() -> FileResponse:
