@@ -183,10 +183,10 @@ def run_matrix(base: Path) -> list[Result]:
     c("monitor", ["--events", "5"])
 
     # Writing
-    c("compile", [], says="Compiled")
-    c("compile", ["--engine", "word"], NO)
     c("compile", ["--clean"], says="Compiled")
     c("clean", [], says="Deleted")
+    c("compile", [], says="Compiled")
+    c("compile", ["--engine", "word"], NO)
     c("latex outline", [], says="Introduction")
     c("latex outline", ["-p", "ghost"], NO)
     c("latex wordcount", [], says="total")

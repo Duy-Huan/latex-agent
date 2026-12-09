@@ -48,13 +48,11 @@ def _clean_title(text: str) -> str:
 
 
 def _build_path(kind: str, root: Path, main_tex: str) -> Path:
-    """Where the compiler leaves the PDF or log: its helpers if present, else beside the source."""
+    """Where the compiler leaves the PDF or log (in `build/`, or beside an older build)."""
     from leafgit import compiler
 
-    helper = getattr(compiler, f"{kind}_path_for", None)
-    if helper is not None:
-        return Path(helper(root, main_tex))
-    return (root / main_tex).with_suffix(f".{kind}")
+    helper = compiler.pdf_path_for if kind == "pdf" else compiler.log_path_for
+    return helper(root, main_tex)
 
 
 def _read(path: Path) -> str:

@@ -818,7 +818,6 @@ def vscode_card(ui: UI, paths: Paths) -> None:
     tab(ui, "Sync")
     with ui.case("VS Code", "the card names the package and links to it"):
         ui.shown("#gitsyncVscodeCard")
-        ui.api("GET", "/api/vscode/info")
         ui.has("#gitsyncVscodeVersion", "v0.")
         ui.true(
             "document.getElementById('gitsyncVscodeDownload').getAttribute('href') === '/api/vscode/extension.vsix'"

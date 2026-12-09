@@ -247,15 +247,8 @@ def test_explicit_extension_and_unclosed_group(paper: Path) -> None:
     assert [i["title"] for i in items if i["kind"] == "section"] == ["Unclosed", "Method"]
 
 
-def test_build_paths_use_the_compiler_helpers_when_present(
-    paper: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    from leafgit import compiler
-
-    assert latex_tools._build_path("log", paper, "main.tex") == paper / "main.log"
-    monkeypatch.setattr(
-        compiler, "log_path_for", lambda root, main: root / "build" / "main.log", raising=False
-    )
-    (paper / "build").mkdir()
-    (paper / "build" / "main.log").write_text(LOG, encoding="utf-8")
+def test_build_paths_are_in_the_build_folder_with_an_older_build_as_fallback(paper: Path) -> None:
+    assert latex_tools._build_path("log", paper, "main.tex") == paper / "build" / "main.log"
+    assert latex_tools._build_path("pdf", paper, "main.tex") == paper / "build" / "main.pdf"
+    (paper / "main.log").write_text(LOG, encoding="utf-8")  # built by an earlier release
     assert latex_tools.problems(paper, "main.tex")["errors"] == 2
