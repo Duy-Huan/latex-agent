@@ -452,6 +452,8 @@ Trong chat (tab **Sessions**) và trong terminal của agent, hai lệnh giúp b
 
 Không gõ lệnh nào thì chat chỉ trả lời. Hai skill này nằm trong bộ skill toàn cục (mục 3.7).
 
+Lệnh tương tác của CLI (`/remote-control`, `/leafgit-remote`, `/compact`, `/model`, `/cost`, `/status`, `/clear`, `/memory`, `/review`, `/mcp`, `/help`, `/plan`, `/approvals`, `/diff`) chỉ chạy trong **CLI Terminal** (agent mở sẵn trong terminal), không chạy trong khung chat vì chat gọi agent không có terminal. Gõ chúng trong chat sẽ nhận thông báo chỉ sang CLI Terminal; chọn chúng ở menu `/` cũng vậy. Skill và lệnh tuỳ biến (ví dụ `/critical-peer-reviewer`) vẫn dùng được trong chat.
+
 ### 3.10c. Bộ nhớ của agent (`.agents/`): `lgit memory` và tab Memory
 
 `lgit memory [tên] [--json] [-p <project>]` liệt kê các file nhớ (ví dụ `DECISIONS`), dòng thời gian các mục có ngày, skill của bài và số ticket. Tab **Memory** trên Web UI hiển thị cùng nội dung có biểu đồ đếm; bấm một file hoặc skill để mở trong IDE. Nhấn **Refresh** sau khi agent ghi thêm.

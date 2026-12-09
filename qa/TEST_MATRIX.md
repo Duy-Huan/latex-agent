@@ -8,7 +8,7 @@ handler của trang chưa có case nào.
 | --- | --- | --- | --- | --- | --- |
 | CLI (`lgit`) | 97 lệnh | 214 | 214 | 0 | 0 |
 | HTTP, WebSocket và MCP | 152 route, 61 MCP tool | 419 | 419 | 0 | 0 |
-| Web IDE (Playwright) | 265 handler `on*` và các listener gắn bằng JS | 278 | 278 | 0 | 0 |
+| Web IDE (Playwright) | 265 handler `on*` và các listener gắn bằng JS | 281 | 281 | 0 | 0 |
 
 ## Không nằm trong ma trận (không được tính là đạt)
 
@@ -233,7 +233,7 @@ handler của trang chưa có case nào.
 | unlock | `lgit unlock overleaf` | ok | đạt |
 | unregister | `lgit unregister <bootstrapped>` | ok | đạt |
 | unregister | `lgit unregister $QA/nowhere` | refused | đạt |
-| up | `lgit up --port 48557` | ok | đạt |
+| up | `lgit up --port 44303` | ok | đạt |
 | up | `lgit up twice` | ok | đạt |
 | up | `lgit up --port 0` | refused | đạt |
 | up | `lgit up before serve on` | ok | đạt |
@@ -257,7 +257,7 @@ handler của trang chưa có case nào.
 | DELETE /api/materials/{kind}/{name} | `a wrong name must not delete the idea` | refused | đạt |
 | DELETE /api/materials/{kind}/{name} | `DELETE /api/materials/experiment/e.csv -> 200` | ok | đạt |
 | DELETE /api/materials/{kind}/{name} | `DELETE /api/materials/experiment/e.csv -> 404` | refused | đạt |
-| DELETE /api/notebooklm/notes/{note_id} | `DELETE /api/notebooklm/notes/note_4aaf82cd -> 200` | ok | đạt |
+| DELETE /api/notebooklm/notes/{note_id} | `DELETE /api/notebooklm/notes/note_dd0250b9 -> 200` | ok | đạt |
 | DELETE /api/notebooklm/notes/{note_id} | `DELETE /api/notebooklm/notes/ghost -> 404` | refused | đạt |
 | DELETE /api/notebooklm/sources | `DELETE /api/notebooklm/sources -> 404` | refused | đạt |
 | DELETE /api/orca/workers/{dispatch_id} | `DELETE /api/orca/workers/ctx_x -> 400` | refused | đạt |
@@ -270,7 +270,7 @@ handler của trang chưa có case nào.
 | GET / | `GET / -> 200` | ok | đạt |
 | GET /api/agent/actions | `GET /api/agent/actions -> 200` | ok | đạt |
 | GET /api/agent/actions | `GET /api/agent/actions -> 422` | refused | đạt |
-| GET /api/agent/attachments/{filename} | `GET /api/agent/attachments/317b22df_a.png -> 200` | ok | đạt |
+| GET /api/agent/attachments/{filename} | `GET /api/agent/attachments/5e619e20_a.png -> 200` | ok | đạt |
 | GET /api/agent/attachments/{filename} | `GET /api/agent/attachments/ghost -> 404` | refused | đạt |
 | GET /api/agent/models | `GET /api/agent/models -> 200` | ok | đạt |
 | GET /api/agent/remotes | `GET /api/agent/remotes -> 200` | ok | đạt |
@@ -301,7 +301,7 @@ handler của trang chưa có case nào.
 | GET /api/files/content | `GET /api/files/content -> 400` | refused | đạt |
 | GET /api/files/download | `GET /api/files/download -> 200` | ok | đạt |
 | GET /api/files/download | `GET /api/files/download -> 404` | refused | đạt |
-| GET /api/git/commit/{sha}/diff | `GET /api/git/commit/7a2dda50a0fd6c9829b1cc78211527cb573d0ffd/diff -> 200` | ok | đạt |
+| GET /api/git/commit/{sha}/diff | `GET /api/git/commit/bc7326b39f6e6ba401574ad6cae1afb465cf139f/diff -> 200` | ok | đạt |
 | GET /api/git/commit/{sha}/diff | `GET /api/git/commit/zzzz/diff -> 404` | refused | đạt |
 | GET /api/git/file-freshness | `GET /api/git/file-freshness -> 200` | ok | đạt |
 | GET /api/git/file-freshness | `outside path: compared as text only` | ok | đạt |
@@ -394,8 +394,8 @@ handler của trang chưa có case nào.
 | POST /api/bib/normalize | `POST /api/bib/normalize -> 200` | ok | đạt |
 | POST /api/bib/normalize | `POST /api/bib/normalize -> 400` | refused | đạt |
 | POST /api/bib/search | `search without network` | refused | đạt |
-| POST /api/chat/changes/{change_id}/undo | `POST /api/chat/changes/25b2a2e968d1/undo -> 200` | ok | đạt |
-| POST /api/chat/changes/{change_id}/undo | `POST /api/chat/changes/25b2a2e968d1/undo -> 409` | refused | đạt |
+| POST /api/chat/changes/{change_id}/undo | `POST /api/chat/changes/152463c76a88/undo -> 200` | ok | đạt |
+| POST /api/chat/changes/{change_id}/undo | `POST /api/chat/changes/152463c76a88/undo -> 409` | refused | đạt |
 | POST /api/chat/changes/{change_id}/undo | `POST /api/chat/changes/zzz/undo -> 404` | refused | đạt |
 | POST /api/compile | `POST /api/compile -> 200` | ok | đạt |
 | POST /api/compile | `POST /api/compile -> 400` | refused | đạt |
@@ -438,14 +438,14 @@ handler của trang chưa có case nào.
 | POST /api/ide/scoped-edit/request | `selection edit: agent failure` | ok | đạt |
 | POST /api/ide/scoped-edit/request | `POST /api/ide/scoped-edit/request -> 200` | ok | đạt |
 | POST /api/ide/scoped-edit/request | `POST /api/ide/scoped-edit/request -> 400` | refused | đạt |
-| POST /api/ide/scoped-edit/{edit_id}/accept | `POST /api/ide/scoped-edit/edit_5a335fc94a/accept -> 409` | refused | đạt |
-| POST /api/ide/scoped-edit/{edit_id}/accept | `POST /api/ide/scoped-edit/edit_5f3427484a/accept -> 200` | ok | đạt |
+| POST /api/ide/scoped-edit/{edit_id}/accept | `POST /api/ide/scoped-edit/edit_ce1fff655a/accept -> 409` | refused | đạt |
+| POST /api/ide/scoped-edit/{edit_id}/accept | `POST /api/ide/scoped-edit/edit_90ffbd82ed/accept -> 200` | ok | đạt |
 | POST /api/ide/scoped-edit/{edit_id}/accept | `POST /api/ide/scoped-edit/ghost/accept -> 404` | refused | đạt |
-| POST /api/ide/scoped-edit/{edit_id}/propose | `POST /api/ide/scoped-edit/edit_2b6949604b/propose -> 200` | ok | đạt |
+| POST /api/ide/scoped-edit/{edit_id}/propose | `POST /api/ide/scoped-edit/edit_ed5eb718c9/propose -> 200` | ok | đạt |
 | POST /api/ide/scoped-edit/{edit_id}/propose | `POST /api/ide/scoped-edit/ghost/propose -> 404` | refused | đạt |
-| POST /api/ide/scoped-edit/{edit_id}/reject | `POST /api/ide/scoped-edit/edit_5f3427484a/reject -> 400` | refused | đạt |
-| POST /api/ide/scoped-edit/{edit_id}/reject | `POST /api/ide/scoped-edit/edit_1a63c88f67/reject -> 200` | ok | đạt |
-| POST /api/ide/scoped-edit/{edit_id}/reject | `POST /api/ide/scoped-edit/edit_2b6949604b/reject -> 200` | ok | đạt |
+| POST /api/ide/scoped-edit/{edit_id}/reject | `POST /api/ide/scoped-edit/edit_90ffbd82ed/reject -> 400` | refused | đạt |
+| POST /api/ide/scoped-edit/{edit_id}/reject | `POST /api/ide/scoped-edit/edit_17762aa196/reject -> 200` | ok | đạt |
+| POST /api/ide/scoped-edit/{edit_id}/reject | `POST /api/ide/scoped-edit/edit_ed5eb718c9/reject -> 200` | ok | đạt |
 | POST /api/ide/scoped-edit/{edit_id}/reject | `POST /api/ide/scoped-edit/ghost/reject -> 404` | refused | đạt |
 | POST /api/issues | `POST /api/issues -> 201` | ok | đạt |
 | POST /api/issues | `POST /api/issues -> 422` | refused | đạt |
@@ -547,7 +547,7 @@ handler của trang chưa có case nào.
 | WS /ws/pty | `terminal runs a command` | ok | đạt |
 | apply_reviewer_revision | `apply_reviewer_revision(paper_name='matrix', review_file='r1.md')` | ok | đạt |
 | apply_reviewer_revision | `apply_reviewer_revision(paper_name='ghost', review_file='r1.md')` | refused | đạt |
-| apply_scoped_edit | `apply_scoped_edit(edit_id='edit_71a3eb41ee', replacement_latex='\\documentclass{artic')` | ok | đạt |
+| apply_scoped_edit | `apply_scoped_edit(edit_id='edit_8b5269db42', replacement_latex='\\documentclass{artic')` | ok | đạt |
 | apply_scoped_edit | `apply_scoped_edit(edit_id='ghost', replacement_latex='x')` | refused | đạt |
 | bind_remote_session | `bind_remote_session(provider='claude', remote_url='https://claude.ai/co')` | ok | đạt |
 | bind_remote_session | `bind_remote_session(remote_url='javascript:x')` | refused | đạt |
@@ -573,7 +573,7 @@ handler của trang chưa có case nào.
 | export_zip | `export_zip(project='ghost')` | refused | đạt |
 | get_paper_skill | `get_paper_skill(skill_name='mcp-skill')` | ok | đạt |
 | get_paper_skill | `get_paper_skill(skill_name='ghost')` | refused | đạt |
-| get_scoped_edit_task | `get_scoped_edit_task(edit_id='edit_71a3eb41ee')` | ok | đạt |
+| get_scoped_edit_task | `get_scoped_edit_task(edit_id='edit_8b5269db42')` | ok | đạt |
 | get_scoped_edit_task | `get_scoped_edit_task(edit_id='ghost')` | refused | đạt |
 | get_session_context | `get_session_context()` | ok | đạt |
 | get_session_context | `get_session_context(session_uid='ghost')` | refused | đạt |
@@ -597,8 +597,8 @@ handler của trang chưa có case nào.
 | leafgit_issue_get | `leafgit_issue_get(issue_id='REV-999')` | refused | đạt |
 | leafgit_issue_list | `leafgit_issue_list()` | ok | đạt |
 | leafgit_issue_list | `leafgit_issue_list(status='nonsense')` | refused | đạt |
-| leafgit_issue_submit_fix | `leafgit_issue_submit_fix(issue_id='REV-001', commit='ce1712fadbecdf14cf59', response='Done.')` | ok | đạt |
-| leafgit_issue_submit_fix | `leafgit_issue_submit_fix(issue_id='REV-001', commit='ce1712fadbecdf14cf59', response='Done.')` | ok | đạt |
+| leafgit_issue_submit_fix | `leafgit_issue_submit_fix(issue_id='REV-001', commit='303c5e4e1999f84c146e', response='Done.')` | ok | đạt |
+| leafgit_issue_submit_fix | `leafgit_issue_submit_fix(issue_id='REV-001', commit='303c5e4e1999f84c146e', response='Done.')` | ok | đạt |
 | leafgit_issue_submit_fix | `leafgit_issue_submit_fix(issue_id='REV-999', commit='x', response='y')` | refused | đạt |
 | list_paper_skills | `list_paper_skills()` | ok | đạt |
 | list_paper_skills | `list_paper_skills(project='ghost')` | refused | đạt |
@@ -638,8 +638,8 @@ handler của trang chưa có case nào.
 | orchestra_status | `orchestra_status(project='ghost')` | refused | đạt |
 | poll_pending_prompts | `poll_pending_prompts()` | ok | đạt |
 | poll_pending_prompts | `poll_pending_prompts(project='ghost')` | refused | đạt |
-| push_remote_turn | `push_remote_turn(session_uid='5ea0b6656c524d559a01', assistant_message='hi')` | ok | đạt |
-| push_remote_turn | `push_remote_turn(session_uid='5ea0b6656c524d559a01', project='ghost')` | refused | đạt |
+| push_remote_turn | `push_remote_turn(session_uid='255ee410223b44f0ab13', assistant_message='hi')` | ok | đạt |
+| push_remote_turn | `push_remote_turn(session_uid='255ee410223b44f0ab13', project='ghost')` | refused | đạt |
 | read_cited_paper | `read_cited_paper(cite_key='vaswani2017')` | refused | đạt |
 | read_cited_paper | `read_cited_paper(cite_key='ghost')` | refused | đạt |
 | read_latex_file | `read_latex_file(rel_path='main.tex')` | ok | đạt |
@@ -710,6 +710,8 @@ handler của trang chưa có case nào.
 | Chat | `/fix shows what changed and keeps unsaved typing` | ok | đạt |
 | Chat | `Undo puts the file back` | ok | đạt |
 | Chat | `/fix without words is refused` | refused | đạt |
+| Chat | `a command of the CLI terminal is refused in the chat` | refused | đạt |
+| Chat | `picking a terminal command in the menu sends nothing` | refused | đạt |
 | Chat | `an agent failure appears in the chat` | refused | đạt |
 | Chat | `copy a code block` | ok (stubbed service) | đạt |
 | Chat | `answers show headings, lists, tables, quotes, links, math and code` | ok | đạt |
@@ -829,6 +831,7 @@ handler của trang chưa có case nào.
 | NotebookLM | `suggested question 3 answers from local files` | ok | đạt |
 | NotebookLM | `ask with the button and with Enter` | ok | đạt |
 | NotebookLM | `the question appears at once and three dots wait for the answer` | ok | đạt |
+| NotebookLM | `a question asked again shows its answer where it was typed` | ok (stubbed service) | đạt |
 | NotebookLM | `a failed question shows why and can be tried again` | ok (stubbed service) | đạt |
 | NotebookLM | `studio preset: briefing` | ok | đạt |
 | NotebookLM | `studio preset: table` | ok | đạt |

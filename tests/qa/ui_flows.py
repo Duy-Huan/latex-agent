@@ -1115,6 +1115,16 @@ def chat(ui: UI, paths: Paths) -> None:
     with ui.case("Chat", "/fix without words is refused", NO):
         send("/fix")
         ui.has("#agentChatTimeline", "Write what you want", 40)
+    with ui.case("Chat", "a command of the CLI terminal is refused in the chat", NO):
+        send("/remote-control")
+        ui.has("#agentChatTimeline", "only works in a live terminal", 40)
+    with ui.case("Chat", "picking a terminal command in the menu sends nothing", NO):
+        ui.fill("#chatComposerInput", "/rem")
+        ui.click('#slashCommandMenu [data-slash-cmd="/remote-control"]')
+        ui.toast("runs in the CLI Terminal")
+        ui.until(
+            lambda: ui.page.locator("#chatComposerInput").input_value() == "", "composer empty"
+        )
     with ui.case("Chat", "an agent failure appears in the chat", NO):
         send("boom")
         ui.has("#agentChatTimeline", "fake agent failure", 40)

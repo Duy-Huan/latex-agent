@@ -4905,12 +4905,22 @@
           <button type="button" data-slash-cmd="${escHtml(c.cmd)}" onclick="pickSlashCommand(${jsArg(c.cmd)})" class="w-full text-left px-2.5 py-1.5 rounded-xl hover:bg-zinc-800/90 flex items-center justify-between gap-3 transition">
             <span class="font-mono text-xs font-semibold text-amber-300 shrink-0">${escHtml(c.cmd)}</span>
             <span class="text-[11px] text-zinc-400 truncate">${escHtml(c.desc)}</span>
+            ${TERMINAL_ONLY_COMMANDS.has(c.cmd) ? '<span class="text-[10px] text-zinc-500 shrink-0">terminal</span>' : ''}
           </button>`).join('');
       menu.classList.remove('hidden');
     }
 
+    // Interactive CLI commands: the chat runs the agent without a terminal, where they do nothing.
+    const TERMINAL_ONLY_COMMANDS = new Set(Object.values(NATIVE_SLASH_COMMANDS).flat().map(c => c.cmd));
+
     function pickSlashCommand(cmd) {
       const input = document.getElementById('chatComposerInput');
+      if (TERMINAL_ONLY_COMMANDS.has(cmd)) {
+        hideSlashMenu();
+        input.value = '';
+        showToast(`${cmd} runs in the CLI Terminal (⌘ CLI Terminal), not in this chat`, true);
+        return;
+      }
       input.value = `${cmd} `;
       input.focus();
       hideSlashMenu();

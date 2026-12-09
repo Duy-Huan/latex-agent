@@ -94,6 +94,28 @@ _PROMPTS = {
 }
 
 
+# The CLIs' interactive commands. A chat runs the CLI without a terminal (`claude -p`), where
+# these do nothing and the model only answers "not installed"; they belong in the CLI Terminal.
+TERMINAL_COMMANDS = frozenset(
+    {
+        "/leafgit-remote",
+        "/remote-control",
+        "/compact",
+        "/model",
+        "/cost",
+        "/status",
+        "/clear",
+        "/memory",
+        "/review",
+        "/mcp",
+        "/help",
+        "/plan",
+        "/approvals",
+        "/diff",
+    }
+)
+
+
 def split_command(message: str) -> tuple[str, str]:
     """(mode, prompt) of a chat message: `/fix` may edit, `/ask` and plain text may only read."""
     head, _, rest = message.strip().partition(" ")
@@ -104,8 +126,14 @@ def split_command(message: str) -> tuple[str, str]:
         if not text:
             raise AgentError(f"Write what you want after /{mode}.")
         return mode, _PROMPTS[mode] + text
+    if command.lower() in TERMINAL_COMMANDS:
+        raise AgentError(
+            f"{command.lower()} only works in a live terminal session, not in this chat. "
+            "Open the CLI Terminal, start the agent there and type it. "
+            "Here you can use /ask and /fix, or a plain question."
+        )
     if message.startswith("/"):
-        return "ask", message  # the CLI's own command
+        return "ask", message  # a skill or custom command of the CLI
     return "ask", _PROMPTS["ask"] + message
 
 

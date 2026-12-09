@@ -27,7 +27,15 @@ def test_split_command() -> None:
     mode, prompt = split_command("/ask why?")
     assert mode == "ask" and prompt.endswith("why?") and "not change" in prompt
     assert split_command("plain question")[0] == "ask"
-    assert split_command("/cost") == ("ask", "/cost")
+    assert split_command("/critical-peer-reviewer") == ("ask", "/critical-peer-reviewer")  # a skill
+    for terminal_only in (
+        "/cost",
+        "/remote-control extra words",
+        "/LEAFGIT-REMOTE\nurl",
+        "/compact",
+    ):
+        with pytest.raises(AgentError, match="only works in a live terminal"):
+            split_command(terminal_only)
     assert split_command("/fixture the table")[0] == "ask"  # not the /fix command
     for empty in ("/fix", "/ask   "):
         with pytest.raises(AgentError, match="Write what you want"):
@@ -178,6 +186,7 @@ def test_fix_turn_shows_a_change_that_can_be_undone(
         failed = turn("/fix then fail", 3)
         assert "stopped half way" in failed["content"] and failed["attachments"]
         assert "Write what you want" in turn("/fix", 4)["content"]
+        assert "only works in a live terminal" in turn("/remote-control", 5)["content"]
 
 
 MEMORY = """# Decisions
