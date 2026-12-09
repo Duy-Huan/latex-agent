@@ -53,6 +53,9 @@ depends:
   - texlive-hyperref
   - texlive-pgf
   - texlive-standalone
+  - texlive-tikz-cd
+  - texlive-pgfplots
+  - poppler-utils
   - texlive-subfig
   - texlive-xcolor
   - texlive-vntex
