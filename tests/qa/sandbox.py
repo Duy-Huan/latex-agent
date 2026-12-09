@@ -165,7 +165,15 @@ def _script(path: Path, body: str) -> None:
 
 
 def git(cwd: Path, *args: str) -> str:
-    done = subprocess.run(["git", *args], cwd=cwd, check=True, capture_output=True, text=True)
+    # The runner's Git may have no identity (CI): give every commit of the matrix one.
+    who = {"NAME": "QA Matrix", "EMAIL": "qa@example.invalid"}
+    env = {**os.environ}
+    for role in ("AUTHOR", "COMMITTER"):
+        for key, value in who.items():
+            env.setdefault(f"GIT_{role}_{key}", value)
+    done = subprocess.run(
+        ["git", *args], cwd=cwd, check=True, capture_output=True, text=True, env=env
+    )
     return done.stdout.strip()
 
 
