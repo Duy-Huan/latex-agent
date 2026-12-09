@@ -205,6 +205,42 @@
     html.light [class~="hover:bg-white"]:hover { background-color: #3f3f46 !important; }
     html.light :is(#ptyTerminalHost, #ptyFallbackInput) { color: #e4e4e7; }
     html.light .cm-editor { background-color: #fff; }
+    /* layout: slim left rail, resizable file tree, editor/PDF view modes */
+    :root { --layout-rail-w: 48px; --layout-tree-w: 224px; }
+    body { padding-left: var(--layout-rail-w); }
+    body.layout-rail-hidden { padding-left: 0; }
+    body.layout-rail-hidden #layoutRail { display: none; }
+    #layoutRail { position: fixed; left: 0; top: 0; bottom: 0; width: var(--layout-rail-w); z-index: 35; display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 8px 0; background: #141418; border-right: 1px solid rgba(39,39,42,.8); }
+    .layout-rail-btn { width: 36px; height: 36px; display: flex; align-items: center; justify-content: center; border-radius: 10px; color: #a1a1aa; transition: background .15s, color .15s; }
+    .layout-rail-btn:hover { color: #f4f4f5; background: #24242c; }
+    .layout-rail-btn.layout-active { background: #f4f4f5; color: #09090b; }
+    .layout-group { position: relative; }
+    .layout-flyout { position: absolute; left: calc(100% + 8px); top: 0; min-width: 9.5rem; padding: 4px; background: #18181c; border: 1px solid rgba(63,63,70,.9); border-radius: 12px; box-shadow: 0 20px 40px rgba(0,0,0,.45); z-index: 60; }
+    .layout-flyout.hidden { display: none; }
+    .layout-fly-btn { display: block; width: 100%; text-align: left; padding: 6px 10px; border-radius: 8px; font-size: 12px; color: #d4d4d8; white-space: nowrap; }
+    .layout-fly-btn:hover { background: #27272a; color: #fff; }
+    .layout-fly-btn.layout-active { background: #f4f4f5; color: #09090b; }
+    html.light #layoutRail { background: #fafafa; border-right-color: #e4e4e7; }
+    html.light .layout-rail-btn { color: #52525b; }
+    html.light .layout-rail-btn:hover { background: #e4e4e7; color: #18181b; }
+    html.light .layout-rail-btn.layout-active { background: #18181b; color: #fff; }
+    html.light .layout-flyout { background: #fff; border-color: #d4d4d8; }
+    html.light .layout-fly-btn { color: #3f3f46; }
+    html.light .layout-fly-btn:hover { background: #f4f4f5; color: #18181b; }
+    html.light .layout-fly-btn.layout-active { background: #18181b; color: #fff; }
+    #layoutTree { width: var(--layout-tree-w); min-width: 120px; max-width: 70%; }
+    body.layout-tree-hidden #layoutTree, body.layout-tree-hidden #layoutTreeSplitter { display: none; }
+    #pdfPane { max-width: calc(100% - 280px); }
+    #tabIde[data-layout-mode="latex"] :is(#pdfPane, #splitResizer) { display: none; }
+    #tabIde[data-layout-mode="pdf"] :is(#editorPane, #splitResizer) { display: none; }
+    #tabIde[data-layout-mode="pdf"] #pdfPane { width: 100% !important; max-width: none; border-left: 0; }
+    .layout-mode-btn { padding: 2px 10px; font-size: 11px; font-weight: 500; border-radius: 6px; color: #a1a1aa; }
+    .layout-mode-btn:hover { color: #f4f4f5; }
+    .layout-mode-btn[aria-pressed="true"] { background: #10b981; color: #fff; }
+    html.light .layout-mode-btn { color: #52525b; }
+    html.light .layout-mode-btn:hover { color: #18181b; }
+    body.layout-dragging { user-select: none; cursor: col-resize; }
+    body.layout-dragging iframe { pointer-events: none; }
     .split-resizer { width: 5px; cursor: col-resize; background: var(--border-subtle); transition: background 0.15s; }
     .split-resizer:hover { background: #10b981; }
     .cm-editor { height: 100%; font-size: 13.5px; }
@@ -255,10 +291,33 @@
   </style>
 </head>
 <body class="flex flex-col h-screen">
+  <!-- Slim left rail: icon-first navigation; related tabs are grouped into one entry with a menu -->
+  <nav id="layoutRail" aria-label="Main navigation">
+    <button id="tabBtnIde" type="button" onclick="switchTab('ide')" class="layout-rail-btn layout-active" title="IDE (editor + PDF)" aria-label="IDE"><svg class="w-[18px] h-[18px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 6l-5 6 5 6M16 6l5 6-5 6M14 4l-4 16"/></svg></button>
+    <button id="tabBtnSync" type="button" onclick="switchTab('sync')" class="layout-rail-btn" title="Git &amp; Sync" aria-label="Git and Sync"><svg class="w-[18px] h-[18px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8h12l-3-3M20 16H8l3 3"/></svg></button>
+    <div class="layout-group">
+      <button id="layoutGroup-research" type="button" onclick="layoutToggleGroup('research')" class="layout-rail-btn" title="Research: References, NotebookLM" aria-label="Research: References, NotebookLM" aria-haspopup="true"><svg class="w-[18px] h-[18px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5a1 1 0 0 1 1-1h5a2 2 0 0 1 2 2v14a2 2 0 0 0-2-2H4zM20 5a1 1 0 0 0-1-1h-5a2 2 0 0 0-2 2v14a2 2 0 0 1 2-2h6z"/></svg></button>
+      <div class="layout-flyout hidden" data-layout-flyout="research" data-layout-group="research">
+        <button id="tabBtnBib" type="button" onclick="switchTab('bib')" class="layout-fly-btn">References</button>
+        <button id="tabBtnNotebookLM" type="button" onclick="switchTab('notebooklm')" class="layout-fly-btn">NotebookLM</button>
+      </div>
+    </div>
+    <div class="layout-group">
+      <button id="layoutGroup-agents" type="button" onclick="layoutToggleGroup('agents')" class="layout-rail-btn" title="Agents: Sessions, Orchestra, Issues, Memory, MCP" aria-label="Agents: Sessions, Orchestra, Issues, Memory, MCP" aria-haspopup="true"><svg class="w-[18px] h-[18px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="8" width="14" height="11" rx="2"/><path d="M12 4v4M9 13h.01M15 13h.01M9 16.5h6"/></svg></button>
+      <div class="layout-flyout hidden" data-layout-flyout="agents" data-layout-group="agents">
+        <button id="tabBtnAgents" type="button" onclick="switchTab('agents')" class="layout-fly-btn">Sessions</button>
+        <button id="tabBtnOrchestra" type="button" onclick="switchTab('orchestra')" class="layout-fly-btn">Orchestra</button>
+        <button id="tabBtnIssues" type="button" onclick="switchTab('issues')" class="layout-fly-btn">Issues</button>
+        <button id="tabBtnMemory" type="button" onclick="switchTab('memory')" class="layout-fly-btn">Memory</button>
+        <button id="tabBtnMcp" type="button" onclick="switchTab('mcp')" class="layout-fly-btn">MCP tools</button>
+      </div>
+    </div>
+  </nav>
   <!-- Minimalist Calm Top Navigation Bar (52px) -->
   <header class="h-[52px] bg-[#141418] border-b border-zinc-800/80 px-4 flex items-center justify-between gap-3 shrink-0 relative z-30">
     <!-- Left: Brand + Project Switcher + Live Status -->
     <div class="flex items-center gap-2.5 min-w-0 whitespace-nowrap">
+      <button id="layoutRailToggle" type="button" onclick="layoutToggleRail()" class="shrink-0 p-1 rounded-lg text-zinc-400 hover:text-zinc-100 hover:bg-zinc-800 transition" title="Show / hide the navigation rail (Ctrl+\)" aria-label="Toggle navigation rail"><svg class="w-[18px] h-[18px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg></button>
       <div class="flex items-center gap-1.5 font-semibold text-zinc-100 tracking-tight text-sm shrink-0">
         <span class="text-emerald-400">🍃</span><span class="brand-name">LeafGit</span>
       </div>
@@ -286,37 +345,6 @@
       <button id="worktreeAlertPill" type="button" onclick="switchTab('sync')" class="hidden min-w-0 truncate text-[10px] px-2 py-0.5 rounded-full bg-amber-950/80 hover:bg-amber-900/80 text-amber-300 border border-amber-600/60 font-medium transition" title="Other Git worktrees have newer or live edits — click to inspect">⚠ 0 worktrees</button>
       <span id="wsBadge" class="shrink-0 text-[10px] px-2 py-0.5 rounded-full bg-amber-950/70 text-amber-300 border border-amber-800/60">WS: connecting</span>
     </div>
-
-    <!-- Center: Clean Minimalist Segmented Navigation -->
-    <nav class="flex items-center gap-0.5 shrink-0 whitespace-nowrap bg-[#0e0e11] rounded-xl p-1 border border-zinc-800/80">
-      <button id="tabBtnIde" onclick="switchTab('ide')" class="px-2 py-1 text-xs font-medium rounded-lg bg-zinc-100 text-zinc-950 transition">
-        IDE
-      </button>
-      <button id="tabBtnSync" onclick="switchTab('sync')" class="px-2 py-1 text-xs font-medium rounded-lg text-zinc-400 hover:text-zinc-100 transition">
-        Git &amp; Sync
-      </button>
-      <button id="tabBtnMcp" onclick="switchTab('mcp')" class="px-2 py-1 text-xs font-medium rounded-lg text-zinc-400 hover:text-zinc-100 transition">
-        MCP
-      </button>
-      <button id="tabBtnBib" onclick="switchTab('bib')" class="px-2 py-1 text-xs font-medium rounded-lg text-zinc-400 hover:text-zinc-100 transition">
-        References
-      </button>
-      <button id="tabBtnAgents" onclick="switchTab('agents')" class="px-2 py-1 text-xs font-medium rounded-lg text-zinc-400 hover:text-zinc-100 transition">
-        Sessions
-      </button>
-      <button id="tabBtnOrchestra" onclick="switchTab('orchestra')" class="px-2 py-1 text-xs font-medium rounded-lg text-zinc-400 hover:text-zinc-100 transition">
-        Orchestra
-      </button>
-      <button id="tabBtnNotebookLM" onclick="switchTab('notebooklm')" class="px-2 py-1 text-xs font-medium rounded-lg text-zinc-400 hover:text-zinc-100 transition">
-        NotebookLM
-      </button>
-      <button id="tabBtnMemory" onclick="switchTab('memory')" class="px-2 py-1 text-xs font-medium rounded-lg text-zinc-400 hover:text-zinc-100 transition">
-        Memory
-      </button>
-      <button id="tabBtnIssues" onclick="switchTab('issues')" class="px-2 py-1 text-xs font-medium rounded-lg text-zinc-400 hover:text-zinc-100 transition">
-        Issues
-      </button>
-    </nav>
 
     <!-- Right: Single Primary Action + Sync Menu + Cmd+K + Theme -->
     <div class="flex items-center gap-2 shrink-0 relative whitespace-nowrap">
@@ -613,9 +641,19 @@
   <div id="toast" class="hidden fixed bottom-4 right-4 z-50 px-4 py-2 rounded-xl shadow-xl text-xs font-medium bg-[#1c1c22] border border-zinc-700 text-zinc-100"></div>
 
   <!-- TAB 1: Overleaf-like Split-Pane LaTeX IDE + Overleaf AI-Mode Inline Scoped Edit -->
-  <main id="tabIde" class="flex-1 flex min-h-0 relative">
-    <!-- Left Sidebar: File Tree -->
-    <aside class="w-56 bg-slate-900 border-r border-slate-800 flex flex-col shrink-0">
+  <main id="tabIde" data-layout-mode="both" class="flex-1 flex flex-col min-h-0 relative">
+    <!-- IDE toolbar: file tree toggle and the Overleaf-style view mode switcher -->
+    <div id="layoutIdeBar" class="h-8 shrink-0 bg-slate-900 border-b border-slate-800 px-2 flex items-center justify-between text-xs">
+      <button id="layoutTreeToggle" type="button" onclick="layoutToggleTree()" class="flex items-center gap-1.5 px-1.5 py-0.5 rounded text-slate-400 hover:text-slate-100 hover:bg-slate-800 transition" title="Show / hide the file tree (Ctrl+B)" aria-label="Toggle file tree"><svg class="w-[18px] h-[18px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6a1 1 0 0 1 1-1h5l2 2h9a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1z"/></svg><span>Files</span></button>
+      <div class="flex items-center gap-0.5 bg-slate-950 border border-slate-800 rounded-lg p-0.5" role="group" aria-label="View mode">
+        <button id="layoutModeLatex" type="button" onclick="layoutSetMode('latex')" class="layout-mode-btn" title="LaTeX only" aria-pressed="false">LaTeX</button>
+        <button id="layoutModeBoth" type="button" onclick="layoutSetMode('both')" class="layout-mode-btn" title="Both: editor and PDF side by side" aria-pressed="true">Both</button>
+        <button id="layoutModePdf" type="button" onclick="layoutSetMode('pdf')" class="layout-mode-btn" title="PDF only" aria-pressed="false">PDF</button>
+      </div>
+    </div>
+    <div id="layoutIdeRow" class="flex-1 flex min-h-0 relative">
+    <!-- Left Sidebar: File Tree (width is draggable) -->
+    <aside id="layoutTree" class="bg-slate-900 border-r border-slate-800 flex flex-col shrink-0">
       <div class="px-3 py-2 border-b border-slate-800 flex items-center justify-between">
         <span class="text-xs font-semibold uppercase tracking-wider text-slate-400 truncate">Files</span>
         <div class="flex items-center gap-2">
@@ -636,6 +674,8 @@
       <div id="entryMenu" class="hidden fixed z-50 w-40 py-1 rounded-lg bg-slate-800 border border-slate-700 shadow-xl text-xs text-slate-200"></div>
       <ul id="fileList" class="flex-1 overflow-y-auto p-1.5 space-y-0.5 text-sm"></ul>
     </aside>
+
+    <div id="layoutTreeSplitter" class="split-resizer" role="separator" aria-orientation="vertical" title="Drag to resize the file tree"></div>
 
     <!-- Center Pane: Editor -->
     <section id="editorPane" class="flex-1 flex flex-col min-w-[280px] bg-slate-950">
@@ -743,6 +783,7 @@
         <div class="text-slate-400">Compile diagnostics will appear here.</div>
       </div>
     </section>
+    </div>
 
     <!-- Floating Quick Trigger Pill near Highlighted Selection -->
     <button id="inlineAiFloatTrigger" type="button" onclick="openInlineAiFromPending()" class="hidden fixed z-40 px-3 py-1.5 rounded-full bg-[#2a1f1a] hover:bg-[#382720] border border-[#d97757]/70 text-[#f2a68d] text-xs font-semibold shadow-2xl flex items-center gap-1.5 transition">
@@ -1758,10 +1799,9 @@
       for (const key of Object.keys(tabs)) {
         const active = key === tab;
         document.getElementById(tabs[key]).classList.toggle('hidden', !active);
-        document.getElementById(btns[key]).className = active
-          ? 'px-2 py-1 text-xs font-medium rounded-lg bg-zinc-100 text-zinc-950 transition'
-          : 'px-2 py-1 text-xs font-medium rounded-lg text-zinc-400 hover:text-zinc-100 transition';
+        document.getElementById(btns[key]).classList.toggle('layout-active', active);
       }
+      layoutSyncGroups();
       if (tab === 'sync') {
         loadGitStatus();
         refreshHostBridgeStatus();
@@ -6724,19 +6764,95 @@
       }
     });
 
-    // Split pane drag resizer
-    const resizer = document.getElementById('splitResizer');
-    const pdfPane = document.getElementById('pdfPane');
-    let dragging = false;
-    resizer.addEventListener('mousedown', () => { dragging = true; });
-    window.addEventListener('mouseup', () => { dragging = false; });
-    window.addEventListener('mousemove', (e) => {
-      if (!dragging) return;
-      const rightWidth = window.innerWidth - e.clientX;
-      if (rightWidth > 280 && rightWidth < window.innerWidth - 420) {
-        pdfPane.style.width = `${rightWidth}px`;
+    // layout: rail groups, file tree splitter, editor/PDF split and view modes (all remembered)
+    const layoutStore = {
+      get(key) { try { return localStorage.getItem('leafgit_layout_' + key); } catch (_) { return null; } },
+      set(key, value) { try { localStorage.setItem('leafgit_layout_' + key, value); } catch (_) { /* private window */ } },
+    };
+    const layoutClamp = (value, low, high) => Math.min(high, Math.max(low, value));
+
+    function layoutCloseGroups() {
+      document.querySelectorAll('[data-layout-flyout]').forEach(el => el.classList.add('hidden'));
+    }
+    function layoutSyncGroups() {
+      layoutCloseGroups();
+      document.querySelectorAll('[data-layout-flyout]').forEach(fly => {
+        const group = document.getElementById('layoutGroup-' + fly.dataset.layoutGroup);
+        group.classList.toggle('layout-active', !!fly.querySelector('.layout-active'));
+      });
+    }
+    function layoutToggleGroup(name) {
+      const fly = document.querySelector(`[data-layout-flyout="${name}"]`);
+      const open = fly.classList.contains('hidden');
+      layoutCloseGroups();
+      fly.classList.toggle('hidden', !open);
+    }
+    function layoutToggleRail() {
+      const hidden = document.body.classList.toggle('layout-rail-hidden');
+      layoutCloseGroups();
+      layoutStore.set('rail_hidden', hidden ? '1' : '0');
+    }
+    function layoutToggleTree() {
+      const hidden = document.body.classList.toggle('layout-tree-hidden');
+      layoutStore.set('tree_hidden', hidden ? '1' : '0');
+    }
+    function layoutSetMode(mode) {
+      if (!['latex', 'both', 'pdf'].includes(mode)) mode = 'both';
+      document.getElementById('tabIde').dataset.layoutMode = mode;
+      for (const [name, id] of [['latex', 'layoutModeLatex'], ['both', 'layoutModeBoth'], ['pdf', 'layoutModePdf']]) {
+        document.getElementById(id).setAttribute('aria-pressed', String(name === mode));
       }
+      layoutStore.set('mode', mode);
+    }
+    function layoutDrag(handle, onMove, onEnd) {
+      handle.addEventListener('mousedown', (e) => {
+        e.preventDefault();
+        document.body.classList.add('layout-dragging');
+        const up = () => {
+          document.removeEventListener('mousemove', onMove);
+          document.removeEventListener('mouseup', up);
+          document.body.classList.remove('layout-dragging');
+          onEnd();
+        };
+        document.addEventListener('mousemove', onMove);
+        document.addEventListener('mouseup', up);
+      });
+    }
+
+    // Split pane drag resizer: the PDF takes a share of the editor row (kept as a percentage)
+    const layoutRow = document.getElementById('layoutIdeRow');
+    const pdfPane = document.getElementById('pdfPane');
+    let layoutPdfShare = 0;
+    layoutDrag(document.getElementById('splitResizer'), (e) => {
+      const box = layoutRow.getBoundingClientRect();
+      layoutPdfShare = layoutClamp((box.right - e.clientX) / box.width, 0.2, 0.8);
+      pdfPane.style.width = `${(layoutPdfShare * 100).toFixed(2)}%`;
+    }, () => { if (layoutPdfShare) layoutStore.set('pdf_share', layoutPdfShare.toFixed(4)); });
+
+    // File tree splitter
+    const layoutTree = document.getElementById('layoutTree');
+    let layoutTreeWidth = 0;
+    layoutDrag(document.getElementById('layoutTreeSplitter'), (e) => {
+      layoutTreeWidth = Math.round(layoutClamp(e.clientX - layoutTree.getBoundingClientRect().left, 140, 600));
+      document.documentElement.style.setProperty('--layout-tree-w', `${layoutTreeWidth}px`);
+    }, () => { if (layoutTreeWidth) layoutStore.set('tree_w', String(layoutTreeWidth)); });
+
+    document.addEventListener('click', (e) => { if (!e.target.closest('.layout-group')) layoutCloseGroups(); });
+    window.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') layoutCloseGroups();
+      else if ((e.ctrlKey || e.metaKey) && e.key === '\\') { e.preventDefault(); layoutToggleRail(); }
+      else if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'b') { e.preventDefault(); layoutToggleTree(); }
     });
+
+    (function layoutRestore() {
+      if (layoutStore.get('rail_hidden') === '1') document.body.classList.add('layout-rail-hidden');
+      if (layoutStore.get('tree_hidden') === '1') document.body.classList.add('layout-tree-hidden');
+      const width = parseInt(layoutStore.get('tree_w') || '', 10);
+      if (width >= 140 && width <= 600) document.documentElement.style.setProperty('--layout-tree-w', `${width}px`);
+      const share = parseFloat(layoutStore.get('pdf_share') || '');
+      if (share >= 0.2 && share <= 0.8) pdfPane.style.width = `${(share * 100).toFixed(2)}%`;
+      layoutSetMode(layoutStore.get('mode') || 'both');
+    })();
 
     // Initialize
     fetch('/api/events').then(r => r.json()).then(d => (d.events || []).forEach(appendEvent));

@@ -121,6 +121,14 @@ Nút **⚙** trên thanh trên cùng gom mọi cấu hình:
 - Khởi động bằng `lgit up`, mở **`http://127.0.0.1:8765`** (MCP HTTP tại `/mcp`). Dừng bằng `lgit down`, xem log bằng `lgit logs -f`.
 - Chạy ở tiền cảnh (khi phát triển): `lgit ui`.
 
+#### Bố cục: thanh điều hướng bên trái, cây tệp, chế độ xem
+
+- **Thanh trái (rail):** thay cho hàng tab phía trên. Mỗi mục là một biểu tượng, rê chuột để xem tên. Các tab liên quan gộp thành 4 mục: **IDE**, **Git & Sync**, **Research** (References, NotebookLM), **Agents** (Sessions, Orchestra, Issues, Memory, MCP). Mục gộp mở menu nhỏ bên phải; `Esc` hoặc bấm ra ngoài để đóng.
+- **Ẩn/hiện thanh trái:** nút ☰ ở góc trên trái hoặc `Ctrl+\`.
+- **Cây tệp (IDE):** kéo thanh dọc giữa cây tệp và trình soạn thảo để đổi độ rộng; nút **Files** trên thanh công cụ IDE hoặc `Ctrl+B` để ẩn/hiện.
+- **Chế độ xem kiểu Overleaf:** nhóm nút **LaTeX | Both | PDF** ở góc phải thanh công cụ IDE: chỉ trình soạn thảo, chia đôi (kéo thanh giữa để đổi tỉ lệ), hoặc chỉ PDF. Thu phóng PDF, compile và các nút khác vẫn dùng bình thường.
+- Độ rộng cây tệp, tỉ lệ chia, chế độ xem và trạng thái ẩn/hiện được nhớ theo trình duyệt (localStorage); nếu trình duyệt chặn lưu trữ thì bố cục vẫn chạy, chỉ không được nhớ.
+
 ---
 
 ### Tab 1: LaTeX IDE & Live PDF Viewer (`1. LaTeX IDE`)

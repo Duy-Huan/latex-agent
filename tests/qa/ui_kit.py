@@ -70,6 +70,9 @@ LISTENERS = [
     "chat: drag and drop a file",
     "chat: Enter sends",
     "resizer: dragging resizes the PDF pane",
+    "layout: dragging the file tree splitter resizes the tree",
+    "layout: Ctrl+\\ hides the rail and Ctrl+B hides the file tree",
+    "layout: Escape and a click outside close the rail group menu",
 ]
 
 
@@ -207,7 +210,20 @@ class UI:
 
     # Actions ------------------------------------------------------------------------
     def click(self, selector: str, **kwargs: Any) -> None:
+        if selector.startswith("#tabBtn"):
+            self.reveal_tab(selector)
         self.page.locator(selector).first.click(timeout=5000, **kwargs)
+
+    def reveal_tab(self, selector: str) -> None:
+        """Tabs grouped in the rail sit in a menu: open the menu of the group first."""
+        group = self.js(
+            """(sel) => { const el = document.querySelector(sel);
+            const fly = el && el.closest('[data-layout-flyout]');
+            return fly && fly.classList.contains('hidden') ? fly.dataset.layoutGroup : ''; }""",
+            selector,
+        )
+        if group:
+            self.page.locator(f"#layoutGroup-{group}").click(timeout=5000)
 
     def fill(self, selector: str, value: str) -> None:
         self.page.locator(selector).first.fill(value, timeout=5000)

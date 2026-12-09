@@ -84,6 +84,18 @@ DEMO_BIB = """@article{leafgit2026,
 """
 
 
+def open_tab(page, name: str) -> None:
+    """Open a tab; tabs grouped in the rail sit in a menu that opens first."""
+    group = page.evaluate(
+        """(sel) => { const fly = document.querySelector(sel).closest('[data-layout-flyout]');
+        return fly && fly.classList.contains('hidden') ? fly.dataset.layoutGroup : ''; }""",
+        f"#tabBtn{name}",
+    )
+    if group:
+        page.click(f"#layoutGroup-{group}")
+    page.click(f"#tabBtn{name}")
+
+
 def _setup_demo_repo(base_dir: Path) -> Path:
     repo = base_dir / "icml2026"
     repo.mkdir(parents=True, exist_ok=True)
@@ -332,7 +344,7 @@ def run_e2e(screenshots_dir: Path) -> None:
                 print("[PASS] Settings: info")
 
                 # 5. Switch to Tab 2 (Git & Sync Monitor)
-                page.click("#tabBtnSync")
+                open_tab(page, "Sync")
                 page.wait_for_function(
                     "document.getElementById('gitDiff')"
                     ".textContent.includes('Live Playwright Verification')",
@@ -355,7 +367,7 @@ def run_e2e(screenshots_dir: Path) -> None:
                 print("[PASS] Git commit from Web UI verified!")
 
                 # 7. Switch to Tab 3 (MCP Server Inspector & Playground)
-                page.click("#tabBtnMcp")
+                open_tab(page, "Mcp")
                 page.wait_for_function(
                     "document.querySelectorAll('#mcpToolList button').length >= 10",
                     timeout=10000,
@@ -371,7 +383,7 @@ def run_e2e(screenshots_dir: Path) -> None:
                 print(f"[PASS] Tab 3 MCP Server Playground verified -> {shot_mcp}")
 
                 # 8. Switch to Tab 4 (Visual Reference Manager)
-                page.click("#tabBtnBib")
+                open_tab(page, "Bib")
                 page.wait_for_function(
                     "document.querySelectorAll('#bibCardList [data-bib-key]').length >= 1",
                     timeout=10000,
@@ -408,7 +420,7 @@ def run_e2e(screenshots_dir: Path) -> None:
                         });
                     }"""
                 )
-                page.click("#tabBtnAgents")
+                open_tab(page, "Agents")
                 page.wait_for_function(
                     "document.querySelectorAll('#agentSessionList [data-session-id]').length >= 2",
                     timeout=10000,
@@ -566,7 +578,7 @@ def run_e2e(screenshots_dir: Path) -> None:
                 page.evaluate("toggleOrcaPoolMode(false)")
 
                 # 10. Switch to Tab 6 (PaperOrchestra & .paper_materials/)
-                page.click("#tabBtnOrchestra")
+                open_tab(page, "Orchestra")
                 page.wait_for_function(
                     "document.querySelectorAll('#materialsList li').length >= 2",
                     timeout=10000,
@@ -625,7 +637,7 @@ def run_e2e(screenshots_dir: Path) -> None:
                         });
                     }"""
                 )
-                page.click("#tabBtnOrchestra")
+                open_tab(page, "Orchestra")
                 page.wait_for_function(
                     "document.getElementById('orchestraReviewList')"
                     ".textContent.includes('Round 1')",
@@ -660,7 +672,7 @@ def run_e2e(screenshots_dir: Path) -> None:
                 print(f"[PASS] Tab 6 Orchestra + Core/Repo Skills + Revise -> {shot_orch}")
 
                 # 11. Switch to Tab 7 (Google NotebookLM Web-Style 3-Pane Studio)
-                page.click("#tabBtnNotebookLM")
+                open_tab(page, "NotebookLM")
                 page.fill("#nlmNotebookIdInput", "nb-icml-2026-demo")
                 page.click("#btnNlmBind")
                 page.wait_for_function(
@@ -714,7 +726,7 @@ def run_e2e(screenshots_dir: Path) -> None:
                     check=True,
                     capture_output=True,
                 )
-                page.click("#tabBtnSync")
+                open_tab(page, "Sync")
                 page.wait_for_function(
                     "document.getElementById('worktreesMonitorList')"
                     ".textContent.includes('orca/codex-ablation')",
@@ -724,7 +736,7 @@ def run_e2e(screenshots_dir: Path) -> None:
                 page.screenshot(path=str(shot_wt), full_page=False)
                 print(f"[PASS] Tab 2 GitTree Active Worktrees Monitor -> {shot_wt}")
 
-                page.click("#tabBtnIde")
+                open_tab(page, "Ide")
                 page.evaluate("openFile('main.tex')")
                 page.wait_for_function(
                     "!document.getElementById('staleTexBanner').classList.contains('hidden')",

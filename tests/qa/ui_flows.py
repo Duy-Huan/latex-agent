@@ -406,11 +406,97 @@ def editor_and_pdf(ui: UI, paths: Paths) -> None:
     with ui.case("Layout", "drag the divider", listener="resizer: dragging resizes the PDF pane"):
         before = ui.page.locator("#pdfPane").bounding_box()["width"]
         box = ui.page.locator("#splitResizer").bounding_box()
-        ui.page.mouse.move(box["x"] + 1, box["y"] + 200)
+        ui.page.mouse.move(box["x"] + 1, box["y"] + 600)
         ui.page.mouse.down()
-        ui.page.mouse.move(box["x"] - 120, box["y"] + 200, steps=5)
+        ui.page.mouse.move(box["x"] - 120, box["y"] + 600, steps=5)
         ui.page.mouse.up()
         ui.until(lambda: ui.page.locator("#pdfPane").bounding_box()["width"] > before + 60, "wider")
+    with ui.case("Layout", "the split is remembered after a reload"):
+        share = ui.js("localStorage.getItem('leafgit_layout_pdf_share')")
+        assert share, "the PDF share was not stored"
+        ui.js("() => location.reload()")
+        ui.home()
+        assert ui.js("document.getElementById('pdfPane').style.width").endswith("%")
+    with ui.case(
+        "Layout",
+        "drag the file tree splitter",
+        listener="layout: dragging the file tree splitter resizes the tree",
+    ):
+        before = ui.page.locator("#layoutTree").bounding_box()["width"]
+        box = ui.page.locator("#layoutTreeSplitter").bounding_box()
+        ui.page.mouse.move(box["x"] + 2, box["y"] + 600)
+        ui.page.mouse.down()
+        ui.page.mouse.move(box["x"] + 122, box["y"] + 600, steps=5)
+        ui.page.mouse.up()
+        ui.until(
+            lambda: ui.page.locator("#layoutTree").bounding_box()["width"] > before + 60, "wider"
+        )
+        assert ui.js("localStorage.getItem('leafgit_layout_tree_w')")
+    with ui.case("Layout", "the tree toggle hides and shows the file tree"):
+        ui.click(ui.on("layoutToggleTree"))
+        ui.gone("#layoutTree")
+        ui.click(ui.on("layoutToggleTree"))
+        ui.shown("#layoutTree")
+    with ui.case(
+        "Layout",
+        "keys hide the rail and the file tree",
+        listener="layout: Ctrl+\\ hides the rail and Ctrl+B hides the file tree",
+    ):
+        ui.page.keyboard.press("Control+Backslash")
+        ui.gone("#layoutRail")
+        ui.page.keyboard.press("Control+Backslash")
+        ui.shown("#layoutRail")
+        ui.page.keyboard.press("Control+b")
+        ui.gone("#layoutTree")
+        ui.page.keyboard.press("Control+b")
+        ui.shown("#layoutTree")
+    with ui.case("Layout", "the rail toggle in the header hides the rail"):
+        ui.click(ui.on("layoutToggleRail"))
+        ui.gone("#layoutRail")
+        assert ui.js("localStorage.getItem('leafgit_layout_rail_hidden')") == "1"
+        ui.click(ui.on("layoutToggleRail"))
+        ui.shown("#layoutRail")
+    with ui.case("Layout", "view modes: LaTeX only, PDF only, both"):
+        ui.click("#layoutModeLatex")
+        ui.gone("#pdfPane")
+        ui.shown("#editorPane")
+        ui.click("#layoutModePdf")
+        ui.gone("#editorPane")
+        ui.shown("#pdfPane")
+        ui.shown("#pdfZoomLabel")
+        ui.click("#layoutModeBoth")
+        ui.shown("#editorPane")
+        ui.shown("#pdfPane")
+        assert ui.js("localStorage.getItem('leafgit_layout_mode')") == "both"
+    with ui.case("Layout", "the view mode is remembered after a reload"):
+        ui.click("#layoutModePdf")
+        ui.home()
+        ui.gone("#editorPane")
+        ui.click("#layoutModeBoth")
+    with ui.case(
+        "Layout",
+        "a group menu opens, closes on Escape and on a click outside",
+        listener="layout: Escape and a click outside close the rail group menu",
+    ):
+        ui.click("#layoutGroup-agents")
+        ui.shown("#tabBtnOrchestra")
+        ui.page.keyboard.press("Escape")
+        ui.gone("#tabBtnOrchestra")
+        ui.click("#layoutGroup-research")
+        ui.shown("#tabBtnBib")
+        ui.click("#layoutGroup-research")  # a second click closes it
+        ui.gone("#tabBtnBib")
+        ui.click("#layoutGroup-research")
+        ui.page.mouse.click(700, 400)
+        ui.gone("#tabBtnBib")
+    with ui.case("Layout", "storage blocked: the layout still works"):
+        ui.js(
+            """() => { const get = Storage.prototype.getItem, set = Storage.prototype.setItem;
+            Storage.prototype.getItem = Storage.prototype.setItem = () => { throw new Error('blocked'); };
+            layoutSetMode('latex'); layoutToggleTree(); layoutToggleTree(); layoutSetMode('both');
+            Storage.prototype.getItem = get; Storage.prototype.setItem = set; }"""
+        )
+        ui.shown("#pdfPane")
 
 
 @flow
