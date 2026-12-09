@@ -19,12 +19,12 @@ sandbox:
         - path: .mcp.json
           content: |
             {"mcpServers": {"leafgit": {"command": "sh", "args": ["-c",
-              "LEAFGIT_CONFIG_DIR=$PWD/.eval-config PYTHONPATH=$LEAFGIT_REPO exec $LEAFGIT_PYTHON -m leafgit.cli mcp"]}}}
+              "LEAFGIT_CONFIG_DIR=$PWD/.eval-config PYTHONPATH=${LEAFGIT_LIB:-$LEAFGIT_REPO} exec $LEAFGIT_PYTHON -m leafgit.cli mcp"]}}}
 pre_run:
   - command: >-
       cd paper && git init -q -b main && git add -A &&
       git -c user.name=e -c user.email=e@example.invalid commit -qm base && cd .. &&
-      LEAFGIT_CONFIG_DIR=$PWD/.eval-config PYTHONPATH="$LEAFGIT_REPO" "$LEAFGIT_PYTHON" -m leafgit.cli project add paper paper &&
+      LEAFGIT_CONFIG_DIR=$PWD/.eval-config PYTHONPATH="${LEAFGIT_LIB:-$LEAFGIT_REPO}" "$LEAFGIT_PYTHON" -m leafgit.cli project add paper paper &&
       cp .eval-config/projects.yaml baseline.yaml
     timeout: 60
 run_limits:
