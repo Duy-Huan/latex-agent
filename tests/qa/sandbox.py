@@ -108,7 +108,7 @@ if "<selected" in prompt:
     selected = prompt.split("<selected", 1)[1].split(">\\n", 1)[1].split("\\n</selected>")[0]
     reply = ("<note>Only an answer</note>" if "question" in asked else
              "<replacement>\\n" + selected + " Revised.\\n</replacement><note>Revised</note>")
-elif "asks for a change" in prompt:
+elif "add a comment" in asked or "Revise the paper" in asked:
     Path("main.tex").write_text(Path("main.tex").read_text() + "% fixed by fake agent\\n")
     reply = "I changed main.tex."
 else:

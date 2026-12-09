@@ -1658,7 +1658,7 @@ def orchestra(ui: UI, paths: Paths) -> None:
         ui.click("#btnExportRebuttal")
         ui.toast("Exported")
         ui.shown("#rebuttalExportPreview")
-    with ui.case("Reviews", "Auto-Fix sends a /fix request to the chat"):
+    with ui.case("Reviews", "Auto-Fix sends a revision request to the chat"):
         ui.click('#revisionMatrixBody [onclick^="autoFixReviewItem"]')
         ui.shown("#tabAgents")
         ui.api("POST", "/api/remote-sync/dispatch", 200, 30)
