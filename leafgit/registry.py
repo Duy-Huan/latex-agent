@@ -186,7 +186,7 @@ class ProjectRegistry:
         return self.get_node_config()
 
 
-_PROJECT_NAME = re.compile(r"[A-Za-z0-9_][A-Za-z0-9._-]{0,63}")
+PROJECT_NAME = re.compile(r"[A-Za-z0-9_][A-Za-z0-9._-]{0,63}")
 
 
 def repo_root(path: Path) -> Path:
@@ -207,7 +207,7 @@ def register_repo(
         if Path(project.local_path) == root and name in ("", project.name):
             return project
     name = name or re.sub(r"[^A-Za-z0-9._-]", "-", root.name).lstrip(".-")
-    if not _PROJECT_NAME.fullmatch(name):
+    if not PROJECT_NAME.fullmatch(name):
         raise RegistryError("The project name may only have letters, digits, '.', '_' and '-'.")
     # "local_only" is LeafGit's mark for a project not linked to Overleaf yet.
     return registry.add_project(name, root, overleaf_id or "local_only")

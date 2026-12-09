@@ -210,6 +210,19 @@ See [`docs/PROJECT_LAYOUT.md`](docs/PROJECT_LAYOUT.md) for the full paper/thesis
 
 ---
 
+## New Papers and Revision Tickets
+
+```bash
+lgit new my-paper --template ieee            # or article, thesis; --from-overleaf <project id>
+lgit issue new --source "Reviewer 2, comment 4" --type minor-wording --target "sections/method.tex#L45-L62"
+lgit issue list
+lgit issue show REV-001 --diff
+lgit issue approve REV-001                   # or: reject REV-001 --note "..." (terminal only)
+lgit issue export-rebuttal --with-latexdiff <base commit>
+```
+
+`lgit new` sets up Git (`main` plus a `dev` work branch), the standard layout and, unless `--no-memory`, `.agents/` (memory, skills, tickets), which never goes to Overleaf. It never creates or links an Overleaf project: run `lgit link overleaf` yourself. Agents may take a ticket as far as `needs_review`; only you approve it. That is a workflow rule, not a security barrier: an agent with a terminal can still edit the files.
+
 ## Work on Your Home PC From a Laptop (SSH)
 
 Install LeafGit the same way on both machines, inside the toolbox. Projects, TeX Live, Git, plugins and agents (claude, agy, codex) run on the PC; the laptop only shows the interface. The two reach each other over your own Tailscale or ZeroTier network, with SSH keys.

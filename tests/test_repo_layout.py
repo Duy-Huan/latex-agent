@@ -936,3 +936,10 @@ def test_check_layout_warns_git_ignored_data_files_except_hidden_and_pycache(
         ("warning", "others/data/dump.tmp"),
         ("warning", ".paper_materials/02_experimental_logs/raw.tmp"),
     }
+
+
+def test_rebuttal_files_are_not_called_loose(sample_git_repo: Path) -> None:
+    for name in ("response_to_reviewers.tex", "manuscript_diff.tex", "stray.tex"):
+        (sample_git_repo / name).write_text("x", encoding="utf-8")
+    warned = str(check_layout(sample_git_repo, "main.tex"))
+    assert "stray.tex" in warned and "response_to" not in warned and "manuscript_diff" not in warned
