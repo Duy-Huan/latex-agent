@@ -217,6 +217,8 @@ Bảng điều phối toàn bộ vòng đời viết báo chuẩn học thuật:
 Giao diện mô phỏng trực tiếp **Google NotebookLM Web UI (3 cột Sources | Chat | Studio)** gắn 1-1 với từng repo bài báo và đồng bộ thời gian thực qua WebSocket (`/ws/events`) khi Claude / Agy / Codex gọi MCP tool `notebooklm_query`:
 - **Cột trái (`Sources`):** gắn kết 1-1 NotebookLM theo ID có sẵn trong tài khoản, gắn xong tự khóa (`notebooklm_config.json`), bấm **`+ Add source`** (URL arXiv/DOI/PDF hoặc `.paper_materials/`), **`↻ Sync refs.bib`** tự trích xuất link từ `*.bib` và chống trùng lặp, tick chọn nguồn đồng bộ.
 - **Cột giữa (`Chat`):** thẻ tổng quan Notebook kèm 3 nút gợi ý câu hỏi nghiên cứu nhanh (`Compare baselines & metrics`, `Identify research gaps`, `Extract equations & notation`), luồng hỏi-đáp có trích dẫn nguồn, nhãn `cached` / `live`, nút **`📌 Save to Studio Note`** / **`📋 Copy`**, và thanh nhập nổi dạng pill (`Start typing...` + bộ đếm nguồn + nút gửi tròn `↑`).
+- **Định dạng câu trả lời** (NotebookLM, chat AI, Studio Notes): tiêu đề `#`–`######`, **đậm**, *nghiêng*, ~~gạch~~, danh sách lồng và đánh số, danh sách việc `[ ]`/`[x]`, bảng có căn lề, trích dẫn `>`, đường kẻ, liên kết (chỉ http/https), khối mã có nhãn ngôn ngữ và nút **Copy**, công thức `$…$` và `$$…$$` (KaTeX), và tên file trong dấu huyền như `main.tex` hiện thành nút bấm mở file trong IDE. Mọi nội dung được thoát ký tự HTML trước khi hiển thị.
+- **Hỏi và chờ trả lời:** câu hỏi gửi đi tức thì: ô nhập được xóa và câu hỏi hiện ngay trong khung chat, kèm ba chấm nhấp nháy trong lúc NotebookLM đọc nguồn. Gửi tiếp được nhiều câu, chúng được trả lời lần lượt. Câu lỗi hiện lý do và nút **Try again**.
 - **Cột phải (`Studio`):** 4 ô tác vụ tổng hợp (`Briefing Doc`, `Baseline Matrix`, `Reviewer FAQ`, `Study Outline`) + khu **Studio Notes** lưu bền vững tại `.paper_materials/notebooklm_studio_notes.json` (tạo mới `+ Add note`, lưu từ câu trả lời Chat, xóa nhanh).
 
 ![Tab 7: Giao diện Google NotebookLM 3-Pane Studio (Sources, Chat, Studio) đồng bộ thời gian thực](screenshots/leafgit_notebooklm_studio.png)
@@ -456,8 +458,8 @@ Không gõ lệnh nào thì chat chỉ trả lời. Hai skill này nằm trong b
 
 ### 3.10d. Kiểm thử tự động (ma trận và agent eval)
 
-- `python tests/qa/run_matrix.py --out matrix-report --doc docs/TEST_MATRIX.md` chạy CLI, HTTP/MCP và Playwright trong sandbox (tài khoản giả, không mạng). Job sẽ fail nếu có lệnh, route, công cụ MCP hay handler của trang chưa có ca. Kết quả: [TEST_MATRIX.md](TEST_MATRIX.md).
-- `tests/evals/` dùng UiPath `coder_eval` (bản ghim) để chấm agent thật trên một bài mẫu; `coder_eval plan` không tốn token, `run` cần `ANTHROPIC_API_KEY`. CI chỉ chạy `plan` trừ khi kích hoạt tay.
+- `python tests/qa/run_matrix.py --out matrix-report --doc qa/TEST_MATRIX.md` chạy CLI, HTTP/MCP và Playwright trong sandbox (tài khoản giả, không mạng). Job sẽ fail nếu có lệnh, route, công cụ MCP hay handler của trang chưa có ca. Kết quả: [TEST_MATRIX.md](TEST_MATRIX.md).
+- `tests/evals/` dùng UiPath `coder_eval` (bản ghim) để chấm agent thật trên một bài mẫu; `coder_eval plan` không tốn token, `run` cần `ANTHROPIC_API_KEY` hoặc `CLAUDE_CODE_OAUTH_TOKEN` (tạo bằng `claude setup-token` với gói Pro/Max). CI chỉ chạy `plan` trừ khi kích hoạt tay.
 
 ### 3.11. Bôi đen rồi nhờ AI sửa
 

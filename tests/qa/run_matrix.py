@@ -1,7 +1,7 @@
 """Run the whole test matrix, the three surfaces at once, and write one report.
 
     python tests/qa/run_matrix.py --out matrix-report            # what CI runs
-    python tests/qa/run_matrix.py --out matrix-report --doc docs/TEST_MATRIX.md
+    python tests/qa/run_matrix.py --out matrix-report --doc qa/TEST_MATRIX.md
 
 Fails when a case fails, or when a command, route, MCP tool or page handler has no case.
 Everything runs in a sandbox with fake accounts; real agents are covered by tests/evals/.
@@ -80,7 +80,7 @@ def document(runs: dict[str, dict[str, Any]]) -> str:
     out = [
         "# Ma trận kiểm thử",
         "",
-        "File này do `tests/qa/run_matrix.py --doc docs/TEST_MATRIX.md` sinh ra; đừng sửa tay.",
+        "File này do `tests/qa/run_matrix.py --doc qa/TEST_MATRIX.md` sinh ra; đừng sửa tay.",
         "CI chạy cùng lệnh đó và fail khi có case lỗi, hoặc khi một lệnh, route, MCP tool hay",
         "handler của trang chưa có case nào.",
         "",

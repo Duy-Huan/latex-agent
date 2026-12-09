@@ -36,8 +36,8 @@ pytest tests/test_server.py --no-cov
 python tests/e2e_playwright.py --screenshots-dir <dir>
 
 # Test matrix: CLI + HTTP/MCP + Playwright, in an isolated sandbox (fake accounts, no network);
-# fails when a command, route, MCP tool or page handler has no case. Writes docs/TEST_MATRIX.md.
-python tests/qa/run_matrix.py --out matrix-report --doc docs/TEST_MATRIX.md
+# fails when a command, route, MCP tool or page handler has no case. Writes qa/TEST_MATRIX.md.
+python tests/qa/run_matrix.py --out matrix-report --doc qa/TEST_MATRIX.md
 # Agent evals (UiPath coder_eval, pinned): `plan` costs no tokens; `run` needs ANTHROPIC_API_KEY
 coder_eval plan tests/evals/tasks
 
@@ -51,6 +51,10 @@ NFPM=/path/to/nfpm packaging/build_rpm.sh
 Use `--no-cov` when running a subset, otherwise the coverage gate in `addopts` (`--cov=leafgit --cov-fail-under=100`) fails the run.
 
 CI (Python 3.12, minimum 3.11) runs lint, `mypy leafgit`, shellcheck and the global skills check, pytest, E2E, builds the RPM with `packaging/build_rpm.sh`, and installs, starts and removes it in a `fedora-toolbox:45` container. A push to `main` (when `v<version>` does not exist yet) tags and creates the GitHub Release attaching the `.noarch.rpm`. The version is repeated in `pyproject.toml`, `leafgit/__init__.py` and the `FastAPI(...)` call in `leafgit/web/app.py`.
+
+## QA
+
+`qa/` is the single source for how LeafGit is tested: `qa/README.md` (start here), `qa/STANDARD.md` (layers, commands, release gate, safety rules, pitfalls), `qa/FLOWS.md` (flows and branches to check), `qa/RUNS.md` (history), `qa/BUGS.md` (found bugs), `qa/TEST_MATRIX.md` (generated; never hand-edit). Record every meaningful run in `qa/RUNS.md` and every bug in `qa/BUGS.md`.
 
 ## Architecture
 

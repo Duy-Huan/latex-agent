@@ -9,7 +9,7 @@ on:
   workflow_dispatch:
     inputs:
       run_agent_evals:
-        description: "Run the coder_eval tasks with a real agent (needs ANTHROPIC_API_KEY, costs tokens)"
+        description: "Run the coder_eval tasks with a real agent (needs the secret ANTHROPIC_API_KEY or CLAUDE_CODE_OAUTH_TOKEN, costs tokens)"
         type: boolean
         default: false
 
@@ -147,8 +147,16 @@ jobs:
       - name: Run the tasks with a real agent
         if: github.event_name == 'workflow_dispatch' && inputs.run_agent_evals
         env:
+          # Either one: an API key, or the token `claude setup-token` makes for a Pro/Max plan
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
         run: |
+          if [ -z "$ANTHROPIC_API_KEY" ] && [ -z "$CLAUDE_CODE_OAUTH_TOKEN" ]; then
+            echo "Add the secret ANTHROPIC_API_KEY or CLAUDE_CODE_OAUTH_TOKEN first." >&2
+            exit 1
+          fi
+          [ -n "$ANTHROPIC_API_KEY" ] || unset ANTHROPIC_API_KEY  # an empty key must not win
+          [ -n "$CLAUDE_CODE_OAUTH_TOKEN" ] || unset CLAUDE_CODE_OAUTH_TOKEN
           npm install -g @anthropic-ai/claude-code
           LEAFGIT_REPO="$PWD" LEAFGIT_PYTHON="$(command -v python)" \
             "$RUNNER_TEMP/ce/bin/coder-eval" run tests/evals/tasks/*.yaml -j 3 \

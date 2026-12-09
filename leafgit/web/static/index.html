@@ -22,6 +22,8 @@
     })();
   </script>
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@xterm/xterm@5.5.0/css/xterm.css" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" />
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
   <style>
     :root {
       --bg-app: #0e0e11;
@@ -238,6 +240,13 @@
     .pdf-text-layer ::selection {
       background: rgba(217, 119, 87, 0.38);
     }
+    /* NotebookLM: three dots while an answer is on its way */
+    .nlm-dots span { display: inline-block; width: 6px; height: 6px; margin: 0 2px; border-radius: 999px;
+      background: #7dd3fc; animation: nlm-bounce 1.1s infinite ease-in-out; }
+    .nlm-dots span:nth-child(2) { animation-delay: .15s; }
+    .nlm-dots span:nth-child(3) { animation-delay: .3s; }
+    @keyframes nlm-bounce { 0%, 80%, 100% { opacity: .25; transform: translateY(0); } 40% { opacity: 1; transform: translateY(-3px); } }
+    @media (prefers-reduced-motion: reduce) { .nlm-dots span { animation: none; opacity: .8; } }
     /* Custom subtle scrollbars */
     ::-webkit-scrollbar { width: 6px; height: 6px; }
     ::-webkit-scrollbar-track { background: transparent; }
@@ -3485,6 +3494,7 @@
             }).join('')
           : '<div class="text-center text-xs text-zinc-500 py-4">Ask any question below or click a suggested prompt above to query your bound NotebookLM via <code class="font-mono text-zinc-400">notebooklm-py</code>.</div>';
         window._nlmRecentQa = recent;
+        renderNlmPending();
       }
 
       // Column 3: Render Studio Notes
@@ -3497,7 +3507,7 @@
                   <span class="font-semibold text-zinc-100 truncate">${escHtml(n.title)}</span>
                   <button type="button" onclick="deleteStudioNote(${jsArg(n.id)})" class="text-zinc-500 hover:text-rose-400 text-[11px]" title="Delete note">✕</button>
                 </div>
-                <div class="text-[11px] text-zinc-400 whitespace-pre-wrap line-clamp-4">${escHtml(n.content)}</div>
+                <div class="text-[11px] text-zinc-400 line-clamp-4">${renderChatMarkdown(n.content)}</div>
               </div>`).join('')
           : '<div class="text-zinc-500 text-center py-6 text-[11px]">Saved Studio outputs &amp; grounded notes appear here.</div>';
       }
@@ -3557,22 +3567,97 @@
       askNotebookLM();
     }
 
-    async function askNotebookLM() {
+    // Questions that were sent and wait for an answer: shown at once, answered one by one.
+    let nlmPending = [];
+    let nlmQueue = Promise.resolve();
+
+    function renderNlmPending() {
+      const box = document.getElementById('nlmQaHistory');
+      if (!box) return;
+      box.querySelectorAll('[data-nlm-pending]').forEach(el => el.remove());
+      // An answer the status already lists comes from there; one it does not list stays on screen.
+      const listed = new Set((window._nlmRecentQa || []).map(q => q.question));
+      nlmPending = nlmPending.filter(x => !(x.state === 'done' && listed.has(x.question)));
+      if (nlmPending.length) {
+        // The empty-state hint has no place once a question is on screen.
+        box.querySelectorAll(':scope > .text-center').forEach(el => el.remove());
+      }
+      for (const item of nlmPending) {
+        const wrap = document.createElement('div');
+        wrap.dataset.nlmPending = String(item.id);
+        wrap.className = 'space-y-2.5';
+        wrap.innerHTML = `
+          <div class="flex justify-end">
+            <div class="max-w-[82%] px-4 py-2.5 rounded-2xl rounded-tr-sm bg-[#272a34] text-zinc-100 text-sm">${escHtml(item.question)}</div>
+          </div>
+          <div class="p-4 rounded-2xl bg-[#16171b] border ${item.state === 'error' ? 'border-rose-800/80' : 'border-zinc-800/90'} space-y-2">
+            <div class="text-[11px] font-semibold text-sky-300">📓 NotebookLM</div>
+            ${item.state === 'done'
+              ? `<div class="text-sm text-zinc-200 leading-relaxed">${renderChatMarkdown(item.answer)}</div>`
+              : item.state === 'error'
+              ? `<div class="text-sm text-rose-300">${escHtml(item.error)}</div>
+                 <button type="button" onclick="retryNotebookLM(${item.id})" class="px-2.5 py-1 rounded-full bg-[#24262e] hover:bg-[#2e313c] text-[11px] text-zinc-300 transition">↻ Try again</button>`
+              : `<div class="nlm-dots" role="status" aria-label="NotebookLM is answering"><span></span><span></span><span></span></div>
+                 <div class="text-[10px] text-zinc-500">${item.state === 'queued' ? 'Waiting for the previous answer…' : 'Reading your sources…'}</div>`}
+          </div>`;
+        box.appendChild(wrap);
+      }
+      const scroller = box.parentElement;
+      if (scroller) scroller.scrollTop = scroller.scrollHeight;
+    }
+
+    function askNotebookLMPreset(q) {
+      const inp = document.getElementById('nlmQueryInput');
+      if (inp) inp.value = q;
+      askNotebookLM();
+    }
+
+    // The question leaves the box and appears in the stream at once; the answer follows.
+    function askNotebookLM() {
       const inp = document.getElementById('nlmQueryInput');
       const question = (inp?.value || '').trim();
-      if (!question) return;
-      showToast('Querying NotebookLM (notebooklm-py)...');
-      const res = await fetch('/api/notebooklm/query', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ question, use_cache: true }),
-      });
-      const d = await res.json().catch(() => ({}));
-      if (!res.ok) return showToast(d.detail || 'NotebookLM query failed', true);
+      if (!question) return Promise.resolve(undefined);
       if (inp) inp.value = '';
-      showToast(d.cached ? 'Served from local NotebookLM Q&A cache!' : 'Grounded answer received from NotebookLM!');
-      await loadNotebookLMStatus();
-      return d;
+      const item = { id: Date.now() + Math.random(), question, state: nlmPending.length ? 'queued' : 'asking', error: '' };
+      nlmPending.push(item);
+      renderNlmPending();
+      return sendNlmQuestion(item);
+    }
+
+    function sendNlmQuestion(item) {
+      const run = async () => {
+        item.state = 'asking';
+        item.error = '';
+        renderNlmPending();
+        try {
+          const res = await fetch('/api/notebooklm/query', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ question: item.question, use_cache: true }),
+          });
+          const d = await res.json().catch(() => ({}));
+          if (!res.ok) throw new Error(d.detail || 'NotebookLM query failed');
+          item.state = 'done';
+          item.answer = d.answer || '';
+          await loadNotebookLMStatus();
+          renderNlmPending();
+          return d;
+        } catch (err) {
+          item.state = 'error';
+          item.error = String(err && err.message ? err.message : err);
+          renderNlmPending();
+          showToast(item.error, true);
+          return undefined;
+        }
+      };
+      const result = nlmQueue.then(run);
+      nlmQueue = result.then(() => undefined);
+      return result;
+    }
+
+    function retryNotebookLM(id) {
+      const item = nlmPending.find(x => x.id === id);
+      if (item) sendNlmQuestion(item);
     }
 
     async function runStudioPreset(kind, title, prompt) {
@@ -4266,35 +4351,147 @@
       setTimeout(() => { btn.textContent = prev; }, 1200);
     }
 
+    // Chat and NotebookLM answers: the formats Claude and Gemini show. Everything is escaped
+    // first; only the HTML made here reaches the page, and links must be http(s).
+    const MD_FILE = /^(?!\/)(?!.*\.\.)[\w.\-@+\/]*[\w\-]\.(tex|bib|cls|sty|bst|md|txt|py|json|ya?ml|toml|csv|pdf|png|jpe?g|svg|sh|html?|js|ts)$/i;
+
+    function renderMath(tex, display) {
+      if (window.katex) {
+        try { return window.katex.renderToString(tex, { throwOnError: false, displayMode: display }); } catch (_) { /* shown as code */ }
+      }
+      return `<code class="px-1 rounded bg-zinc-800/90 text-sky-200 font-mono text-[12px]">${escHtml(tex)}</code>`;
+    }
+
+    function renderInline(raw) {
+      const kept = [];
+      const keep = html => { kept.push(html); return `${kept.length - 1}`; };
+      let s = String(raw);
+      s = s.replace(/`([^`\n]+)`/g, (_, code) => {
+        const name = code.trim();
+        if (MD_FILE.test(name)) {
+          return keep(`<button type="button" onclick="openFile(${jsArg(name)})" title="Open ${escHtml(name)}" class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-zinc-800/90 hover:bg-zinc-700 border border-zinc-700/70 text-sky-200 font-mono text-[12px] align-baseline">📄 ${escHtml(name)}</button>`);
+        }
+        return keep(`<code class="px-1.5 py-0.5 rounded bg-zinc-800/90 text-amber-200 font-mono text-[12px]">${escHtml(code)}</code>`);
+      });
+      s = s.replace(/\$\$([^$]+?)\$\$/g, (_, tex) => keep(renderMath(tex, true)));
+      s = s.replace(/(^|[^\\$\d])\$([^\s$](?:[^$\n]*?[^\s$])?)\$(?!\d)/g, (_, pre, tex) => pre + keep(renderMath(tex, false)));
+      s = escHtml(s);
+      const anchor = (url, text) => keep(`<a href="${url}" target="_blank" rel="noopener noreferrer" class="text-sky-300 underline decoration-sky-700 hover:text-sky-200">${text}</a>`);
+      s = s.replace(/\[([^\]\n]+)\]\((https?:\/\/[^\s)]+)\)/g, (_, text, url) => anchor(url, text));
+      s = s.replace(/(^|[\s(])(https?:\/\/[^\s<)]+[^\s<).,;:!?])/g, (_, pre, url) => pre + anchor(url, url));
+      s = s.replace(/\*\*(?=\S)(.+?)(?<=\S)\*\*/g, '<strong class="font-semibold text-zinc-100">$1</strong>');
+      s = s.replace(/(^|[^\w])__(?=\S)(.+?)(?<=\S)__(?!\w)/g, '$1<strong class="font-semibold text-zinc-100">$2</strong>');
+      s = s.replace(/~~(?=\S)(.+?)(?<=\S)~~/g, '<del class="text-zinc-500">$1</del>');
+      s = s.replace(/(^|[^*\w])\*(?=[^\s*])([^*\n]+?)(?<=[^\s*])\*(?!\*)/g, '$1<em class="italic">$2</em>');
+      s = s.replace(/(^|[^\w])_(?=[^\s_])([^_\n]+?)(?<=[^\s_])_(?!\w)/g, '$1<em class="italic">$2</em>');
+      return s.replace(/(\d+)/g, (_, i) => kept[Number(i)] || '');
+    }
+
+    function renderMdTable(rows, align) {
+      const cell = (tag, text, i) => `<${tag} class="px-3 py-1.5 border border-zinc-800 ${tag === 'th' ? 'bg-zinc-900 font-semibold text-zinc-100' : 'text-zinc-300'} text-${align[i] || 'left'}">${renderInline(text)}</${tag}>`;
+      const [head, ...body] = rows;
+      return `<div class="my-2.5 overflow-x-auto rounded-xl border border-zinc-800"><table class="min-w-full text-xs border-collapse">` +
+        `<thead><tr>${head.map((c, i) => cell('th', c, i)).join('')}</tr></thead>` +
+        `<tbody>${body.map(r => `<tr>${head.map((_, i) => cell('td', r[i] || '', i)).join('')}</tr>`).join('')}</tbody></table></div>`;
+    }
+
+    function renderMdList(items) {
+      let html = '';
+      const stack = [];
+      const close = () => { html += '</li></' + stack.pop().tag + '>'; };
+      for (const it of items) {
+        while (stack.length && it.indent < stack[stack.length - 1].indent) close();
+        const top = stack[stack.length - 1];
+        if (!top || it.indent > top.indent) {
+          const tag = it.ordered ? 'ol' : 'ul';
+          const start = it.ordered && it.number !== 1 ? ` start="${it.number}"` : '';
+          html += `<${tag}${start} class="${it.ordered ? 'list-decimal' : 'list-disc'} pl-5 my-1 space-y-0.5 marker:text-zinc-500">`;
+          stack.push({ indent: it.indent, tag });
+        } else {
+          html += '</li>';
+        }
+        const task = it.text.match(/^\[([ xX])\]\s+(.*)$/);
+        html += task
+          ? `<li class="list-none -ml-5"><input type="checkbox" disabled ${task[1] === ' ' ? '' : 'checked'} class="mr-1.5 accent-sky-500 align-middle"/>${renderInline(task[2])}`
+          : `<li>${renderInline(it.text)}`;
+      }
+      while (stack.length) close();
+      return html;
+    }
+
+    function renderMdBlocks(text, codeBlocks) {
+      const lines = text.split('\n');
+      const out = [];
+      const startsBlock = (l, next) =>
+        /^\s{0,3}#{1,6}\s/.test(l) || /^\s*>/.test(l) || /^\s*([-*+]|\d+[.)])\s+/.test(l) ||
+        /^\d+$/.test(l.trim()) || /^\s*([-*_])(\s*\1){2,}\s*$/.test(l) ||
+        (l.includes('|') && next !== undefined && /^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?\s*$/.test(next));
+      let i = 0;
+      while (i < lines.length) {
+        const line = lines[i];
+        if (!line.trim()) { i++; continue; }
+        const code = line.trim().match(/^(\d+)$/);
+        if (code) { out.push(codeBlocks[Number(code[1])]); i++; continue; }
+        const heading = line.match(/^\s{0,3}(#{1,6})\s+(.+?)\s*#*\s*$/);
+        if (heading) {
+          const sizes = ['text-xl font-bold mt-4 mb-2', 'text-lg font-bold mt-4 mb-1.5', 'text-base font-semibold mt-3 mb-1', 'text-sm font-semibold mt-3 mb-1', 'text-sm font-semibold mt-2 mb-0.5', 'text-xs font-semibold uppercase tracking-wide mt-2 mb-0.5'];
+          const level = heading[1].length;
+          out.push(`<h${level} class="${sizes[level - 1]} text-zinc-100">${renderInline(heading[2])}</h${level}>`);
+          i++; continue;
+        }
+        if (/^\s*([-*_])(\s*\1){2,}\s*$/.test(line)) { out.push('<hr class="my-3 border-zinc-800"/>'); i++; continue; }
+        if (/^\s*>/.test(line)) {
+          const quoted = [];
+          while (i < lines.length && /^\s*>/.test(lines[i])) { quoted.push(lines[i].replace(/^\s*> ?/, '')); i++; }
+          out.push(`<blockquote class="my-2 pl-3 border-l-2 border-sky-700/70 text-zinc-300">${renderMdBlocks(quoted.join('\n'), codeBlocks)}</blockquote>`);
+          continue;
+        }
+        if (line.includes('|') && i + 1 < lines.length && /^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?\s*$/.test(lines[i + 1])) {
+          const split = l => l.trim().replace(/^\|/, '').replace(/\|$/, '').split('|').map(c => c.trim());
+          const align = split(lines[i + 1]).map(c => (c.startsWith(':') && c.endsWith(':') ? 'center' : (c.endsWith(':') ? 'right' : 'left')));
+          const rows = [split(line)];
+          i += 2;
+          while (i < lines.length && lines[i].trim() && lines[i].includes('|')) { rows.push(split(lines[i])); i++; }
+          out.push(renderMdTable(rows, align));
+          continue;
+        }
+        if (/^\s*([-*+]|\d+[.)])\s+/.test(line)) {
+          const items = [];
+          while (i < lines.length) {
+            const m = lines[i].match(/^(\s*)([-*+]|(\d+)[.)])\s+(.*)$/);
+            if (m) { items.push({ indent: m[1].replace(/\t/g, '    ').length, ordered: Boolean(m[3]), number: Number(m[3] || 1), text: m[4] }); i++; continue; }
+            if (!lines[i].trim() && i + 1 < lines.length && /^\s+([-*+]|\d+[.)])\s+/.test(lines[i + 1])) { i++; continue; }
+            if (/^\s+\S/.test(lines[i]) && items.length && !startsBlock(lines[i])) { items[items.length - 1].text += ' ' + lines[i].trim(); i++; continue; }
+            break;
+          }
+          out.push(renderMdList(items));
+          continue;
+        }
+        const para = [];
+        while (i < lines.length && lines[i].trim() && (para.length === 0 || !startsBlock(lines[i], lines[i + 1]))) { para.push(lines[i]); i++; }
+        out.push(`<p class="my-1.5">${para.map(renderInline).join('<br/>')}</p>`);
+      }
+      return out.join('');
+    }
+
     function renderChatMarkdown(raw) {
-      const text = String(raw || '');
+      const text = String(raw || '').replace(/\r\n?/g, '\n');
       const codeBlocks = [];
-      let safe = text.replace(/```([a-zA-Z0-9_-]*)\n([\s\S]*?)```/g, (_, lang, code) => {
+      // A fence is closed by its own marker, or by the end of the text (an answer still arriving).
+      const src = text.replace(/^[ \t]*(```|~~~)[ \t]*([\w+#.-]*)[^\n]*\n([\s\S]*?)(?:\n?[ \t]*\1[ \t]*(?=\n|(?![\s\S]))|(?![\s\S]))/gm, (_, _fence, lang, code) => {
         const idx = codeBlocks.length;
-        const langLabel = lang ? escHtml(lang) : 'text';
         codeBlocks.push(
           `<div class="chat-code-wrap my-2.5 rounded-xl overflow-hidden border border-zinc-800 bg-[#0d0d10]">` +
             `<div class="flex items-center justify-between px-3 py-1.5 bg-[#16161b] border-b border-zinc-800/80 text-[10px] text-zinc-400">` +
-              `<span class="font-mono uppercase">${langLabel}</span>` +
+              `<span class="font-mono uppercase">${lang ? escHtml(lang) : 'text'}</span>` +
               `<button type="button" onclick="copyCodeBlock(this)" class="px-1.5 py-0.5 rounded bg-zinc-800 hover:bg-zinc-700 text-zinc-200 transition">Copy</button>` +
             `</div>` +
             `<pre class="p-3 overflow-x-auto text-xs font-mono text-zinc-200 leading-relaxed"><code>${escHtml(code.replace(/\n$/, ''))}</code></pre>` +
           `</div>`
         );
-        return `@@CODEBLOCK_${idx}@@`;
+        return `${idx}`;
       });
-      safe = escHtml(safe);
-      safe = safe.replace(/^### (.+)$/gm, '<h4 class="text-sm font-semibold text-zinc-100 mt-3 mb-1">$1</h4>');
-      safe = safe.replace(/^## (.+)$/gm, '<h3 class="text-base font-semibold text-zinc-100 mt-3 mb-1">$1</h3>');
-      safe = safe.replace(/^# (.+)$/gm, '<h2 class="text-lg font-bold text-zinc-100 mt-3 mb-1.5">$1</h2>');
-      safe = safe.replace(/`([^`\n]+)`/g, '<code class="px-1.5 py-0.5 rounded bg-zinc-800/90 text-amber-200 font-mono text-[12px]">$1</code>');
-      safe = safe.replace(/\*\*([^*\n]+)\*\*/g, '<strong class="font-semibold text-zinc-100">$1</strong>');
-      safe = safe.replace(/^\s*[-*] (.+)$/gm, '<div class="pl-3 flex gap-2"><span class="text-zinc-500">•</span><span>$1</span></div>');
-      safe = safe.replace(/\n/g, '<br/>');
-      codeBlocks.forEach((html, idx) => {
-        safe = safe.replace(`@@CODEBLOCK_${idx}@@`, html);
-      });
-      return safe;
+      return renderMdBlocks(src, codeBlocks);
     }
 
     async function selectAgentSession(id) {

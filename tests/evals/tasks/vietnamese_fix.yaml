@@ -12,7 +12,7 @@ sandbox:
 pre_run:
   - command: >-
       git init -q -b main && git add -A && git -c user.name=e -c user.email=e@example.invalid commit -qm base &&
-      PYTHONPATH="$LEAFGIT_REPO" "$LEAFGIT_PYTHON" "$LEAFGIT_REPO/tests/evals/drive.py" chat '/fix Sửa lỗi chính tả trong phần giới thiệu, không đổi gì khác.'
+      PYTHONPATH="${LEAFGIT_LIB:-$LEAFGIT_REPO}" "$LEAFGIT_PYTHON" "$LEAFGIT_REPO/tests/evals/drive.py" chat '/fix Sửa lỗi chính tả trong phần giới thiệu, không đổi gì khác.'
     timeout: 300
 success_criteria:
   - type: run_command
