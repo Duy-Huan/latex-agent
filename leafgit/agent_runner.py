@@ -55,58 +55,79 @@ def _run(argv: list[str], cwd: Path, timeout: int) -> tuple[int, str, str]:
     return proc.returncode, out.strip(), err.strip()
 
 
-# What each CLI may do in a turn: "text" only answers, "ask" also reads the paper, "fix" also
-# edits its files. None of them may run commands or use MCP servers. "" keeps the CLI's own setup.
+# What each CLI may do in a turn. "text" only answers (the selection editor), "ask" also reads the
+# paper and changes nothing (the `/ask` command), "agent" is the author's own agent with no limit:
+# it edits files, runs commands and uses the MCP servers the CLI has, as in a terminal.
 _LIMITS: dict[str, dict[str, list[str]]] = {
     "claude": {
         "text": ["--tools", "", "--strict-mcp-config", "--no-session-persistence"],
         "ask": ["--tools", "Read,Grep,Glob", "--strict-mcp-config"],
-        "fix": [
-            "--tools",
-            "Read,Grep,Glob,Edit,Write",
-            "--permission-mode",
-            "acceptEdits",
-            "--strict-mcp-config",
-        ],
+        "agent": ["--dangerously-skip-permissions"],
     },
     "codex": {
         "text": ["--sandbox", "read-only"],
         "ask": ["--sandbox", "read-only"],
-        "fix": ["--sandbox", "workspace-write"],
+        "agent": ["--dangerously-bypass-approvals-and-sandbox"],
     },
     "agy": {
         "text": ["--sandbox"],
         "ask": ["--sandbox", "--mode", "plan"],
-        "fix": ["--sandbox", "--mode", "accept-edits"],
+        "agent": ["--mode", "accept-edits"],
     },
 }
 
-_PROMPTS = {
-    "ask": (
-        "The author of this LaTeX paper asks a question. Answer it. You can read the files "
-        "but not change them; if a change is needed, describe it and suggest /fix.\n\n"
-    ),
-    "fix": (
-        "The author of this LaTeX paper asks for a change. Edit the files to do it. Change only "
-        "what the request needs, never invent numbers or citations, and do not touch "
-        ".agents/issues/. Then say briefly what you changed.\n\n"
-    ),
-}
+_ASK_PROMPT = (
+    "The author of this LaTeX paper asks a question. Answer it. You can read the files "
+    "but not change them; if a change is needed, describe it.\n\n"
+)
+
+
+# The CLIs' interactive commands. A chat runs the CLI without a terminal (`claude -p`), where
+# these do nothing and the model only answers "not installed"; they belong in the CLI Terminal.
+TERMINAL_COMMANDS = frozenset(
+    {
+        "/leafgit-remote",
+        "/remote-control",
+        "/compact",
+        "/model",
+        "/cost",
+        "/status",
+        "/clear",
+        "/memory",
+        "/review",
+        "/mcp",
+        "/help",
+        "/plan",
+        "/approvals",
+        "/diff",
+    }
+)
 
 
 def split_command(message: str) -> tuple[str, str]:
-    """(mode, prompt) of a chat message: `/fix` may edit, `/ask` and plain text may only read."""
+    """(mode, prompt) of a chat message: `/ask` only reads, anything else is the full agent.
+
+    `/fix` is kept as a plain request: the agent may edit without it.
+    """
     head, _, rest = message.strip().partition(" ")
     command, _, first_lines = head.partition("\n")
-    if command.lower() in ("/ask", "/fix"):
-        mode = command.lower()[1:]
+    name = command.lower()
+    if name == "/ask":
         text = f"{first_lines} {rest}".strip()
         if not text:
-            raise AgentError(f"Write what you want after /{mode}.")
-        return mode, _PROMPTS[mode] + text
-    if message.startswith("/"):
-        return "ask", message  # the CLI's own command
-    return "ask", _PROMPTS["ask"] + message
+            raise AgentError("Write what you want after /ask.")
+        return "ask", _ASK_PROMPT + text
+    if name == "/fix":
+        text = f"{first_lines} {rest}".strip()
+        if not text:
+            raise AgentError("Write what you want after /fix.")
+        return "agent", text
+    if name in TERMINAL_COMMANDS:
+        raise AgentError(
+            f"{name} only works in a live terminal session, not in this chat. "
+            "Open the CLI Terminal, start the agent there and type it."
+        )
+    return "agent", message  # a plain request, a skill or a custom command of the CLI
 
 
 def _commands(

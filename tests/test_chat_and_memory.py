@@ -22,13 +22,22 @@ runner = CliRunner()
 
 
 def test_split_command() -> None:
-    assert split_command("/fix tidy it")[0] == "fix"
-    assert split_command("/FIX\ntidy it")[1].endswith("tidy it")
     mode, prompt = split_command("/ask why?")
     assert mode == "ask" and prompt.endswith("why?") and "not change" in prompt
-    assert split_command("plain question")[0] == "ask"
-    assert split_command("/cost") == ("ask", "/cost")
-    assert split_command("/fixture the table")[0] == "ask"  # not the /fix command
+    # Everything else is the author's own agent, with no limit; /fix only stays as an alias
+    assert split_command("/fix tidy it") == ("agent", "tidy it")
+    assert split_command("/FIX\ntidy it") == ("agent", "tidy it")
+    assert split_command("plain question") == ("agent", "plain question")
+    assert split_command("/fixture the table") == ("agent", "/fixture the table")
+    assert split_command("/critical-peer-reviewer") == ("agent", "/critical-peer-reviewer")
+    for terminal_only in (
+        "/cost",
+        "/remote-control extra words",
+        "/LEAFGIT-REMOTE\nurl",
+        "/compact",
+    ):
+        with pytest.raises(AgentError, match="only works in a live terminal"):
+            split_command(terminal_only)
     for empty in ("/fix", "/ask   "):
         with pytest.raises(AgentError, match="Write what you want"):
             split_command(empty)
@@ -43,14 +52,17 @@ def test_limits_of_each_mode(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) ->
 
     monkeypatch.setattr(agent_runner, "_run", fake_run)
     for provider in ("claude", "codex", "agy"):
-        for mode in ("ask", "fix"):
+        for mode in ("ask", "agent"):
             agent_runner.run_agent(provider, "p", tmp_path, mode=mode, session_uid="0" * 32)
     joined = [" ".join(a) for a in seen]
+    # /ask reads and changes nothing
     assert "--tools Read,Grep,Glob --strict-mcp-config --resume" in joined[0]
-    assert "Read,Grep,Glob,Edit,Write --permission-mode acceptEdits" in joined[1]
-    assert "Bash" not in " ".join(joined)
-    assert "--sandbox read-only" in joined[2] and "--sandbox workspace-write" in joined[3]
-    assert "--mode plan" in joined[4] and "--mode accept-edits" in joined[5]
+    assert "--sandbox read-only" in joined[2] and "--mode plan" in joined[4]
+    # the agent itself is not limited: no tool list, no sandbox, no permission prompt
+    assert "--dangerously-skip-permissions" in joined[1] and "--tools" not in joined[1]
+    assert "--dangerously-bypass-approvals-and-sandbox" in joined[3]
+    assert "--sandbox" not in joined[3].replace("--dangerously-bypass-approvals-and-sandbox", "")
+    assert "--mode accept-edits" in joined[5] and "--sandbox" not in joined[5]
 
 
 def test_changes_are_recorded_and_undone(sample_git_repo: Path) -> None:
@@ -134,7 +146,7 @@ def test_fix_turn_shows_a_change_that_can_be_undone(
     original = source.read_text(encoding="utf-8")
 
     def fake_run(_provider: str, prompt: str, cwd: Path, **kwargs: Any) -> str:
-        if kwargs["mode"] == "fix":
+        if kwargs["mode"] == "agent":
             (cwd / "main.tex").write_text("fixed\n", encoding="utf-8")
             if "fail" in prompt:
                 raise AgentError("stopped half way")
@@ -167,7 +179,7 @@ def test_fix_turn_shows_a_change_that_can_be_undone(
         assert asked["content"] == "mode=ask" and not asked["attachments"]
         assert source.read_text(encoding="utf-8") == original
 
-        done = turn("/fix tidy", 2)
+        done = turn("tidy the paper", 2)
         change_id = done["attachments"][0]["change_id"]
         assert source.read_text(encoding="utf-8") == "fixed\n"
         undone = client.post(f"/api/chat/changes/{change_id}/undo")
@@ -175,9 +187,38 @@ def test_fix_turn_shows_a_change_that_can_be_undone(
         assert client.post(f"/api/chat/changes/{change_id}/undo").status_code == 409
         assert client.post("/api/chat/changes/nope/undo").status_code == 404
 
-        failed = turn("/fix then fail", 3)
+        failed = turn("then fail", 3)
         assert "stopped half way" in failed["content"] and failed["attachments"]
         assert "Write what you want" in turn("/fix", 4)["content"]
+        assert "only works in a live terminal" in turn("/remote-control", 5)["content"]
+
+
+def test_agent_turn_works_in_a_folder_without_git(
+    config_dir: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    folder = tmp_path / "plain"
+    folder.mkdir()
+    monkeypatch.setattr(agent_runner, "run_agent", lambda *_a, **_k: "done")
+    _paper(config_dir, folder)
+    with TestClient(create_app(config_dir=config_dir)) as client:
+        sid = client.post(
+            "/api/agent/sessions",
+            json={
+                "agent_name": "claude",
+                "session_title": "t",
+                "user_intent": "",
+                "agent_response_summary": "",
+            },
+        ).json()["id"]
+        client.post(
+            "/api/remote-sync/dispatch", json={"prompt": "hello", "run": True, "session_id": sid}
+        )
+        for _ in range(500):
+            messages = client.get(f"/api/agent/sessions/{sid}").json()["messages"]
+            if messages:
+                break
+            time.sleep(0.02)
+    assert messages[-1]["content"] == "done" and not messages[-1]["attachments"]
 
 
 MEMORY = """# Decisions

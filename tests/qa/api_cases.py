@@ -192,10 +192,31 @@ def cases(api: Api, paper: Path) -> None:
     g("POST", "/api/search/replace", json={"query": "study", "replacement": "examine"})
     g("POST", "/api/search/replace", NO, json={"query": "", "replacement": "x"})
 
+    # TikZ blocks and preview
+    tikz_doc = "\\begin{tikzpicture}\\draw (0,0)--(1,1);\\end{tikzpicture}"
+    g("POST", "/api/tikz/blocks", json={"text": tikz_doc})
+    g("POST", "/api/tikz/blocks", NO, json={})
+    g("POST", "/api/tikz/render", json={"code": tikz_doc, "text": "", "dpi": 60})
+    g(
+        "POST",
+        "/api/tikz/render",
+        json={"code": "\\undefinedmacro"},
+        name="a broken block is reported",
+    )
+    g("POST", "/api/tikz/render", NO, json={})
+
     # Compile and Git
     g("GET", "/api/pdf", NO, name="no PDF before the first compile")
     g("POST", "/api/compile", json={})
     g("POST", "/api/compile", NO, json={"engine": "word"})
+    g("POST", "/api/clean")
+    g("POST", "/api/compile", json={"clean": True})
+    g("GET", "/api/latex/outline")
+    g("GET", "/api/latex/problems")
+    g("GET", "/api/latex/wordcount")
+    g("GET", "/api/latex/completions")
+    g("POST", "/api/latex/synctex-forward", json={"file": "main.tex", "line": 6})
+    g("POST", "/api/latex/synctex-forward", NO, json={"line": 6})
     g("GET", "/api/pdf")
     g("GET", "/api/export-zip")
     g("GET", "/api/git/status")
@@ -226,6 +247,40 @@ def cases(api: Api, paper: Path) -> None:
     g("GET", "/api/git/worktree-diff?branch=--evil", NO)
     g("POST", "/api/git/merge-branch", json={"branch": "side"})
     g("POST", "/api/git/merge-branch", NO, json={"branch": "ghost"})
+
+    # VS Code extension: files at a ref, changes, history, branches, GitHub, the package
+    g("GET", "/api/scm/files?ref=HEAD")
+    g("GET", "/api/scm/files?ref=--evil", NO)
+    g("GET", "/api/scm/file?path=main.tex&ref=HEAD")
+    g("GET", "/api/scm/file?path=main.tex&ref=WORKTREE")
+    g("GET", "/api/scm/file?path=../x&ref=HEAD", NO)
+    g("GET", "/api/scm/changes")
+    g("GET", "/api/scm/branches")
+    g("GET", "/api/scm/history?limit=5")
+    g("GET", "/api/scm/history?path=../x", NO)
+    g("GET", f"/api/scm/commit?ref={sha}")
+    g("GET", "/api/scm/commit?ref=ghost", NO)
+    g("POST", "/api/scm/branches/switch", json={"name": "side"})
+    g("POST", "/api/scm/branches/switch", json={"name": "main"})
+    g("POST", "/api/scm/branches/switch", NO, json={"name": "ghost"})
+    g("POST", "/api/scm/branches", json={"name": "scm-idea"})
+    g("POST", "/api/scm/branches/switch", json={"name": "main"}, name="back to main")
+    g("POST", "/api/scm/branches", NO, json={"name": "-x"})
+    g("GET", "/api/github/repo", NO, name="no GitHub origin")
+    git(paper, "remote", "add", "origin", "https://github.com/matrix/paper.git")
+    g("GET", "/api/github/repo")
+    g("GET", "/api/github/issues")
+    g("GET", "/api/github/issues?state=bogus", NO)
+    g("GET", "/api/github/issues/1")
+    g("POST", "/api/github/issues", json={"title": "Question", "body": "b"})
+    g("POST", "/api/github/issues", NO, json={"title": " "})
+    g("GET", "/api/github/pulls")
+    g("GET", "/api/github/pulls/1")
+    g("POST", "/api/github/pulls", json={"title": "T", "head": "side", "base": "main"})
+    g("POST", "/api/github/pulls", NO, json={"title": "T", "head": "--web", "base": "main"})
+    git(paper, "remote", "remove", "origin")
+    g("GET", "/api/vscode/info")
+    g("GET", "/api/vscode/extension.vsix")
 
     # Accounts, links, Overleaf and sync
     g("GET", "/api/auth/status")
@@ -449,12 +504,12 @@ def cases(api: Api, paper: Path) -> None:
         return last
 
     reply_to("/ask what is this?", "/ask answers", expect="fake agent")
-    fixed = reply_to("/fix add a comment", "/fix edits and reports the diff", expect="changed")
+    fixed = reply_to("add a comment", "an agent turn edits and reports the diff", expect="changed")
     change = (fixed.get("attachments") or [{}])[0].get("change_id", "none")
     g("POST", f"/api/chat/changes/{change}/undo")
     g("POST", f"/api/chat/changes/{change}/undo", NO)
     g("POST", "/api/chat/changes/zzz/undo", NO)
-    reply_to("/fix", "/fix with nothing to do is refused", NO, "write what you want")
+    reply_to("/ask", "/ask with nothing to ask is refused", NO, "write what you want")
     reply_to("boom", "a failing agent says why", NO, "fake agent failure")
     g("POST", "/api/remote-sync/dispatch", NO, json={"prompt": "x", "run": True})
 
@@ -626,6 +681,12 @@ def mcp_cases(api: Api, paper: Path) -> None:
     tool("grep_project", NO, query="(", regex=True)
     tool("compile_project")
     tool("compile_project", NO, engine="word")
+    tool("latex_outline")
+    tool("latex_outline", NO, project="ghost")
+    tool("latex_problems")
+    tool("latex_problems", NO, project="ghost")
+    tool("latex_word_count")
+    tool("latex_word_count", NO, project="ghost")
     tool("export_zip")
     tool("export_zip", NO, project="ghost")
     tool("check_repo_layout")

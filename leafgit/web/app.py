@@ -67,6 +67,17 @@ class MoveEntryRequest(BaseModel):
 
 class CompileRequest(BaseModel):
     engine: str | None = None
+    clean: bool = False  # delete the files of earlier builds first ("Recompile from scratch")
+
+
+class TikzBlocksRequest(BaseModel):
+    text: str
+
+
+class TikzRenderRequest(BaseModel):
+    code: str
+    text: str = ""  # the document the block sits in: its TikZ library lines are reused
+    dpi: int = 150
 
 
 class GitCommitRequest(BaseModel):
@@ -204,6 +215,12 @@ class ScopedEditProposalRequest(BaseModel):
 
 class ScopedEditAcceptRequest(BaseModel):
     recompile: bool = True
+
+
+class SynctexForwardRequest(BaseModel):
+    file: str
+    line: int
+    column: int = 0
 
 
 class RevertHunkRequest(BaseModel):
@@ -435,6 +452,7 @@ def create_app(config_dir: Path | None = None, auth_token: str | None = None) ->
     from leafgit.web.issue_routes import issues_router
     from leafgit.web.new_routes import new_router
     from leafgit.web.pty_manager import PtyManager
+    from leafgit.web.scm_routes import scm_router
 
     mcp_http = create_mcp_http_manager()
 
@@ -454,7 +472,7 @@ def create_app(config_dir: Path | None = None, auth_token: str | None = None) ->
         task.add_done_callback(agent_tasks.discard)
 
     fastapi_app = FastAPI(
-        title="LeafGit Web IDE & Sync Dashboard", version="1.13.0", lifespan=lifespan
+        title="LeafGit Web IDE & Sync Dashboard", version="1.14.0", lifespan=lifespan
     )
     bus = EventBus(config_dir=config_dir)
     session_store = AgentSessionStore(config_dir=config_dir)
@@ -559,6 +577,7 @@ def create_app(config_dir: Path | None = None, auth_token: str | None = None) ->
     fastapi_app.include_router(hosts_router(config_dir))
     fastapi_app.include_router(new_router(config_dir))
     fastapi_app.include_router(issues_router(_active_project))
+    fastapi_app.include_router(scm_router(_active_project))
 
     @fastapi_app.get("/api/projects")
     def list_projects() -> dict[str, Any]:
@@ -827,6 +846,7 @@ def create_app(config_dir: Path | None = None, auth_token: str | None = None) ->
             project_dir=proj.path,
             main_tex=proj.main_tex,
             engine=req.engine or proj.engine,
+            clean=req.clean,
         )
         bus.publish_sync(
             SyncEvent(
@@ -837,6 +857,69 @@ def create_app(config_dir: Path | None = None, auth_token: str | None = None) ->
             )
         )
         return res.model_dump()
+
+    @fastapi_app.post("/api/clean")
+    def clean_build() -> dict[str, Any]:
+        from leafgit.compiler import clean_build_files
+
+        proj = _active_project()
+        done = clean_build_files(proj.path)
+        bus.publish_sync(
+            SyncEvent(
+                event_type="build_cleaned",
+                project=proj.name,
+                message=f"Deleted {done['count']} build files",
+                payload={"count": done["count"]},
+            )
+        )
+        return {"project": proj.name, **done}
+
+    @fastapi_app.post("/api/tikz/blocks")
+    def tikz_blocks(req: TikzBlocksRequest) -> dict[str, Any]:
+        from leafgit import tikz
+
+        return {"blocks": tikz.find_blocks(req.text)}
+
+    @fastapi_app.post("/api/tikz/render")
+    def tikz_render(req: TikzRenderRequest) -> dict[str, Any]:
+        from leafgit import tikz
+
+        return tikz.render(req.code, tikz.preamble_lines(req.text), req.dpi)
+
+    @fastapi_app.get("/api/latex/outline")
+    def latex_outline() -> dict[str, Any]:
+        from leafgit import latex_tools
+
+        proj = _active_project()
+        return {"outline": latex_tools.outline(proj.path, proj.main_tex)}
+
+    @fastapi_app.get("/api/latex/problems")
+    def latex_problems() -> dict[str, Any]:
+        from leafgit import latex_tools
+
+        proj = _active_project()
+        return latex_tools.problems(proj.path, proj.main_tex)
+
+    @fastapi_app.get("/api/latex/wordcount")
+    def latex_wordcount() -> dict[str, Any]:
+        from leafgit import latex_tools
+
+        proj = _active_project()
+        return latex_tools.word_count(proj.path, proj.main_tex)
+
+    @fastapi_app.get("/api/latex/completions")
+    def latex_completions() -> dict[str, Any]:
+        from leafgit import latex_tools
+
+        proj = _active_project()
+        return latex_tools.completions(proj.path, proj.main_tex)
+
+    @fastapi_app.post("/api/latex/synctex-forward")
+    def latex_synctex_forward(req: SynctexForwardRequest) -> dict[str, Any]:
+        from leafgit import latex_tools
+
+        proj = _active_project()
+        return latex_tools.synctex_forward(proj.path, proj.main_tex, req.file, req.line, req.column)
 
     @fastapi_app.get("/api/export-zip")
     def export_zip_api() -> FileResponse:
@@ -860,7 +943,9 @@ def create_app(config_dir: Path | None = None, auth_token: str | None = None) ->
     @fastapi_app.get("/api/pdf")
     def get_pdf() -> FileResponse:
         proj = _active_project()
-        pdf_path = (proj.path / proj.main_tex).with_suffix(".pdf")
+        from leafgit.compiler import pdf_path_for
+
+        pdf_path = pdf_path_for(proj.path, proj.main_tex)
         if not pdf_path.exists():
             raise HTTPException(status_code=404, detail="Compiled PDF not found. Compile first.")
         return FileResponse(pdf_path, media_type="application/pdf", filename=pdf_path.name)
@@ -1856,14 +1941,17 @@ def create_app(config_dir: Path | None = None, auth_token: str | None = None) ->
         from leafgit.agent_runner import AgentError, run_agent, split_command
 
         changes: list[dict[str, Any]] = []
-        # One turn at a time per chat (the CLI continues one conversation), and one `/fix` per
-        # paper, so that each knows which changes are its own.
+        # One turn at a time per chat (the CLI continues one conversation), and one editing turn
+        # per paper, so that each knows which changes are its own.
         async with agent_locks.setdefault(req.session_uid or str(sid), asyncio.Lock()):
             try:
                 mode, prompt = split_command(req.prompt)
                 fixing = agent_locks.setdefault(f"fix:{proj.path}", asyncio.Lock())
-                async with fixing if mode == "fix" else contextlib.nullcontext():
-                    before = chat_changes.snapshot(proj.path) if mode == "fix" else None
+                async with fixing if mode == "agent" else contextlib.nullcontext():
+                    before = None  # what to show as changes; a folder without Git has none
+                    if mode == "agent":
+                        with contextlib.suppress(ValueError):
+                            before = chat_changes.snapshot(proj.path)
                     try:
                         reply = await asyncio.to_thread(
                             run_agent,

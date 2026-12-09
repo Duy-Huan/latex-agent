@@ -9,6 +9,9 @@ SKILLS=(
     critical-peer-reviewer
     git-overleaf-release-guard
     ask
+)
+# Skills this script installed once and no longer ships: its own links and copy are removed.
+LEGACY_SKILLS=(
     fix
 )
 
@@ -18,7 +21,7 @@ Usage: install-global-skills.sh [--uninstall] [-h|--help]
 
 --uninstall removes the links and installed copies made by earlier runs.
 
-Install the 6 global skills from this script's directory into:
+Install the 7 global skills from this script's directory into:
   GLOBAL=${LEAFGIT_GLOBAL_SKILLS_DIR:-$HOME/.agents/global-skills}
 
 and symlink each skill into:
@@ -184,6 +187,26 @@ for target_dir in "${target_dirs[@]}"; do
             printf 'Linked: %s -> %s\n' "$link_path" "$expected_target"
         fi
     done
+done
+
+# A skill that is no longer shipped: remove only the links this script made to it, and its copy.
+for skill in "${LEGACY_SKILLS[@]}"; do
+    old_copy="$global_dir/$skill"
+    if [[ -f "$global_dir/.links" ]]; then
+        while IFS= read -r link_path; do
+            if [[ "$(basename -- "$link_path")" == "$skill" && -L "$link_path" \
+                && "$(readlink -- "$link_path")" == "$old_copy" ]]; then
+                rm -f -- "$link_path"
+                printf 'Removed link: %s\n' "$link_path"
+            fi
+        done <"$global_dir/.links"
+        grep -v -x -e ".*/$skill" -- "$global_dir/.links" >"$global_dir/.links.new" || true
+        mv -- "$global_dir/.links.new" "$global_dir/.links"
+    fi
+    if [[ "$src_dir" != "$global_dir" && -d "$old_copy" && ! -L "$old_copy" ]]; then
+        rm -rf -- "$old_copy"
+        printf 'Removed: %s\n' "$old_copy"
+    fi
 done
 
 if [[ -f "$global_dir/.links" ]]; then

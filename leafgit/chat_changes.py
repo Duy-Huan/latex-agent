@@ -1,4 +1,4 @@
-"""What a `/fix` turn changed in the paper, so the author can read it and undo it."""
+"""What an agent turn changed in the paper, so the author can read it and undo it."""
 
 from __future__ import annotations
 
@@ -31,7 +31,7 @@ def _listed(repo: Path) -> list[str]:
         check=False,
     )
     if proc.returncode != 0:
-        raise ValueError("/fix needs a Git repository, to know what changed.")
+        raise ValueError("The chat needs a Git repository, to know what changed.")
     names = proc.stdout.decode("utf-8", errors="surrogateescape").split("\0")
     return sorted({n for n in names if n and not n.startswith(_SKIPPED)})
 

@@ -121,6 +121,14 @@ Nút **⚙** trên thanh trên cùng gom mọi cấu hình:
 - Khởi động bằng `lgit up`, mở **`http://127.0.0.1:8765`** (MCP HTTP tại `/mcp`). Dừng bằng `lgit down`, xem log bằng `lgit logs -f`.
 - Chạy ở tiền cảnh (khi phát triển): `lgit ui`.
 
+#### Bố cục: thanh điều hướng bên trái, cây tệp, chế độ xem
+
+- **Thanh trái (rail):** thay cho hàng tab phía trên. Mỗi mục là một biểu tượng, rê chuột để xem tên. Các tab liên quan gộp thành 4 mục: **IDE**, **Git & Sync**, **Research** (References, NotebookLM), **Agents** (Sessions, Orchestra, Issues, Memory, MCP). Mục gộp mở menu nhỏ bên phải; `Esc` hoặc bấm ra ngoài để đóng.
+- **Ẩn/hiện thanh trái:** nút ☰ ở góc trên trái hoặc `Ctrl+\`.
+- **Cây tệp (IDE):** kéo thanh dọc giữa cây tệp và trình soạn thảo để đổi độ rộng; nút **Files** trên thanh công cụ IDE hoặc `Ctrl+B` để ẩn/hiện.
+- **Chế độ xem kiểu Overleaf:** nhóm nút **LaTeX | Both | PDF** ở góc phải thanh công cụ IDE: chỉ trình soạn thảo, chia đôi (kéo thanh giữa để đổi tỉ lệ), hoặc chỉ PDF. Thu phóng PDF, compile và các nút khác vẫn dùng bình thường.
+- Độ rộng cây tệp, tỉ lệ chia, chế độ xem và trạng thái ẩn/hiện được nhớ theo trình duyệt (localStorage); nếu trình duyệt chặn lưu trữ thì bố cục vẫn chạy, chỉ không được nhớ.
+
 ---
 
 ### Tab 1: LaTeX IDE & Live PDF Viewer (`1. LaTeX IDE`)
@@ -138,13 +146,42 @@ Nhấn biểu tượng kính lúp (`Find/Grep`) trên thanh công cụ để tì
 Khi có macro chưa khai báo hoặc lỗi cú pháp LaTeX, hệ thống phân tích log `pdflatex` và báo chính xác dòng lỗi ngay dưới khung editor.
 ![Chẩn đoán lỗi biên dịch LaTeX trực quan](screenshots/leafgit_compile_error.png)
 
+#### 1.4. Trình soạn TikZ có xem trước (`📐 TikZ`)
+Nút `📐 TikZ` trên thanh của editor mở cửa sổ soạn hình TikZ cho file `.tex` đang mở.
+
+- LeafGit tìm các khối `tikzpicture`, `tikzcd` và pgfplots (khối trong dòng chú thích `%` bị bỏ qua). Khối nằm dưới con trỏ được chọn sẵn; chọn mục `+ New block at cursor` để vẽ khối mới từ mẫu.
+- Sửa code ở khung trái; khoảng 0,7 giây sau khi bạn ngừng gõ, khối được biên dịch riêng bằng TeX Live (`pdflatex`, không bật shell-escape, tối đa 30 giây) và ảnh hiện ở khung phải. Lỗi LaTeX hiện ngay dưới ảnh, ảnh tốt gần nhất được giữ lại. Các dòng `\usetikzlibrary` / `\usepgfplotslibrary` của tài liệu được dùng lại cho bản xem trước.
+- Hàng nút phía trên là bộ mẫu: node chữ nhật/tròn, mũi tên, đường cong, lưới, trục, `tikzcd`, pgfplots. Bấm một nút để thêm đoạn mã vào đúng chỗ (trước `\end{tikzpicture}`).
+- `Replace block in document` thay khối cũ tại chỗ (nếu khối đã bị đổi trong editor thì báo và không ghi); `Insert into document` chèn khối mới tại con trỏ. Việc chèn chỉ sửa nội dung editor, bạn vẫn lưu và biên dịch như thường lệ.
+#### 1.4. Tính năng kiểu LaTeX Workshop (thanh nhỏ dưới tên file)
+- **☰ Outline**: mở khung bên phải editor liệt kê section, hình, bảng và label (lọc theo Sections / Figures / Labels / All); bấm một dòng để nhảy tới file và dòng đó. Outline đọc file đã lưu; bấm ↻ sau khi lưu.
+- **Problems** (khung dưới PDF): sau mỗi lần biên dịch, đọc `.log` và liệt kê lỗi, cảnh báo, hộp tràn kèm `file:dòng`; lọc bằng các nút và bấm một dòng để nhảy tới nguồn. Cùng dữ liệu có ở CLI `lgit latex problems` (mã thoát 1 nếu có lỗi).
+- **⇄ PDF** (hoặc `Ctrl+Alt+J`): tìm dòng đang đặt con trỏ trong PDF (SyncTeX) và tô sáng vài giây. Chiều ngược lại: nháy đúp lên PDF để nhảy về nguồn. Máy không có `synctex` hoặc chưa biên dịch thì chỉ hiện thông báo lý do, các tính năng khác vẫn chạy.
+- **Gợi ý khi gõ**: gõ `\` cho lệnh, `\begin{` cho môi trường, `\ref{` cho label và `\cite{` cho khóa trong `.bib` của dự án (`Ctrl+Space` để gọi lại). Cần tải được thư viện CodeMirror từ CDN; không có mạng thì ô soạn thảo vẫn dùng được nhưng không có gợi ý.
+- **Words: N**: số từ của phần văn bản (bỏ toán, lệnh, trích dẫn, chú thích); rê chuột để xem theo từng file, bấm để xem trong thông báo. CLI: `lgit latex wordcount`.
+- **Auto-compile** (mặc định tắt): bật thì 2 giây sau khi bạn ngừng gõ, LeafGit lưu và biên dịch như `Ctrl+S`.
+- Agent đọc được cùng dữ liệu qua MCP: `latex_outline`, `latex_problems`, `latex_word_count` (chỉ đọc).
+
 ---
 
 ### Tab 2: Giám sát Git & Đồng bộ Overleaf (`2. Git & Sync`)
 
 Hiển thị **Git Diff** trực quan, cây lịch sử commit (**GitTree**), trạng thái đồng bộ 3 chiều (**3-Way Sync** không ghi đè mất dữ liệu), đối chiếu **Worktree Parity** giữa Local Git và Overleaf, cùng luồng sự kiện WebSocket thời gian thực (`Event Log`). Thẻ **GitHub Commit & Push** liệt kê các file đã đổi (mỗi file một ô chọn, mặc định chọn hết): gõ commit message rồi nhấn **Commit** (chỉ commit), **Commit & Push** (commit rồi đẩy lên GitHub) hoặc **Push (N)** (đẩy N commit chưa lên GitHub). Nút Push tắt khi không có `origin` hoặc không còn gì để đẩy. Commit thành công mà push lỗi thì commit vẫn giữ và thông báo nêu lý do. Push không bao giờ `--force` và không động đến Overleaf (dùng **Sync** cho Overleaf).
 
+Cuối tab có thẻ **LeafGit for VS Code**: tải gói `.vsix` từ chính server này (`/api/vscode/extension.vsix`), cài bằng `code --install-extension <tên>.vsix`, rồi nhấn liên kết **open in VS Code** (`vscode://leafgit.leafgit/open?server=...`) để extension dùng địa chỉ server này (VS Code hỏi xác nhận trước khi đổi).
+
 ![Tab 2: Giám sát Git Diff, GitTree và WebSocket Event Log](screenshots/leafgit_git_sync.png)
+
+#### Extension VS Code (`vscode-extension/`)
+
+Extension là một giao diện thứ tư trên cùng server đang chạy (`lgit up`); nó **chỉ gọi HTTP API của server**, không nói chuyện trực tiếp với Overleaf hay GitHub.
+
+- Thanh bên **LeafGit** có 5 khung: **Project files** (cây file tại bất kỳ nhánh, tag hoặc commit; mở chỉ-đọc), **Changes** (file khác HEAD, mở diff; nút Commit), **History** (mỗi commit liệt kê file đổi, mở diff với commit cha), **Branches** (đổi nhánh, tạo nhánh) và **GitHub** (repo, issue, pull request qua `gh` đã đăng nhập trên server).
+- Lệnh: `LeafGit: Sync now` (chạy thử trước, rồi hỏi xác nhận), `Compile`, `Open PDF`, `New GitHub issue`, `New GitHub pull request`.
+- Cài đặt `leafgit.serverUrl` (mặc định `http://127.0.0.1:8765`). Nếu server đặt `LEAFGIT_AUTH_TOKEN`, chạy `LeafGit: Set server token`: token nằm trong SecretStorage của VS Code.
+- Đổi nhánh, commit, tạo issue/PR đều hỏi bằng hộp thoại xác nhận. **Không có** thao tác hủy thay đổi, xóa file/nhánh, `push --force`, liên kết/mở khóa Overleaf hay quản lý server.
+- Server chạy trên PC, VS Code trên laptop: dùng `lgit connect <tên>` rồi trỏ `leafgit.serverUrl` tới cổng của relay.
+- Tự đóng gói gói `.vsix` (không cần mạng): `curl -o leafgit.vsix http://127.0.0.1:8765/api/vscode/extension.vsix`, hoặc `npx @vscode/vsce package` trong `vscode-extension/` nếu bạn muốn dùng vsce.
 
 ---
 
@@ -296,7 +333,10 @@ Trên Web UI: mở **⚙ Settings → Active paper**, mục **Links of the activ
 
 | Lệnh CLI | Chức năng & Tùy chọn |
 |---|---|
+| `lgit compile [-p <project>] [-e pdflatex\|xelatex\|lualatex\|latexmk] [--clean]` | Biên dịch dự án LaTeX cục bộ bằng TeX Live; `--clean` xoá file build cũ (`.aux`, `.bbl`...) rồi dịch lại từ đầu. |
+| `lgit clean [-p <project>]` | Xoá file build (cache) mà không dịch, như "Clear cache" của Overleaf. |
 | `lgit compile [-p <project>] [-e pdflatex\|xelatex\|lualatex\|latexmk]` | Biên dịch dự án LaTeX cục bộ bằng TeX Live. |
+| `lgit latex outline\|problems\|wordcount [-p <project>]` | Outline (section, hình, bảng, label), lỗi/cảnh báo của lần biên dịch cuối, đếm từ. |
 | `lgit pull [-p <project>] [--no-backup]` | Tự động backup Git cục bộ rồi kéo bản mới nhất từ Overleaf (giữ nguyên `others/`, `.paper_materials/`, `skills/`, `AGENT.md`, `AGENTS.md`, `CLAUDE.md` và tệp bị `.gitignore`). |
 | `lgit git commit [file...] -m "<msg>" [--push] [-p <project>]` | Chỉ commit trên máy (không gửi gì lên Overleaf). Có `file...` thì chỉ commit các file đó, phần còn lại giữ nguyên. `--push` đẩy luôn nhánh lên GitHub. Báo còn bao nhiêu commit chưa lên GitHub. |
 | `lgit git push [-p <project>]` | Đẩy nhánh hiện tại lên `origin` (`push -u`, không bao giờ `--force`, không hỏi mật khẩu). Từ chối khi HEAD tách rời hoặc chưa có `origin`; mật khẩu trong URL bị che khỏi thông báo lỗi. `lgit status` cho biết số commit cần đẩy/kéo. |
@@ -357,7 +397,7 @@ Trên Web UI: mở **⚙ Settings → Active paper**, mục **Links of the activ
 
 ### Bộ skill viết bài toàn cục (`global-skills/`)
 
-8 skill dùng chung cho mọi dự án (6 skill viết bài cùng `/ask` và `/fix`), cài một lần trên máy chạy agent (từ mã nguồn LeafGit):
+7 skill dùng chung cho mọi dự án (6 skill viết bài cùng `/ask`), cài một lần trên máy chạy agent (từ mã nguồn LeafGit):
 
 ```bash
 global-skills/install-global-skills.sh          # chép vào ~/.agents/global-skills và tạo symlink cho từng agent
@@ -443,14 +483,16 @@ Mỗi nhận xét là một file `.agents/issues/REV-xxx.md`. Giữ nguyên ba t
 - Tab **Issues**: lọc, cảnh báo đỏ khi conflict, bôi đen dòng LaTeX rồi bấm **+ Ticket**, xem diff cạnh PDF, **Approve** / **Request Changes**.
 - Đây là rào quy trình, không phải rào bảo mật: agent có terminal vẫn sửa được file.
 
-### 3.10b. Hỏi hay sửa trong chat: `/ask` và `/fix`
+### 3.10b. Chat với agent: `/ask`
 
-Trong chat (tab **Sessions**) và trong terminal của agent, hai lệnh giúp bạn kiểm soát điều AI được làm:
+Agent trong chat (tab **Sessions**) **không bị chặn quyền nào**: nó sửa file, chạy lệnh, dùng mạng như agent chạy trong terminal. Mỗi lượt chat sửa file đều hiện diff với nút **Undo** để quay lại.
 
-- `/ask <câu hỏi>`: AI chỉ trả lời, không sửa file nào.
-- `/fix <yêu cầu>`: AI được sửa file; thay đổi hiện thành diff để **Approve** hoặc **Reject**.
+- Gõ bình thường: agent làm điều bạn nhờ (sửa, build, tìm lỗi...).
+- `/ask <câu hỏi>`: AI chỉ trả lời, không sửa file nào. Skill `ask` nằm trong bộ skill toàn cục (mục 3.7).
+- `/fix` đã bỏ; bản cũ để lại skill `fix` thì `install-global-skills.sh` tự xoá.
+- Chỉ phiếu sửa bài (`.agents/issues/`) được giữ nguyên: duyệt/từ chối phải do bạn.
 
-Không gõ lệnh nào thì chat chỉ trả lời. Hai skill này nằm trong bộ skill toàn cục (mục 3.7).
+Lệnh tương tác của CLI (`/remote-control`, `/leafgit-remote`, `/compact`, `/model`, `/cost`, `/status`, `/clear`, `/memory`, `/review`, `/mcp`, `/help`, `/plan`, `/approvals`, `/diff`) chỉ chạy trong **CLI Terminal** (agent mở sẵn trong terminal), không chạy trong khung chat vì chat gọi agent không có terminal. Gõ chúng trong chat sẽ nhận thông báo chỉ sang CLI Terminal; chọn chúng ở menu `/` cũng vậy. Skill và lệnh tuỳ biến (ví dụ `/critical-peer-reviewer`) vẫn dùng được trong chat.
 
 ### 3.10c. Bộ nhớ của agent (`.agents/`): `lgit memory` và tab Memory
 

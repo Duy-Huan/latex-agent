@@ -108,7 +108,7 @@ if "<selected" in prompt:
     selected = prompt.split("<selected", 1)[1].split(">\\n", 1)[1].split("\\n</selected>")[0]
     reply = ("<note>Only an answer</note>" if "question" in asked else
              "<replacement>\\n" + selected + " Revised.\\n</replacement><note>Revised</note>")
-elif "asks for a change" in prompt:
+elif "add a comment" in asked or "Revise the paper" in asked:
     Path("main.tex").write_text(Path("main.tex").read_text() + "% fixed by fake agent\\n")
     reply = "I changed main.tex."
 else:
@@ -154,6 +154,14 @@ elif args[:2] in (["auth", "login"], ["auth", "setup-git"]):
     print("ok")
 elif args[:2] == ["auth", "logout"]:
     print("Logged out")
+elif args[:2] == ["repo", "view"]:
+    print('{"name": "paper", "url": "https://github.com/matrix/paper", "isPrivate": true}')
+elif args[:2] in (["issue", "list"], ["pr", "list"]):
+    print('[{"number": 1, "title": "Fix intro", "state": "OPEN"}]')
+elif args[:2] in (["issue", "view"], ["pr", "view"]):
+    print('{"number": 1, "title": "Fix intro", "state": "OPEN", "body": "b", "comments": []}')
+elif args[:2] in (["issue", "create"], ["pr", "create"]):
+    print("https://github.com/matrix/paper/issues/2")
 else:
     sys.exit("gh: not available in the matrix")
 """
@@ -215,7 +223,7 @@ def make(base: Path) -> dict[str, str]:
     return {
         "HOME": str(home),
         "PATH": f"{fake}{os.pathsep}/usr/bin{os.pathsep}/bin",
-        "PYTHONPATH": str(REPO),
+        "PYTHONPATH": os.environ.get("LEAFGIT_LIB", str(REPO)),
         "LEAFGIT_CONFIG_DIR": str(base / "config"),
         "LEAFGIT_APP_DIR": str(base / "app"),
         "TMUX_TMPDIR": str(base / "tmux"),

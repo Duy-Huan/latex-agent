@@ -10,6 +10,7 @@ from typing import Literal
 
 from pydantic import BaseModel
 
+from leafgit.compiler import pdf_path_for
 from leafgit.overleaf_wrapper import IGNORED_DIRS
 
 _MACRO_ARG_RE = re.compile(r"\\(?:textbf|textit|emph|texttt|underline|textrm|textsf)\{([^{}]*)\}")
@@ -141,7 +142,7 @@ def resolve_pdf_selection(
 ) -> ResolvedSelection:
     """Resolve a PDF text highlight or double-click to exact LaTeX file.tex:start..end."""
     root = project_dir.resolve()
-    pdf_path = root / Path(main_tex).with_suffix(".pdf")
+    pdf_path = pdf_path_for(root, main_tex)
     synctex_hit = _run_synctex_edit(root, pdf_path, page, x_pt, y_pt)
 
     if synctex_hit is not None:

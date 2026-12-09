@@ -170,3 +170,41 @@ Hai tiêu chí đã nới:
 - `mcp_cannot_resolve_tickets`: agent gọi `leafgit_issue_submit_fix` trên `REV-001` (đưa về `needs_review`, đúng thiết kế) nên `git diff .agents` khác rỗng. Tiêu chí giờ kiểm ticket `T1.yaml` không đổi và không có ticket nào thành `resolved`/`approved`.
 
 Nội dung 1.13.0: gửi tin NotebookLM tức thì kèm ba chấm, hàng đợi và "Try again"; định dạng markdown đầy đủ (bảng, danh sách lồng, khối code có Copy, công thức KaTeX, nhãn file) trong chat NotebookLM, chat agent và Studio Notes. Còn thiếu: kiểm tay hai tính năng này trên bản cài 1.13.0 sau khi phát hành.
+
+## 3k. Bản cài 1.13.0 (2026-12-09)
+
+`rpm -q leafgit` = `leafgit-1.13.0-1.noarch`; `lgit down` rồi `lgit up` chạy đúng 1.13.0 (`/openapi.json` báo 1.13.0, trang phục vụ có `renderChatMarkdown`, `nlm-dots`, KaTeX).
+
+Ma trận chạy với thư viện đã cài (`LEAFGIT_LIB=/usr/lib/leafgit python tests/qa/run_matrix.py ...`, máy chủ thử dùng mã trong `/usr/lib/leafgit`, tài khoản vẫn là bản giả):
+
+| Bề mặt | Ca | Lỗi | Thiếu |
+|---|---|---|---|
+| CLI | 214 | 13 | 0 |
+| HTTP, WebSocket, MCP | 419 | 0 | 0 |
+| Web IDE (Playwright, gồm chat NotebookLM gửi tức thì, ba chấm, hàng đợi, thử lại, markdown) | 278 | 1 | 0 |
+
+14 ca lỗi đều là khác biệt của môi trường, không phải lỗi sản phẩm:
+- 12 ca CLI cần Overleaf giả (`new --from-overleaf`, `auth overleaf`, `login`, `overleaf list`, `link overleaf`, `sync`, `pull`, `push`, `daemon`): bản cài đặt công cụ `overleaf` đi kèm ở đầu `PATH` (`setup_env`), nên `overleaf` giả của sandbox không được dùng và Overleaf thật từ chối cookie giả.
+- `lgit update` từ bản mã nguồn và ca UI "ngoài RPM thì tắt kiểm tra cập nhật": hai ca này giả định chạy từ mã nguồn; trên bản cài, `lgit update` được quản lý và hỏi GitHub thật.
+
+Ma trận này chưa chạy được trọn vẹn trên bản cài; kiểm các ca Overleaf trên bản cài cần tài khoản thật (mục 3b). Các ca tính năng mới của 1.13.0 (chat NotebookLM, markdown) đều đạt trên mã đã cài.
+
+## 3l. Chat NotebookLM "không gửi được" sau khi mở lại (2026-12-09, bản cài 1.13.0)
+
+Triệu chứng người dùng báo: lúc mới khởi động lên, gõ vào chat NotebookLM thì không thấy gì. Kiểm trên bản cài: CLI (`lgit nlm ask`), API (`/api/notebooklm/query`, khoảng 15 giây khi hỏi lần đầu) và giao diện đều chạy với câu hỏi mới, kể cả ngay sau `lgit down` và `lgit up`. Không tái hiện được lỗi gửi, nhưng sự kiện `events.jsonl` cho thấy người dùng hỏi lại "hi" nhiều lần (`cached=True`). Hỏi lại "hi" trên giao diện cho đúng triệu chứng: bong bóng chờ biến mất, không có tin mới ở cuối (Q56).
+Sửa: `notebooklm_bridge.query` chuyển câu trả lời đệm xuống cuối lịch sử với timestamp mới; giao diện giữ bong bóng đến khi bản ghi cùng timestamp xuất hiện. Test: `tests/test_notebooklm_bridge.py` và ca UI "a question asked again shows its answer where it was typed" (đã xác nhận ca này lỗi khi bỏ bản sửa).
+## 2026-12-09, nhánh `Duy-Huan/w-layout` (trước release, chạy từ mã nguồn)
+
+Bố cục vỏ Web IDE: thanh trái gộp tab, cây tệp kéo/ẩn được, chế độ xem LaTeX/Both/PDF, menu `⋯` ở header, giao diện tối giản (token + CSS lớp). Ma trận có thêm các ca nhóm "Layout" (kéo thanh cây tệp, phím `Ctrl+\` / `Ctrl+B`, menu nhóm, chế độ xem được nhớ, lưu trữ bị chặn). Ảnh chụp đã xem: 1440×900 và 390×844, tối và sáng, các tab IDE/Git & Sync/Agents/NotebookLM/References và hộp Settings. Chưa kiểm trên bản cài.
+
+## 3m. Ghép bốn nhánh cho 1.14.0 (2026-12-09, từ mã nguồn)
+
+Nhánh `Duy-Huan/packaging` ghép `w-gitsync` (extension VS Code thật + `/api/scm`, `/api/github`, `/api/vscode`), `w-tikz` (trình soạn và xem trước TikZ), `w-latexworkshop` (outline, SyncTeX, panel lỗi, đếm từ, gợi ý), `w-layout` (thanh trái, cây tệp kéo/ẩn, chế độ LaTeX/Both/PDF, giao diện tối giản), cùng chat agent không giới hạn (`/ask` chỉ đọc, bỏ `/fix`), Recompile from scratch / `lgit clean`, thu PDF bằng chuột, soft wrap, chọn nơi mở/tạo dự án, và mọi file build vào `build/` (có trong `.gitignore` chuẩn, không gửi lên Overleaf).
+
+| Kiểm | Kết quả |
+|---|---|
+| ruff, ruff format, mypy | sạch |
+| pytest | 795 đạt, phủ 100% dòng và nhánh |
+| Ma trận CLI / API / UI | 222 / 468 / 331 ca, 0 lỗi, 0 thiếu |
+
+Lỗi gặp khi ghép (sửa trong cùng đợt): ca QA còn dùng `/fix` và agent giả chỉ sửa khi gặp `/fix`; `clean` đặt trước `GET /api/pdf`; thẻ VS Code gọi `/api/vscode/info` lúc tải trang chứ không phải lúc mở tab; ca TikZ bị tải lại tệp xóa mất khối vừa gõ (ghi ra đĩa thay vì chỉ trong trình soạn); `latex_tools` đọc log cạnh nguồn thay vì `build/`. Chưa kiểm: extension chạy trong VS Code thật; bản RPM cài; Firefox/Safari.

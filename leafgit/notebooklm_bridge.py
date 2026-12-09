@@ -672,7 +672,13 @@ class NotebookLMBridge:
                     item.notebook_id == cfg.notebook_id
                     and _normalize_question(item.question) == norm_q
                 ):
-                    return item.model_copy(update={"cached": True})
+                    # Asked again: the answer moves to the end of the history, so the
+                    # chat shows it where the user just typed instead of far above.
+                    hit = item.model_copy(update={"timestamp": datetime.now(UTC).isoformat()})
+                    cache.remove(item)
+                    cache.append(hit)
+                    self._save_cache(cache)
+                    return hit.model_copy(update={"cached": True})
 
         ask_args = (
             ["ask", "--notebook", cfg.notebook_id, "--json", "--", clean_q]

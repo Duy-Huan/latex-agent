@@ -205,10 +205,47 @@
     html.light [class~="hover:bg-white"]:hover { background-color: #3f3f46 !important; }
     html.light :is(#ptyTerminalHost, #ptyFallbackInput) { color: #e4e4e7; }
     html.light .cm-editor { background-color: #fff; }
+    /* layout: slim left rail, resizable file tree, editor/PDF view modes */
+    :root { --layout-rail-w: 48px; --layout-tree-w: 224px; }
+    body { padding-left: var(--layout-rail-w); }
+    body.layout-rail-hidden { padding-left: 0; }
+    body.layout-rail-hidden #layoutRail { display: none; }
+    #layoutRail { position: fixed; left: 0; top: 0; bottom: 0; width: var(--layout-rail-w); z-index: 35; display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 8px 0; background: #141418; border-right: 1px solid rgba(39,39,42,.8); }
+    .layout-rail-btn { width: 36px; height: 36px; display: flex; align-items: center; justify-content: center; border-radius: 10px; color: #a1a1aa; transition: background .15s, color .15s; }
+    .layout-rail-btn:hover { color: #f4f4f5; background: #24242c; }
+    .layout-rail-btn.layout-active { background: #f4f4f5; color: #09090b; }
+    .layout-group { position: relative; }
+    .layout-flyout { position: absolute; left: calc(100% + 8px); top: 0; min-width: 9.5rem; padding: 4px; background: #18181c; border: 1px solid rgba(63,63,70,.9); border-radius: 12px; box-shadow: 0 20px 40px rgba(0,0,0,.45); z-index: 60; }
+    .layout-flyout.hidden { display: none; }
+    .layout-fly-btn { display: block; width: 100%; text-align: left; padding: 6px 10px; border-radius: 8px; font-size: 12px; color: #d4d4d8; white-space: nowrap; }
+    .layout-fly-btn:hover { background: #27272a; color: #fff; }
+    .layout-fly-btn.layout-active { background: #f4f4f5; color: #09090b; }
+    #layoutTree { width: var(--layout-tree-w); min-width: 120px; max-width: 70%; }
+    body.layout-tree-hidden #layoutTree, body.layout-tree-hidden #layoutTreeSplitter { display: none; }
+    #pdfPane { max-width: calc(100% - 280px); }
+    #tabIde[data-layout-mode="latex"] :is(#pdfPane, #splitResizer) { display: none; }
+    #tabIde[data-layout-mode="pdf"] :is(#editorPane, #splitResizer) { display: none; }
+    #tabIde[data-layout-mode="pdf"] #pdfPane { width: 100% !important; max-width: none; border-left: 0; }
+    .layout-mode-btn { padding: 2px 10px; font-size: 11px; font-weight: 500; border-radius: 6px; color: #a1a1aa; }
+    .layout-mode-btn:hover { color: #f4f4f5; }
+    .layout-mode-btn[aria-pressed="true"] { background: #10b981; color: #fff; }
+    body.layout-dragging { user-select: none; cursor: col-resize; }
+    body.layout-dragging iframe { pointer-events: none; }
     .split-resizer { width: 5px; cursor: col-resize; background: var(--border-subtle); transition: background 0.15s; }
     .split-resizer:hover { background: #10b981; }
     .cm-editor { height: 100%; font-size: 13.5px; }
+    /* lw: LaTeX Workshop features */
+    .lw-chip { padding: 0 6px; border-radius: 9999px; border: 1px solid #334155; color: #94a3b8; font-size: 10px; }
+    .lw-chip:hover { color: #fff; }
+    .lw-chip-on { background: #334155; color: #fff; }
+    .lw-outline-row { display: flex; align-items: center; gap: 6px; width: 100%; text-align: left; padding: 2px 8px; color: #cbd5e1; }
+    .lw-outline-row:hover { background: #1e293b; }
+    .lw-outline-icon { width: 14px; text-align: center; color: #64748b; flex-shrink: 0; }
+    .lw-problem-row { display: block; width: 100%; text-align: left; padding: 1px 2px; border-radius: 3px; }
+    .lw-problem-row:hover { background: #1e293b; }
+    .lw-sync-mark { position: absolute; background: rgba(250, 204, 21, 0.35); border: 1px solid #facc15; border-radius: 2px; pointer-events: none; }
     .cm-scroller { overflow: auto; }
+    .cm-content { overflow-wrap: anywhere; }  /* long lines follow the width of the pane */
     #pdfCanvasContainer canvas {
       display: block;
       border-radius: 6px;
@@ -248,6 +285,78 @@
     @keyframes nlm-bounce { 0%, 80%, 100% { opacity: .25; transform: translateY(0); } 40% { opacity: 1; transform: translateY(-3px); } }
     @media (prefers-reduced-motion: reduce) { .nlm-dots span { animation: none; opacity: .8; } }
     /* Custom subtle scrollbars */
+    /* layout-skin: calm, minimal, Apple-like. Tokens first, then class-level restyling only (no structure). */
+    :root {
+      --bg-app: #0f0f12; --bg-surface: #16161a; --bg-elevated: #1f1f25;
+      --border-subtle: rgba(255, 255, 255, 0.08); --text-primary: #f5f5f7; --text-muted: #9b9ba5;
+      --accent: #2f9e7e; --accent-hover: #38b190;
+      --radius-sm: 8px; --radius-md: 12px; --radius-lg: 18px;
+      --shadow-pop: 0 14px 44px rgba(0, 0, 0, 0.38), 0 0 0 1px rgba(255, 255, 255, 0.04);
+    }
+    html.light {
+      --bg-app: #f5f5f7; --bg-surface: #ffffff; --bg-elevated: #efeff2;
+      --border-subtle: rgba(0, 0, 0, 0.09); --text-primary: #1d1d1f; --text-muted: #6e6e73;
+      --accent: #1f8a6b; --accent-hover: #187a5d;
+      --shadow-pop: 0 14px 44px rgba(0, 0, 0, 0.14), 0 0 0 1px rgba(0, 0, 0, 0.05);
+    }
+    html, body { font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Inter', system-ui, 'Segoe UI', sans-serif; letter-spacing: -0.006em; }
+    h1, h2, h3, h4 { font-weight: 600; letter-spacing: -0.016em; }
+    button, a, input, select, textarea { transition: background-color .15s ease, color .15s ease, border-color .15s ease, box-shadow .15s ease, opacity .15s ease; }
+    button:focus-visible, a:focus-visible, [role="button"]:focus-visible { outline: 2px solid color-mix(in srgb, var(--accent) 65%, transparent); outline-offset: 2px; }
+    input:not([type="checkbox"]):not([type="radio"]), select, textarea { border-radius: var(--radius-sm); }
+    input:focus, select:focus, textarea:focus { border-color: var(--accent) !important; box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 22%, transparent); outline: none; }
+    [class*="border-zinc-"], [class*="border-slate-"] { border-color: var(--border-subtle) !important; }
+    .rounded { border-radius: var(--radius-sm) !important; }
+    .rounded-lg { border-radius: 10px !important; }
+    .rounded-xl { border-radius: var(--radius-md) !important; }
+    .rounded-2xl { border-radius: var(--radius-lg) !important; }
+    .shadow-sm, .shadow, .shadow-md, .shadow-lg { box-shadow: 0 1px 3px rgba(0, 0, 0, 0.14) !important; }
+    .shadow-xl, .shadow-2xl { box-shadow: var(--shadow-pop) !important; }
+    .bg-black\/70, .bg-black\/60, .bg-black\/50 { background-color: rgba(0, 0, 0, 0.34) !important; backdrop-filter: blur(6px); }
+    /* surfaces that were hard-coded hex values */
+    :is([class~="bg-[#18181c]"], [class~="bg-[#16161b]"], [class~="bg-[#1c1c22]"], [class~="bg-[#121216]"], [class~="bg-[#17171c]"]) { background-color: var(--bg-surface) !important; }
+    :is([class~="bg-[#1b1b21]"], [class~="bg-[#0e0e11]"]) { background-color: var(--bg-elevated) !important; }
+    header { background-color: var(--bg-app) !important; border-bottom-color: var(--border-subtle) !important; }
+    :is([class~="hover:bg-[#24242c]"], [class~="hover:bg-zinc-800"], [class~="hover:bg-slate-700"]):hover { background-color: color-mix(in srgb, var(--text-primary) 8%, transparent) !important; }
+    /* one accent: primary buttons use it, coloured secondary buttons turn neutral */
+    :is([class~="bg-emerald-500"], [class~="bg-emerald-600"], [class~="bg-emerald-700"], [class~="bg-emerald-800"]) { background-color: var(--accent) !important; color: #fff !important; }
+    :is([class~="hover:bg-emerald-500"], [class~="hover:bg-emerald-600"], [class~="hover:bg-emerald-700"]):hover { background-color: var(--accent-hover) !important; }
+    :is([class~="bg-sky-600"], [class~="bg-sky-700"], [class~="bg-sky-800"], [class~="bg-amber-600"], [class~="bg-amber-700"], [class~="bg-amber-800"], [class~="bg-indigo-600"], [class~="bg-indigo-700"], [class~="bg-violet-600"], [class~="bg-violet-700"], [class~="bg-purple-600"], [class~="bg-purple-700"], [class~="bg-teal-600"], [class~="bg-teal-700"], [class~="bg-orange-600"], [class~="bg-orange-700"]),
+    html.light :is([class~="bg-sky-600"], [class~="bg-sky-700"], [class~="bg-sky-800"], [class~="bg-amber-600"], [class~="bg-amber-700"], [class~="bg-amber-800"], [class~="bg-indigo-600"], [class~="bg-indigo-700"], [class~="bg-violet-600"], [class~="bg-violet-700"], [class~="bg-purple-600"], [class~="bg-purple-700"], [class~="bg-teal-600"], [class~="bg-teal-700"], [class~="bg-orange-600"], [class~="bg-orange-700"]) { background-color: var(--bg-elevated) !important; color: var(--text-primary) !important; }
+    #toast { border-radius: 14px; box-shadow: var(--shadow-pop); backdrop-filter: blur(14px); border-color: var(--border-subtle); }
+    /* shell pieces follow the tokens */
+    #layoutRail { background: var(--bg-app); border-right-color: var(--border-subtle); }
+    .layout-rail-btn { border-radius: 12px; color: var(--text-muted); }
+    .layout-rail-btn:hover { background: color-mix(in srgb, var(--text-primary) 8%, transparent); color: var(--text-primary); }
+    .layout-rail-btn.layout-active { background: color-mix(in srgb, var(--accent) 16%, transparent); color: var(--accent); }
+    .layout-flyout { background: var(--bg-surface); border-color: var(--border-subtle); border-radius: 14px; box-shadow: var(--shadow-pop); }
+    .layout-fly-btn { color: var(--text-primary); }
+    .layout-fly-btn:hover { background: color-mix(in srgb, var(--text-primary) 8%, transparent); }
+    .layout-fly-btn.layout-active { background: color-mix(in srgb, var(--accent) 16%, transparent); color: var(--accent); }
+    .layout-mode-btn { color: var(--text-muted); }
+    .layout-mode-btn[aria-pressed="true"] { background: var(--accent); color: #fff; }
+    #layoutMoreMenu { width: 15rem; }
+    #layoutMoreMenu #btnCommandPalette span { display: none; }
+    #layoutMoreMenu > button { width: 100%; justify-content: flex-start; border: 0 !important; background: transparent !important; text-align: left; font-size: 12px; }
+    #layoutMoreMenu > button:hover { background: color-mix(in srgb, var(--text-primary) 8%, transparent) !important; }
+    #layoutMoreMenu > #btnThemeToggle::after, #layoutMoreMenu > #btnCommandPalette::after { content: attr(title); margin-left: 8px; font-family: inherit; }
+    .split-resizer { background: transparent; width: 1px; position: relative; z-index: 5; }
+    .split-resizer::after { content: ""; position: absolute; inset: 0 -3px; }
+    .split-resizer:hover, body.layout-dragging .split-resizer { background: var(--accent); }
+    @media (max-width: 639px) {
+      :root { --layout-rail-w: 40px; }
+      .layout-rail-btn { width: 32px; height: 32px; }
+      header { padding-left: 8px !important; padding-right: 8px !important; gap: 6px !important; }
+      #branchBadge, #wsBadge, #serverBadge, #layoutIdeBar span { display: none !important; }
+      #btnCompile { padding-left: 10px; padding-right: 10px; }
+      header .brand-name, header span.text-zinc-700 { display: none; }
+      #btnProjectPicker { max-width: 4.5rem; }
+      header > div:first-child > div.relative { min-width: 0 !important; max-width: 4.5rem !important; flex-shrink: 1; }
+      header > div:first-child { min-width: 0; flex: 1 1 0; }
+      header > div:last-child { gap: 4px !important; }
+      #editorPane > div:first-child { overflow-x: auto; white-space: nowrap; }
+      #editorPane > div:first-child > div { flex-wrap: nowrap; }
+    }
     ::-webkit-scrollbar { width: 6px; height: 6px; }
     ::-webkit-scrollbar-track { background: transparent; }
     ::-webkit-scrollbar-thumb { background: rgba(161, 161, 170, 0.25); border-radius: 999px; }
@@ -255,10 +364,33 @@
   </style>
 </head>
 <body class="flex flex-col h-screen">
+  <!-- Slim left rail: icon-first navigation; related tabs are grouped into one entry with a menu -->
+  <nav id="layoutRail" aria-label="Main navigation">
+    <button id="tabBtnIde" type="button" onclick="switchTab('ide')" class="layout-rail-btn layout-active" title="IDE (editor + PDF)" aria-label="IDE"><svg class="w-[18px] h-[18px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 6l-5 6 5 6M16 6l5 6-5 6M14 4l-4 16"/></svg></button>
+    <button id="tabBtnSync" type="button" onclick="switchTab('sync')" class="layout-rail-btn" title="Git &amp; Sync" aria-label="Git and Sync"><svg class="w-[18px] h-[18px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8h12l-3-3M20 16H8l3 3"/></svg></button>
+    <div class="layout-group">
+      <button id="layoutGroup-research" type="button" onclick="layoutToggleGroup('research')" class="layout-rail-btn" title="Research: References, NotebookLM" aria-label="Research: References, NotebookLM" aria-haspopup="true"><svg class="w-[18px] h-[18px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5a1 1 0 0 1 1-1h5a2 2 0 0 1 2 2v14a2 2 0 0 0-2-2H4zM20 5a1 1 0 0 0-1-1h-5a2 2 0 0 0-2 2v14a2 2 0 0 1 2-2h6z"/></svg></button>
+      <div class="layout-flyout hidden" data-layout-flyout="research" data-layout-group="research">
+        <button id="tabBtnBib" type="button" onclick="switchTab('bib')" class="layout-fly-btn">References</button>
+        <button id="tabBtnNotebookLM" type="button" onclick="switchTab('notebooklm')" class="layout-fly-btn">NotebookLM</button>
+      </div>
+    </div>
+    <div class="layout-group">
+      <button id="layoutGroup-agents" type="button" onclick="layoutToggleGroup('agents')" class="layout-rail-btn" title="Agents: Sessions, Orchestra, Issues, Memory, MCP" aria-label="Agents: Sessions, Orchestra, Issues, Memory, MCP" aria-haspopup="true"><svg class="w-[18px] h-[18px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="8" width="14" height="11" rx="2"/><path d="M12 4v4M9 13h.01M15 13h.01M9 16.5h6"/></svg></button>
+      <div class="layout-flyout hidden" data-layout-flyout="agents" data-layout-group="agents">
+        <button id="tabBtnAgents" type="button" onclick="switchTab('agents')" class="layout-fly-btn">Sessions</button>
+        <button id="tabBtnOrchestra" type="button" onclick="switchTab('orchestra')" class="layout-fly-btn">Orchestra</button>
+        <button id="tabBtnIssues" type="button" onclick="switchTab('issues')" class="layout-fly-btn">Issues</button>
+        <button id="tabBtnMemory" type="button" onclick="switchTab('memory')" class="layout-fly-btn">Memory</button>
+        <button id="tabBtnMcp" type="button" onclick="switchTab('mcp')" class="layout-fly-btn">MCP tools</button>
+      </div>
+    </div>
+  </nav>
   <!-- Minimalist Calm Top Navigation Bar (52px) -->
   <header class="h-[52px] bg-[#141418] border-b border-zinc-800/80 px-4 flex items-center justify-between gap-3 shrink-0 relative z-30">
     <!-- Left: Brand + Project Switcher + Live Status -->
     <div class="flex items-center gap-2.5 min-w-0 whitespace-nowrap">
+      <button id="layoutRailToggle" type="button" onclick="layoutToggleRail()" class="shrink-0 p-1 rounded-lg text-zinc-400 hover:text-zinc-100 hover:bg-zinc-800 transition" title="Show / hide the navigation rail (Ctrl+\)" aria-label="Toggle navigation rail"><svg class="w-[18px] h-[18px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg></button>
       <div class="flex items-center gap-1.5 font-semibold text-zinc-100 tracking-tight text-sm shrink-0">
         <span class="text-emerald-400">🍃</span><span class="brand-name">LeafGit</span>
       </div>
@@ -287,42 +419,24 @@
       <span id="wsBadge" class="shrink-0 text-[10px] px-2 py-0.5 rounded-full bg-amber-950/70 text-amber-300 border border-amber-800/60">WS: connecting</span>
     </div>
 
-    <!-- Center: Clean Minimalist Segmented Navigation -->
-    <nav class="flex items-center gap-0.5 shrink-0 whitespace-nowrap bg-[#0e0e11] rounded-xl p-1 border border-zinc-800/80">
-      <button id="tabBtnIde" onclick="switchTab('ide')" class="px-2 py-1 text-xs font-medium rounded-lg bg-zinc-100 text-zinc-950 transition">
-        IDE
-      </button>
-      <button id="tabBtnSync" onclick="switchTab('sync')" class="px-2 py-1 text-xs font-medium rounded-lg text-zinc-400 hover:text-zinc-100 transition">
-        Git &amp; Sync
-      </button>
-      <button id="tabBtnMcp" onclick="switchTab('mcp')" class="px-2 py-1 text-xs font-medium rounded-lg text-zinc-400 hover:text-zinc-100 transition">
-        MCP
-      </button>
-      <button id="tabBtnBib" onclick="switchTab('bib')" class="px-2 py-1 text-xs font-medium rounded-lg text-zinc-400 hover:text-zinc-100 transition">
-        References
-      </button>
-      <button id="tabBtnAgents" onclick="switchTab('agents')" class="px-2 py-1 text-xs font-medium rounded-lg text-zinc-400 hover:text-zinc-100 transition">
-        Sessions
-      </button>
-      <button id="tabBtnOrchestra" onclick="switchTab('orchestra')" class="px-2 py-1 text-xs font-medium rounded-lg text-zinc-400 hover:text-zinc-100 transition">
-        Orchestra
-      </button>
-      <button id="tabBtnNotebookLM" onclick="switchTab('notebooklm')" class="px-2 py-1 text-xs font-medium rounded-lg text-zinc-400 hover:text-zinc-100 transition">
-        NotebookLM
-      </button>
-      <button id="tabBtnMemory" onclick="switchTab('memory')" class="px-2 py-1 text-xs font-medium rounded-lg text-zinc-400 hover:text-zinc-100 transition">
-        Memory
-      </button>
-      <button id="tabBtnIssues" onclick="switchTab('issues')" class="px-2 py-1 text-xs font-medium rounded-lg text-zinc-400 hover:text-zinc-100 transition">
-        Issues
-      </button>
-    </nav>
-
     <!-- Right: Single Primary Action + Sync Menu + Cmd+K + Theme -->
     <div class="flex items-center gap-2 shrink-0 relative whitespace-nowrap">
-      <button id="btnCompile" onclick="saveAndCompile()" class="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-xs font-semibold text-white transition shadow-sm">
-        ▶ Compile
-      </button>
+      <div class="relative flex">
+        <button id="btnCompile" onclick="saveAndCompile()" class="px-3 py-1.5 rounded-l-lg bg-emerald-600 hover:bg-emerald-500 text-xs font-semibold text-white transition shadow-sm">
+          ▶ Compile
+        </button>
+        <button id="btnCompileMenu" type="button" title="More compile options" onclick="document.getElementById('compileDropdownMenu').classList.toggle('hidden')" class="px-1.5 py-1.5 rounded-r-lg border-l border-emerald-800 bg-emerald-600 hover:bg-emerald-500 text-xs text-white transition shadow-sm">▾</button>
+        <div id="compileDropdownMenu" class="hidden absolute right-0 top-10 w-60 bg-[#18181c] border border-zinc-700/90 rounded-xl shadow-2xl p-1.5 space-y-1 z-50 text-left">
+          <button id="btnCompileScratch" type="button" onclick="document.getElementById('compileDropdownMenu').classList.add('hidden'); saveAndCompile(true)" class="block w-full text-left px-2.5 py-1.5 rounded-lg hover:bg-zinc-800 text-xs text-zinc-100">
+            Recompile from scratch
+            <span class="block text-[10px] text-zinc-500">Delete .aux, .bbl, .log... then compile</span>
+          </button>
+          <button id="btnClearCache" type="button" onclick="document.getElementById('compileDropdownMenu').classList.add('hidden'); clearBuildCache()" class="block w-full text-left px-2.5 py-1.5 rounded-lg hover:bg-zinc-800 text-xs text-zinc-100">
+            Clear cached files
+            <span class="block text-[10px] text-zinc-500">Delete the build files only</span>
+          </button>
+        </div>
+      </div>
       <!-- Decluttered Overleaf / 3-Way Sync Dropdown -->
       <div class="relative">
         <button id="btnSyncMenu" type="button" onclick="document.getElementById('syncDropdownMenu').classList.toggle('hidden')" class="px-2.5 py-1.5 rounded-lg bg-[#1b1b21] hover:bg-[#24242c] border border-zinc-800 text-xs font-medium text-zinc-200 transition">
@@ -343,13 +457,16 @@
           </a>
         </div>
       </div>
+      <button id="btnOpenSettings" type="button" onclick="openSettings()" class="relative px-2.5 py-1.5 rounded-lg bg-[#1b1b21] hover:bg-[#24242c] border border-zinc-800 text-xs font-medium text-zinc-200 transition" title="Settings">
+        ⚙<span id="settingsDot" class="hidden absolute -top-1 -right-1 w-2 h-2 rounded-full bg-amber-400" title="A new version is available"></span>
+      </button>
+      <div class="layout-more relative">
+        <button id="layoutMoreBtn" type="button" onclick="layoutToggleMore()" class="px-2.5 py-1.5 rounded-lg bg-[#1b1b21] hover:bg-[#24242c] border border-zinc-800 text-xs text-zinc-300 transition" title="Accounts, command palette, theme" aria-label="More" aria-haspopup="true">⋯</button>
+        <div id="layoutMoreMenu" class="hidden absolute right-0 top-10 w-52 bg-[#18181c] border border-zinc-700/90 rounded-xl shadow-2xl p-1.5 z-50 flex flex-col gap-0.5">
       <button id="btnOpenAuthModal" type="button" onclick="openAuthModal()" class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#1b1b21] hover:bg-[#24242c] border border-zinc-800 text-xs font-medium text-zinc-200 transition" title="Configure GitHub & Overleaf Accounts for Auto-Sync">
         <span>🔐</span><span class="hidden md:inline">Accounts</span>
         <span id="authDotGh" class="w-1.5 h-1.5 rounded-full bg-zinc-600" title="GitHub status"></span>
         <span id="authDotOl" class="w-1.5 h-1.5 rounded-full bg-zinc-600" title="Overleaf status"></span>
-      </button>
-      <button id="btnOpenSettings" type="button" onclick="openSettings()" class="relative px-2.5 py-1.5 rounded-lg bg-[#1b1b21] hover:bg-[#24242c] border border-zinc-800 text-xs font-medium text-zinc-200 transition" title="Settings">
-        ⚙<span id="settingsDot" class="hidden absolute -top-1 -right-1 w-2 h-2 rounded-full bg-amber-400" title="A new version is available"></span>
       </button>
       <button id="btnCommandPalette" type="button" onclick="openCommandPalette()" class="hidden sm:flex items-center gap-1 px-2 py-1.5 rounded-lg bg-[#1b1b21] hover:bg-[#24242c] border border-zinc-800 text-[11px] font-mono text-zinc-400 hover:text-zinc-100 transition" title="Command Palette (Ctrl+K)">
         <span>⌘K</span>
@@ -357,6 +474,8 @@
       <button id="btnThemeToggle" type="button" onclick="toggleThemeMode()" class="px-2 py-1.5 rounded-lg bg-[#1b1b21] hover:bg-[#24242c] border border-zinc-800 text-xs text-zinc-300 transition" title="Switch Dark / Light mode">
         ☀
       </button>
+        </div>
+      </div>
     </div>
   </header>
 
@@ -367,6 +486,8 @@
         <h3 class="text-sm font-semibold">+ New Project</h3>
         <button type="button" onclick="closeNewProject()" class="px-2 py-1 rounded hover:bg-zinc-800 text-zinc-400">✕</button>
       </div>
+      <label class="block space-y-1"><span>Where</span>
+        <select id="npWhere" onchange="chooseProjectHost('new', this.value)" class="w-full bg-slate-950 border border-slate-700 rounded px-2.5 py-1"></select></label>
       <label class="block space-y-1"><span>Name</span>
         <input id="npName" required maxlength="64" pattern="[A-Za-z0-9_][A-Za-z0-9._\-]*" title="Letters, digits, '.', '_' and '-'" placeholder="neurips2027" class="w-full bg-slate-950 border border-slate-700 rounded px-2.5 py-1" /></label>
       <label class="block space-y-1"><span>Create it in</span>
@@ -473,6 +594,8 @@
           <h2 class="text-sm font-semibold text-indigo-400">Register Paper Repo</h2>
           <button type="button" onclick="closeAuthModal(); openNewProject()" class="px-3 py-1.5 rounded bg-emerald-700 hover:bg-emerald-600 text-xs font-semibold text-white">+ New Project</button>
         </div>
+        <label class="block space-y-1 text-[11px] text-zinc-400"><span>Where</span>
+          <select id="opWhere" onchange="chooseProjectHost('open', this.value)" class="w-full bg-slate-950 border border-slate-700 rounded px-2.5 py-1 text-xs text-slate-100"></select></label>
         <input id="newProjName" type="text" placeholder="Alias (e.g. neurips2026)" class="w-full bg-slate-950 border border-slate-700 rounded px-2.5 py-1 text-xs" />
         <input id="newProjPath" type="text" placeholder="/workspace/papers/neurips2026" class="w-full bg-slate-950 border border-slate-700 rounded px-2.5 py-1 text-xs" />
         <input id="newProjOlId" type="text" placeholder="Overleaf Project ID" class="w-full bg-slate-950 border border-slate-700 rounded px-2.5 py-1 text-xs" />
@@ -613,9 +736,19 @@
   <div id="toast" class="hidden fixed bottom-4 right-4 z-50 px-4 py-2 rounded-xl shadow-xl text-xs font-medium bg-[#1c1c22] border border-zinc-700 text-zinc-100"></div>
 
   <!-- TAB 1: Overleaf-like Split-Pane LaTeX IDE + Overleaf AI-Mode Inline Scoped Edit -->
-  <main id="tabIde" class="flex-1 flex min-h-0 relative">
-    <!-- Left Sidebar: File Tree -->
-    <aside class="w-56 bg-slate-900 border-r border-slate-800 flex flex-col shrink-0">
+  <main id="tabIde" data-layout-mode="both" class="flex-1 flex flex-col min-h-0 relative">
+    <!-- IDE toolbar: file tree toggle and the Overleaf-style view mode switcher -->
+    <div id="layoutIdeBar" class="h-8 shrink-0 bg-slate-900 border-b border-slate-800 px-2 flex items-center justify-between text-xs">
+      <button id="layoutTreeToggle" type="button" onclick="layoutToggleTree()" class="flex items-center gap-1.5 px-1.5 py-0.5 rounded text-slate-400 hover:text-slate-100 hover:bg-slate-800 transition" title="Show / hide the file tree (Ctrl+B)" aria-label="Toggle file tree"><svg class="w-[18px] h-[18px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6a1 1 0 0 1 1-1h5l2 2h9a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1z"/></svg><span>Files</span></button>
+      <div class="flex items-center gap-0.5 bg-slate-950 border border-slate-800 rounded-lg p-0.5" role="group" aria-label="View mode">
+        <button id="layoutModeLatex" type="button" onclick="layoutSetMode('latex')" class="layout-mode-btn" title="LaTeX only" aria-pressed="false">LaTeX</button>
+        <button id="layoutModeBoth" type="button" onclick="layoutSetMode('both')" class="layout-mode-btn" title="Both: editor and PDF side by side" aria-pressed="true">Both</button>
+        <button id="layoutModePdf" type="button" onclick="layoutSetMode('pdf')" class="layout-mode-btn" title="PDF only" aria-pressed="false">PDF</button>
+      </div>
+    </div>
+    <div id="layoutIdeRow" class="flex-1 flex min-h-0 relative">
+    <!-- Left Sidebar: File Tree (width is draggable) -->
+    <aside id="layoutTree" class="bg-slate-900 border-r border-slate-800 flex flex-col shrink-0">
       <div class="px-3 py-2 border-b border-slate-800 flex items-center justify-between">
         <span class="text-xs font-semibold uppercase tracking-wider text-slate-400 truncate">Files</span>
         <div class="flex items-center gap-2">
@@ -637,6 +770,8 @@
       <ul id="fileList" class="flex-1 overflow-y-auto p-1.5 space-y-0.5 text-sm"></ul>
     </aside>
 
+    <div id="layoutTreeSplitter" class="split-resizer" role="separator" aria-orientation="vertical" title="Drag to resize the file tree"></div>
+
     <!-- Center Pane: Editor -->
     <section id="editorPane" class="flex-1 flex flex-col min-w-[280px] bg-slate-950">
       <div class="h-9 bg-slate-900/70 border-b border-slate-800 px-3 flex items-center justify-between text-xs text-slate-400">
@@ -644,6 +779,9 @@
           <span id="currentFileLabel" class="font-mono text-slate-200">No file selected</span>
           <button id="btnToggleFind" onclick="toggleFindBar()" class="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 border border-slate-700 text-[11px] text-slate-200" title="Find / Grep / Replace (Ctrl+F)">
             🔍 Find / Grep
+          </button>
+          <button id="btnTikz" onclick="tikzOpen()" class="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 border border-slate-700 text-[11px] text-slate-200" title="Edit TikZ with live preview">
+            📐 TikZ
           </button>
           <button id="btnOpenInlineAi" onclick="openInlineAiFromEditorSelection()" class="px-2 py-0.5 rounded bg-[#2a1f1a] hover:bg-[#382720] border border-[#d97757]/50 text-[11px] text-[#f2a68d] font-medium transition" title="Edit ONLY the highlighted LaTeX lines with AI (Ctrl+I)">
             ✨ AI Edit Selection
@@ -656,6 +794,16 @@
           </button>
         </div>
         <span id="compileStatusLabel" class="text-slate-400">Ready</span>
+      </div>
+
+      <!-- lw: LaTeX Workshop bar -->
+      <div id="lwBar" class="h-7 bg-slate-900/40 border-b border-slate-800 px-3 flex items-center gap-2 text-[11px] text-slate-400">
+        <button id="lwOutlineBtn" type="button" onclick="lwToggleOutline()" class="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200" title="Document outline: sections, figures, labels">☰ Outline</button>
+        <button id="lwSyncBtn" type="button" onclick="lwForwardSearch()" class="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200" title="Show this line in the PDF (Ctrl+Alt+J). Double-click the PDF to jump back.">⇄ PDF</button>
+        <button id="lwWordBtn" type="button" onclick="lwShowWords()" class="px-2 py-0.5 rounded hover:bg-slate-800 text-slate-300" title="Word count">Words: –</button>
+        <label class="flex items-center gap-1 cursor-pointer select-none ml-auto" title="Save and compile 2 s after you stop typing">
+          <input id="lwAutoCompile" type="checkbox" onchange="lwSetAutoCompile(this.checked)" class="accent-emerald-500" /><span>Auto-compile</span>
+        </label>
       </div>
 
       <!-- Stale-TeX Guard Banner: warns when a sibling Git worktree has newer/live edits for currentFile -->
@@ -695,7 +843,19 @@
       </div>
 
       <div id="editorHost" class="flex-1 min-h-0 relative">
-        <textarea id="fallbackEditor" class="w-full h-full bg-slate-950 text-slate-100 font-mono text-sm p-4 resize-none focus:outline-none" spellcheck="false" placeholder="Select a .tex file from the sidebar..."></textarea>
+        <textarea id="fallbackEditor" wrap="soft" class="w-full h-full bg-slate-950 text-slate-100 font-mono text-sm p-4 resize-none focus:outline-none whitespace-pre-wrap" spellcheck="false" placeholder="Select a .tex file from the sidebar..."></textarea>
+        <div id="lwOutlinePanel" class="hidden absolute right-0 top-0 bottom-0 w-72 z-20 bg-slate-900 border-l border-slate-700 flex flex-col text-xs">
+          <div class="flex items-center gap-1.5 px-2 py-1.5 border-b border-slate-800">
+            <span class="font-semibold text-slate-200 mr-1">Outline</span>
+            <button type="button" id="lwOutlineFilter-section" onclick="lwSetOutlineFilter('section')" class="lw-chip lw-chip-on">Sections</button>
+            <button type="button" id="lwOutlineFilter-float" onclick="lwSetOutlineFilter('float')" class="lw-chip">Figures</button>
+            <button type="button" id="lwOutlineFilter-label" onclick="lwSetOutlineFilter('label')" class="lw-chip">Labels</button>
+            <button type="button" id="lwOutlineFilter-all" onclick="lwSetOutlineFilter('all')" class="lw-chip">All</button>
+            <button type="button" onclick="lwLoadOutline()" class="ml-auto text-slate-400 hover:text-white" title="Reload (saved files)">↻</button>
+            <button type="button" onclick="lwToggleOutline(false)" class="text-slate-400 hover:text-white" title="Close">✕</button>
+          </div>
+          <div id="lwOutlineList" class="flex-1 overflow-y-auto py-1"></div>
+        </div>
       </div>
 
       <!-- Real-Time Minor-Segment Git Diff Drawer (VS Code / Overleaf Track Changes Style) -->
@@ -719,21 +879,38 @@
 
     <!-- Right Pane: Live PDF Preview (PDF.js Canvas + Selectable TextLayer + SyncTeX) + Diagnostics -->
     <section id="pdfPane" class="w-[46%] min-w-[300px] flex flex-col bg-slate-900 border-l border-slate-800">
-      <div class="h-9 bg-slate-900 border-b border-slate-800 px-3 flex items-center justify-between text-xs">
+      <div class="h-9 shrink-0 bg-slate-900 border-b border-slate-800 px-3 flex items-center justify-between gap-3 text-xs overflow-x-auto whitespace-nowrap">
         <div class="flex items-center gap-2">
           <span class="font-semibold text-slate-300">PDF Preview</span>
-          <span id="pdfPageInfo" class="text-slate-400"></span>
-          <span class="hidden xl:inline text-[10px] text-zinc-500">Highlight text to AI-edit · Double-click to jump</span>
+          <button id="btnPdfPrev" type="button" title="Previous page" onclick="goToPdfPage(pdfPage - 1)" class="px-1.5 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-200">‹</button>
+          <input id="pdfPageInput" type="number" min="1" value="1" title="Go to page" onchange="goToPdfPage(Number(this.value))" class="w-11 bg-slate-800 border border-slate-700 rounded px-1 py-0.5 text-center text-slate-100 focus:outline-none" />
+          <span id="pdfPageInfo" class="text-slate-400">/ 0</span>
+          <button id="btnPdfNext" type="button" title="Next page" onclick="goToPdfPage(pdfPage + 1)" class="px-1.5 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-200">›</button>
+          <span class="hidden 2xl:inline text-[10px] text-zinc-500">Ctrl + scroll to zoom · Double-click to jump</span>
         </div>
         <div class="flex items-center gap-2">
-          <button onclick="changeZoom(-0.15)" class="px-1.5 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-200">−</button>
+          <button id="btnPdfZoomOut" type="button" title="Zoom out (Ctrl -)" onclick="changeZoom(-0.15)" class="px-1.5 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-200">−</button>
+          <select id="pdfZoomSelect" title="Zoom" onchange="onPdfZoomSelect(this.value)" class="bg-slate-800 border border-slate-700 rounded px-1 py-0.5 text-slate-100 focus:outline-none">
+            <option value="width">Fit width</option>
+            <option value="page">Fit page</option>
+            <option value="0.25">25%</option>
+            <option value="0.5">50%</option>
+            <option value="0.75">75%</option>
+            <option value="1">100%</option>
+            <option value="1.25">125%</option>
+            <option value="1.5">150%</option>
+            <option value="2">200%</option>
+            <option value="3">300%</option>
+            <option value="4">400%</option>
+          </select>
           <span id="pdfZoomLabel" class="text-slate-300 w-10 text-center">100%</span>
-          <button onclick="changeZoom(0.15)" class="px-1.5 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-200">+</button>
-          <a id="pdfDownloadLink" href="/api/pdf" target="_blank" class="ml-1 text-emerald-400 hover:underline">Open PDF ↗</a>
+          <button id="btnPdfZoomIn" type="button" title="Zoom in (Ctrl +)" onclick="changeZoom(0.15)" class="px-1.5 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-200">+</button>
+          <a id="pdfDownloadBtn" href="/api/pdf" download="paper.pdf" title="Download the PDF" class="ml-1 text-emerald-400 hover:underline">Download</a>
+          <a id="pdfDownloadLink" href="/api/pdf" target="_blank" class="text-emerald-400 hover:underline">Open ↗</a>
         </div>
       </div>
-      <div id="pdfViewport" class="flex-1 bg-slate-800 overflow-y-auto p-4 relative">
-        <div id="pdfCanvasContainer" class="w-full"></div>
+      <div id="pdfViewport" class="flex-1 bg-slate-800 overflow-auto p-4 relative">
+        <div id="pdfCanvasContainer" style="width:max-content;min-width:100%"></div>
         <div id="pdfPlaceholder" class="text-center text-slate-400 text-sm mt-12">
           Click <strong>▶ Compile (Ctrl+S)</strong> to render your LaTeX PDF locally.
         </div>
@@ -743,6 +920,7 @@
         <div class="text-slate-400">Compile diagnostics will appear here.</div>
       </div>
     </section>
+    </div>
 
     <!-- Floating Quick Trigger Pill near Highlighted Selection -->
     <button id="inlineAiFloatTrigger" type="button" onclick="openInlineAiFromPending()" class="hidden fixed z-40 px-3 py-1.5 rounded-full bg-[#2a1f1a] hover:bg-[#382720] border border-[#d97757]/70 text-[#f2a68d] text-xs font-semibold shadow-2xl flex items-center gap-1.5 transition">
@@ -914,6 +1092,36 @@
         <ul id="gitWorktreeList" class="bg-slate-950 border border-slate-800 rounded-lg p-2.5 space-y-1 text-xs font-mono max-h-72 overflow-y-auto"></ul>
       </div>
     </div>
+
+    <!-- gitsync: VS Code extension card -->
+    <div id="gitsyncVscodeCard" class="bg-slate-900 border border-slate-800 rounded-xl p-4 space-y-3">
+      <div class="flex items-center justify-between flex-wrap gap-2">
+        <h3 class="text-sm font-semibold text-sky-400">🧩 LeafGit for VS Code</h3>
+        <span id="gitsyncVscodeVersion" class="text-[11px] text-slate-400"></span>
+      </div>
+      <p class="text-xs text-slate-300">Read the paper at any commit, review changes with a diff, browse history and branches, sync, compile, and see GitHub issues and pull requests from VS Code. The extension only talks to this server.</p>
+      <ol class="list-decimal list-inside text-xs text-slate-300 space-y-1">
+        <li>Download the package: <a id="gitsyncVscodeDownload" href="/api/vscode/extension.vsix" download class="text-emerald-400 hover:underline">leafgit.vsix</a></li>
+        <li>Install it: <code id="gitsyncVscodeInstall" class="bg-slate-950 border border-slate-800 rounded px-1.5 py-0.5 font-mono">code --install-extension leafgit.vsix</code></li>
+        <li>Open the project: <a id="gitsyncVscodeOpen" href="#" class="text-emerald-400 hover:underline">open in VS Code</a> <span class="text-slate-500">(sets the server address <code id="gitsyncVscodeServer" class="font-mono"></code>; if this server asks for a token, run “LeafGit: Set server token” in VS Code)</span></li>
+      </ol>
+    </div>
+    <script>
+      (async () => {
+        const server = location.origin;
+        document.getElementById('gitsyncVscodeServer').textContent = server;
+        document.getElementById('gitsyncVscodeOpen').href = 'vscode://leafgit.leafgit/open?server=' + encodeURIComponent(server);
+        const res = await fetch('/api/vscode/info').catch(() => null);
+        if (!res || !res.ok) {
+          document.getElementById('gitsyncVscodeVersion').textContent = 'Package not available on this install';
+          return;
+        }
+        const info = await res.json();
+        document.getElementById('gitsyncVscodeVersion').textContent = 'v' + info.version;
+        document.getElementById('gitsyncVscodeInstall').textContent = 'code --install-extension ' + info.name + '-' + info.version + '.vsix';
+        document.getElementById('gitsyncVscodeDownload').textContent = info.name + '-' + info.version + '.vsix';
+      })();
+    </script>
   </main>
 
   <!-- TAB 3: MCP Server Inspector & Interactive Playground -->
@@ -1209,7 +1417,7 @@
             <textarea
               id="chatComposerInput"
               rows="2"
-              placeholder="Ask about the paper (answers only), or /fix to let the agent edit it. Type / for all commands."
+              placeholder="Ask or tell the agent what to do (it can edit files and run commands). /ask only answers. Type / for commands."
               oninput="updateSlashMenu()"
               onkeydown="handleComposerKeydown(event)"
               onpaste="handleComposerPaste(event)"
@@ -1704,6 +1912,196 @@
     </section>
   </main>
 
+  <!-- ===== TIKZ AREA (tikz editor + live preview): self-contained, ids/functions prefixed tikz ===== -->
+  <div id="tikzModal" class="hidden fixed inset-0 z-50 bg-black/70 flex items-center justify-center p-4">
+    <div class="w-full max-w-6xl h-[85vh] bg-slate-900 border border-slate-700 rounded-xl shadow-2xl flex flex-col overflow-hidden">
+      <div class="h-10 px-3 flex items-center justify-between border-b border-slate-800 text-xs text-slate-300 shrink-0">
+        <div class="flex items-center gap-2">
+          <span class="font-semibold text-slate-100">📐 TikZ editor</span>
+          <select id="tikzBlockSelect" onchange="tikzPickBlock(this.value)" class="bg-slate-800 border border-slate-700 rounded px-1.5 py-0.5 text-[11px] text-slate-200"></select>
+        </div>
+        <button id="tikzCloseBtn" onclick="tikzClose()" class="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 border border-slate-700">✕</button>
+      </div>
+      <div class="px-3 py-1.5 border-b border-slate-800 flex flex-wrap gap-1 shrink-0" id="tikzPalette"></div>
+      <div class="flex-1 min-h-0 flex flex-col md:flex-row">
+        <textarea id="tikzCode" oninput="tikzSchedule()" spellcheck="false" class="md:w-1/2 flex-1 bg-slate-950 text-slate-100 font-mono text-xs p-3 resize-none focus:outline-none border-b md:border-b-0 md:border-r border-slate-800"></textarea>
+        <div class="md:w-1/2 flex-1 min-h-0 flex flex-col bg-white">
+          <div id="tikzStatus" class="px-3 py-1 text-[11px] bg-slate-900 text-slate-400 shrink-0">Preview</div>
+          <div class="flex-1 min-h-0 overflow-auto flex items-center justify-center p-3">
+            <img id="tikzPreview" alt="TikZ preview" class="hidden max-w-full max-h-full" />
+          </div>
+          <pre id="tikzErrors" class="hidden max-h-28 overflow-auto bg-rose-950 text-rose-200 text-[11px] p-2 whitespace-pre-wrap shrink-0"></pre>
+        </div>
+      </div>
+      <div class="h-11 px-3 flex items-center justify-end gap-2 border-t border-slate-800 shrink-0">
+        <button id="tikzRenderBtn" onclick="tikzRenderNow()" class="px-3 py-1 rounded bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs text-slate-200">Render now</button>
+        <button id="tikzInsertBtn" onclick="tikzInsert()" class="px-3 py-1 rounded bg-emerald-600 hover:bg-emerald-500 text-xs font-semibold text-white">Insert into document</button>
+      </div>
+    </div>
+  </div>
+  <script>
+    const tikzState = { blocks: [], current: null, timer: null, seq: 0, source: '' };
+    const TIKZ_NEW = '\\begin{tikzpicture}\n  \\node[draw, rounded corners] (a) at (0,0) {A};\n  \\node[draw, rounded corners] (b) at (3,0) {B};\n  \\draw[->] (a) -- (b);\n\\end{tikzpicture}';
+    const TIKZ_SNIPPETS = [
+      ['Rectangle node', '\\node[draw, rectangle, minimum width=2cm, minimum height=1cm] (n1) at (0,0) {Label};'],
+      ['Circle node', '\\node[draw, circle] (c1) at (2,0) {C};'],
+      ['Arrow', '\\draw[->, thick] (0,0) -- (2,0);'],
+      ['Line', '\\draw (0,0) -- (2,1);'],
+      ['Curved arrow', '\\draw[->] (0,0) to[bend left] (2,0);'],
+      ['Rectangle', '\\draw (0,0) rectangle (2,1);'],
+      ['Circle', '\\draw (0,0) circle (1);'],
+      ['Grid', '\\draw[step=0.5, gray!40, very thin] (0,0) grid (3,3);'],
+      ['Axes', '\\draw[->] (0,0) -- (3,0) node[right] {$x$};\n  \\draw[->] (0,0) -- (0,3) node[above] {$y$};'],
+      ['Label', '\\node at (1,1) {text};'],
+      ['tikzcd', '\\begin{tikzcd}\n  A \\arrow[r, "f"] & B\n\\end{tikzcd}'],
+      ['pgfplots', '\\begin{tikzpicture}\n  \\begin{axis}[xlabel=$x$, ylabel=$y$]\n    \\addplot[domain=0:3] {x^2};\n  \\end{axis}\n\\end{tikzpicture}'],
+    ];
+    (function tikzBuildPalette() {
+      const host = document.getElementById('tikzPalette');
+      TIKZ_SNIPPETS.forEach((s, i) => {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.id = `tikzSnippet${i}`;
+        b.textContent = s[0];
+        b.className = 'px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 border border-slate-700 text-[11px] text-slate-200';
+        b.onclick = () => tikzAddSnippet(i);
+        host.appendChild(b);
+      });
+    })();
+
+    function tikzAddSnippet(index) {
+      const ta = document.getElementById('tikzCode');
+      const snippet = TIKZ_SNIPPETS[index][1];
+      const whole = /^\\begin\{(tikzpicture|tikzcd)\}/.test(snippet);
+      let text = ta.value;
+      const at = ta.selectionStart ?? text.length;
+      if (whole && !text.trim()) { ta.value = snippet; tikzSchedule(); return; }
+      // Inside a tikzpicture, a path/node goes before \end{tikzpicture}; whole blocks go after the code.
+      const end = text.lastIndexOf('\\end{tikzpicture}');
+      let insertAt = at;
+      if (!whole && end >= 0 && at > end) insertAt = end;
+      const piece = whole ? '\n' + snippet : '  ' + snippet + '\n';
+      const before = text.slice(0, insertAt);
+      const lead = before.length && !before.endsWith('\n') ? '\n' : '';
+      ta.value = before + lead + piece + text.slice(insertAt);
+      ta.focus();
+      tikzSchedule();
+    }
+
+    async function tikzOpen() {
+      tikzState.source = window.getEditorValue();
+      let blocks = [];
+      try {
+        const res = await fetch('/api/tikz/blocks', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ text: tikzState.source }),
+        });
+        if (res.ok) blocks = (await res.json()).blocks;
+      } catch (_) { /* the editor still works with a new block */ }
+      tikzState.blocks = blocks;
+      const cursor = window.cmView ? window.cmView.state.selection.main.head
+        : (document.getElementById('fallbackEditor').selectionStart || 0);
+      const select = document.getElementById('tikzBlockSelect');
+      select.innerHTML = '';
+      blocks.forEach((b, i) => {
+        const o = document.createElement('option');
+        o.value = String(i);
+        o.textContent = `${b.kind} · line ${b.line}`;
+        select.appendChild(o);
+      });
+      const fresh = document.createElement('option');
+      fresh.value = 'new';
+      fresh.textContent = '+ New block at cursor';
+      select.appendChild(fresh);
+      const at = blocks.findIndex((b) => cursor >= b.start && cursor <= b.end);
+      const pick = at >= 0 ? String(at) : (blocks.length ? '0' : 'new');
+      select.value = pick;
+      tikzState.cursor = cursor;
+      document.getElementById('tikzModal').classList.remove('hidden');
+      tikzPickBlock(pick);
+    }
+
+    function tikzPickBlock(value) {
+      tikzState.current = value === 'new' ? null : tikzState.blocks[Number(value)];
+      document.getElementById('tikzCode').value = tikzState.current ? tikzState.current.code : TIKZ_NEW;
+      document.getElementById('tikzInsertBtn').textContent = tikzState.current ? 'Replace block in document' : 'Insert into document';
+      tikzRenderNow();
+    }
+
+    function tikzClose() {
+      clearTimeout(tikzState.timer);
+      tikzState.seq++;
+      document.getElementById('tikzModal').classList.add('hidden');
+    }
+
+    function tikzSchedule() {
+      clearTimeout(tikzState.timer);
+      document.getElementById('tikzStatus').textContent = 'Waiting for you to stop typing…';
+      tikzState.timer = setTimeout(tikzRenderNow, 700);
+    }
+
+    async function tikzRenderNow() {
+      clearTimeout(tikzState.timer);
+      const mine = ++tikzState.seq;
+      const status = document.getElementById('tikzStatus');
+      const img = document.getElementById('tikzPreview');
+      const errs = document.getElementById('tikzErrors');
+      status.textContent = 'Rendering…';
+      try {
+        const res = await fetch('/api/tikz/render', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ code: document.getElementById('tikzCode').value, text: tikzState.source }),
+        });
+        const data = await res.json();
+        if (mine !== tikzState.seq) return; // a newer render replaced this one
+        if (data.success) {
+          img.src = 'data:image/png;base64,' + data.png;
+          img.classList.remove('hidden');
+          errs.classList.add('hidden');
+          status.textContent = 'Preview ✓';
+        } else {
+          errs.textContent = (data.errors || ['Render failed']).join('\n');
+          errs.classList.remove('hidden');
+          status.textContent = 'Preview failed (last good image kept)';
+        }
+      } catch (e) {
+        if (mine !== tikzState.seq) return;
+        errs.textContent = 'Could not reach the server: ' + e;
+        errs.classList.remove('hidden');
+        status.textContent = 'Preview failed';
+      }
+    }
+
+    function tikzInsert() {
+      const code = document.getElementById('tikzCode').value.trim();
+      if (!code) { showToast('Nothing to insert', true); return; }
+      const text = window.getEditorValue();
+      let from, to;
+      const block = tikzState.current;
+      if (block) {
+        // Replace the block where it is now, even if text above it changed since opening.
+        const at = text.slice(block.start, block.end) === block.code ? block.start : text.indexOf(block.code);
+        if (at < 0) { showToast('The block moved or changed in the editor; reopen the TikZ editor', true); return; }
+        from = at; to = at + block.code.length;
+      } else {
+        from = to = window.cmView ? window.cmView.state.selection.main.head
+          : (document.getElementById('fallbackEditor').selectionStart || 0);
+        from = to = Math.min(from, text.length);
+      }
+      const insert = block ? code : '\n' + code + '\n';
+      if (window.cmView) {
+        window.cmView.dispatch({ changes: { from, to, insert } });
+      } else {
+        const ta = document.getElementById('fallbackEditor');
+        ta.value = text.slice(0, from) + insert + text.slice(to);
+        ta.dispatchEvent(new Event('input', { bubbles: true }));
+      }
+      tikzClose();
+      showToast(block ? 'TikZ block replaced' : 'TikZ block inserted');
+    }
+  </script>
+  <!-- ===== END TIKZ AREA ===== -->
+
   <script>
     let currentFile = null;
     let pdfZoom = 1.0;
@@ -1758,10 +2156,9 @@
       for (const key of Object.keys(tabs)) {
         const active = key === tab;
         document.getElementById(tabs[key]).classList.toggle('hidden', !active);
-        document.getElementById(btns[key]).className = active
-          ? 'px-2 py-1 text-xs font-medium rounded-lg bg-zinc-100 text-zinc-950 transition'
-          : 'px-2 py-1 text-xs font-medium rounded-lg text-zinc-400 hover:text-zinc-100 transition';
+        document.getElementById(btns[key]).classList.toggle('layout-active', active);
       }
+      layoutSyncGroups();
       if (tab === 'sync') {
         loadGitStatus();
         refreshHostBridgeStatus();
@@ -1887,8 +2284,7 @@
         openCommandPalette();
       } else if (e.key === 'Escape') {
         closeCommandPalette();
-        const menu = document.getElementById('syncDropdownMenu');
-        if (menu) menu.classList.add('hidden');
+        for (const id of ['syncDropdownMenu', 'compileDropdownMenu']) document.getElementById(id)?.classList.add('hidden');
         toggleProjectPicker(false);
       }
     });
@@ -1957,6 +2353,8 @@
         `<option value="${escHtml(t.name)}">${escHtml(t.name)} (${escHtml(t.source)})</option>`).join('');
       const parent = document.getElementById('npParent');
       if (!parent.value) parent.value = data.parent;
+      if (!hostsData) await loadHosts();
+      fillProjectHosts('npWhere');
       document.getElementById('npError').classList.add('hidden');
       document.getElementById('newProjectModal').classList.remove('hidden');
       document.getElementById('npName').focus();
@@ -2034,6 +2432,7 @@
       updateHostBridgeButtons();
       renderProjectPicker();
       renderRemoteList();
+      fillProjectHosts('opWhere');
     }
 
     function toggleProjectPicker(force = null) {
@@ -2106,9 +2505,34 @@
       list.innerHTML = groups.join('');
     }
 
-    function goTo(url, project = '') {
+    function goTo(url, project = '', dialog = '') {
       if (!LOOPBACK_URL.test(url || '')) return showToast('Unexpected server address', true);
-      location.assign(`${url.replace(/\/$/, '')}/${project ? `?project=${encodeURIComponent(project)}` : ''}`);
+      const query = project ? `?project=${encodeURIComponent(project)}` : dialog ? `?dialog=${encodeURIComponent(dialog)}` : '';
+      location.assign(`${url.replace(/\/$/, '')}/${query}`);
+    }
+
+    // "Where" of New Project and Open Project: this computer or a server. Folders are made and
+    // opened by the computer whose pages these are, so choosing another one shows its pages and
+    // the same dialog.
+    function fillProjectHosts(selectId) {
+      const select = document.getElementById(selectId);
+      if (!select || !hostsData) return;
+      const here = hostsData.here;
+      const options = [['local', 'This computer']];
+      for (const r of hostsData.remotes || []) options.push([r.name, `Server: ${r.name}${r.connected ? '' : ' (connect first)'}`]);
+      select.innerHTML = options.map(([value, text]) =>
+        `<option value="${escHtml(value)}">${escHtml(text)}</option>`).join('') +
+        ((hostsData.remotes || []).length ? '' : '<option disabled>No server yet: add one in Settings > Remote</option>');
+      select.value = here;
+    }
+
+    async function chooseProjectHost(dialog, host) {
+      if (!hostsData || host === hostsData.here) return;
+      if (host === 'local') return goTo(hostsData.local.url, '', dialog);
+      const known = (hostsData.remotes || []).find(r => r.name === host);
+      const url = known && known.connected ? known.url : await connectHost(host);
+      if (url) goTo(url, '', dialog);
+      else fillProjectHosts(dialog === 'new' ? 'npWhere' : 'opWhere');
     }
 
     async function hostRequest(url, options) {
@@ -2227,12 +2651,17 @@
     // `?project=` comes from the picker on another port. Any web site can link here, so only
     // a page of this computer may switch the project.
     async function takeRequestedProject() {
-      const name = new URLSearchParams(location.search).get('project');
-      if (!name) return;
+      const params = new URLSearchParams(location.search);
+      const name = params.get('project');
+      const dialog = params.get('dialog');
+      if (!name && !dialog) return;
       history.replaceState(null, '', location.pathname);
       let from = '';
       try { from = new URL(document.referrer).origin; } catch (_) {}
       if (!LOOPBACK_URL.test(from)) return;
+      if (dialog === 'new') return openNewProject();
+      if (dialog === 'open') return openSettings('projects');
+      if (!name) return;
       const res = await fetch(`/api/projects/${encodeURIComponent(name)}/activate`, { method: 'POST' });
       if (!res.ok) showToast(`Could not open ${name}`, true);
     }
@@ -2493,7 +2922,7 @@
       checkFileFreshness(path);
     }
 
-    async function saveAndCompile() {
+    async function saveAndCompile(fromScratch = false) {
       if (currentFile) {
         const saveRes = await fetch('/api/files/content', {
           method: 'PUT',
@@ -2503,11 +2932,11 @@
         if (!saveRes.ok) return showToast('Failed to save file', true);
         loadIdeLiveDiff();
       }
-      document.getElementById('compileStatusLabel').textContent = 'Compiling...';
+      document.getElementById('compileStatusLabel').textContent = fromScratch ? 'Compiling from scratch...' : 'Compiling...';
       const res = await fetch('/api/compile', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({}),
+        body: JSON.stringify({ clean: fromScratch === true }),
       });
       const data = await res.json();
       const diag = document.getElementById('diagnosticsPanel');
@@ -2517,6 +2946,7 @@
         diag.innerHTML = `<div class="text-emerald-400">✓ Compiled successfully with ${data.engine} in ${data.duration_ms}ms (${data.warnings.length} warnings)</div>` +
           (data.warnings || []).map(w => `<div class="text-amber-300">⚠ line ${w.line || '?'}: ${escHtml(w.message)}</div>`).join('');
         await refreshPdf();
+        lwAfterCompile(`<div class="text-emerald-400">✓ Compiled successfully with ${escHtml(data.engine)} in ${data.duration_ms}ms</div>`);
         showToast('Compiled successfully');
       } else {
         document.getElementById('compileStatusLabel').textContent = 'Compile failed';
@@ -2524,97 +2954,238 @@
         diag.innerHTML = (data.errors || [])
           .map(e => `<div class="text-rose-400">✗ ${escHtml(e.file)}:${e.line || '?'} — ${escHtml(e.message)}</div>`)
           .join('') || `<pre class="text-rose-300">${escHtml(data.raw_log_excerpt || 'Error')}</pre>`;
+        lwAfterCompile('<div class="text-rose-400 mb-1">✗ Compilation failed</div>');
         showToast('Compilation failed — see diagnostics', true);
       }
     }
 
-    function changeZoom(delta) {
-      pdfZoom = Math.min(2.2, Math.max(0.5, +(pdfZoom + delta).toFixed(2)));
+    async function clearBuildCache() {
+      const res = await fetch('/api/clean', { method: 'POST' });
+      const d = await res.json().catch(() => ({}));
+      if (!res.ok) return showToast(d.detail || 'Could not clear the cache', true);
+      document.getElementById('diagnosticsPanel').innerHTML =
+        `<div class="text-slate-300">Deleted ${d.count} build file${d.count === 1 ? '' : 's'}.</div>` +
+        (d.removed || []).map(n => `<div class="text-slate-500">${escHtml(n)}</div>`).join('');
+      showToast(`Cleared ${d.count} cached file${d.count === 1 ? '' : 's'}`);
+    }
+
+    // ---- PDF viewer: zoom (buttons, list, Ctrl + wheel / pinch, Ctrl +/-/0), pages, scroll kept ----
+    // pdfZoom 1 = the page as wide as the pane ("Fit width"); the list shows the same number.
+    const PDF_ZOOM_MIN = 0.25, PDF_ZOOM_MAX = 4;
+    let pdfDoc = null;
+    let pdfPage = 1;
+    let pdfFit = 'width';          // 'width' | 'page' | null (a chosen percentage)
+    let pdfRenderToken = 0;
+    let pdfWheelTimer = null;
+
+    function clampPdfZoom(z) { return Math.min(PDF_ZOOM_MAX, Math.max(PDF_ZOOM_MIN, +z.toFixed(3))); }
+
+    function showPdfZoom() {
       document.getElementById('pdfZoomLabel').textContent = `${Math.round(pdfZoom * 100)}%`;
-      refreshPdf();
+      const sel = document.getElementById('pdfZoomSelect');
+      if (!sel) return;
+      const exact = [...sel.options].find(o => o.value !== 'width' && o.value !== 'page' && Math.abs(Number(o.value) - pdfZoom) < 0.005);
+      sel.value = pdfFit || (exact ? exact.value : 'width');
+      if (!pdfFit && !exact) sel.selectedIndex = -1;  // an in-between value, from the mouse
+    }
+
+    // Fit width = 1; Fit page = the whole first page visible in the pane.
+    async function pdfFitZoom(mode) {
+      if (mode === 'width' || !pdfDoc) return 1;
+      const page = await pdfDoc.getPage(1);
+      const view = document.getElementById('pdfViewport');
+      const base = page.getViewport({ scale: 1.0 });
+      const wide = Math.max(320, view.clientWidth - 40) / base.width;
+      return clampPdfZoom(Math.min(wide, Math.max(120, view.clientHeight - 36) / base.height) / wide);
+    }
+
+    async function setPdfFit(mode) {
+      pdfFit = mode;
+      pdfZoom = await pdfFitZoom(mode);
+      showPdfZoom();
+      await renderPdfPages();
+    }
+
+    function onPdfZoomSelect(value) {
+      if (value === 'width' || value === 'page') return setPdfFit(value);
+      return setPdfZoom(Number(value));
+    }
+
+    // `anchor` {x, y} (pixels in the pane) keeps the point under the pointer where it is.
+    async function setPdfZoom(z, anchor) {
+      pdfFit = null;
+      pdfZoom = clampPdfZoom(z);
+      showPdfZoom();
+      await renderPdfPages(anchor);
+    }
+
+    function changeZoom(delta) { return setPdfZoom(pdfZoom + delta); }
+
+    function goToPdfPage(n) {
+      if (!pdfDoc) return;
+      pdfPage = Math.min(pdfDoc.numPages, Math.max(1, Math.round(n) || 1));
+      const wrap = document.querySelector(`#pdfCanvasContainer [data-page-num="${pdfPage}"]`);
+      const view = document.getElementById('pdfViewport');
+      if (wrap) view.scrollTop = wrap.offsetTop - 12;
+      showPdfPage();
+    }
+
+    function showPdfPage() {
+      const input = document.getElementById('pdfPageInput');
+      if (input && document.activeElement !== input) input.value = String(pdfPage);
+      document.getElementById('pdfPageInfo').textContent = `/ ${pdfDoc ? pdfDoc.numPages : 0}`;
+    }
+
+    function updatePdfPageFromScroll() {
+      if (!pdfDoc) return;
+      const view = document.getElementById('pdfViewport');
+      const mark = view.scrollTop + view.clientHeight / 3;
+      let current = 1;
+      for (const wrap of document.querySelectorAll('#pdfCanvasContainer .pdf-page-wrap')) {
+        if (wrap.offsetTop <= mark) current = Number(wrap.dataset.pageNum);
+      }
+      if (current !== pdfPage) { pdfPage = current; showPdfPage(); }
     }
 
     async function refreshPdf() {
-      const url = `/api/pdf?t=${Date.now()}`;
-      const head = await fetch(url);
+      const head = await fetch(`/api/pdf?t=${Date.now()}`);
       const container = document.getElementById('pdfCanvasContainer');
       const placeholder = document.getElementById('pdfPlaceholder');
       const frame = document.getElementById('pdfFrame');
-
       if (!head.ok) {
+        pdfDoc = null;
         container.innerHTML = '';
         placeholder.classList.remove('hidden');
         frame.classList.add('hidden');
-        document.getElementById('pdfPageInfo').textContent = '';
+        showPdfPage();
         return;
       }
-
       placeholder.classList.add('hidden');
-
       if (window.pdfjsLib) {
         try {
           frame.classList.add('hidden');
-          const buf = await head.arrayBuffer();
-          const pdf = await window.pdfjsLib.getDocument({ data: buf }).promise;
-          document.getElementById('pdfPageInfo').textContent = `(${pdf.numPages} page${pdf.numPages > 1 ? 's' : ''})`;
-          container.innerHTML = '';
-          const viewportWidth = Math.max(320, document.getElementById('pdfViewport').clientWidth - 40);
-          for (let pageNum = 1; pageNum <= pdf.numPages; pageNum++) {
-            const page = await pdf.getPage(pageNum);
-            const baseViewport = page.getViewport({ scale: 1.0 });
-            const fitScale = (viewportWidth / baseViewport.width) * pdfZoom;
-            const dpr = window.devicePixelRatio || 1;
-            const cssViewport = page.getViewport({ scale: fitScale });
-            const viewport = page.getViewport({ scale: fitScale * dpr });
-
-            const pageWrap = document.createElement('div');
-            pageWrap.className = 'pdf-page-wrap';
-            pageWrap.dataset.pageNum = String(pageNum);
-            pageWrap.dataset.fitScale = String(fitScale);
-            pageWrap.style.width = `${Math.floor(cssViewport.width)}px`;
-            pageWrap.style.height = `${Math.floor(cssViewport.height)}px`;
-
-            const canvas = document.createElement('canvas');
-            canvas.width = Math.floor(viewport.width);
-            canvas.height = Math.floor(viewport.height);
-            canvas.style.width = `${Math.floor(cssViewport.width)}px`;
-            canvas.style.height = `${Math.floor(cssViewport.height)}px`;
-            const ctx = canvas.getContext('2d');
-            await page.render({ canvasContext: ctx, viewport }).promise;
-            pageWrap.appendChild(canvas);
-
-            // Render selectable transparent PDF.js TextLayer for highlight -> AI edit & SyncTeX
-            const textLayer = document.createElement('div');
-            textLayer.className = 'pdf-text-layer';
-            try {
-              const tc = await page.getTextContent();
-              for (const item of tc.items) {
-                if (!item.str) continue;
-                const tx = window.pdfjsLib.Util.transform(cssViewport.transform, item.transform);
-                const fontSize = Math.hypot(tx[2], tx[3]) || 10;
-                const span = document.createElement('span');
-                span.textContent = item.str;
-                span.style.left = `${tx[4]}px`;
-                span.style.top = `${tx[5] - fontSize}px`;
-                span.style.fontSize = `${fontSize}px`;
-                span.style.fontFamily = 'serif';
-                textLayer.appendChild(span);
-              }
-            } catch (_) {}
-            pageWrap.appendChild(textLayer);
-            container.appendChild(pageWrap);
-          }
+          pdfDoc = await window.pdfjsLib.getDocument({ data: await head.arrayBuffer() }).promise;
+          pdfPage = Math.min(pdfPage, pdfDoc.numPages);
+          if (pdfFit) pdfZoom = await pdfFitZoom(pdfFit);
+          showPdfZoom();
+          await renderPdfPages();
           return;
         } catch (err) {
           console.warn('PDF.js render fallback:', err);
         }
       }
-
       // Offline fallback: native PDF iframe
+      pdfDoc = null;
       container.innerHTML = '';
       frame.classList.remove('hidden');
-      frame.src = url;
+      frame.src = `/api/pdf?t=${Date.now()}`;
     }
+
+    // Draw every page at the current zoom; the scroll position follows the same spot of the document.
+    async function renderPdfPages(anchor) {
+      if (!pdfDoc) return;
+      const token = ++pdfRenderToken;
+      const view = document.getElementById('pdfViewport');
+      const container = document.getElementById('pdfCanvasContainer');
+      const px = anchor ? anchor.x : view.clientWidth / 2;
+      const py = anchor ? anchor.y : view.clientHeight / 2;
+      const fx = (view.scrollLeft + px) / Math.max(1, view.scrollWidth);
+      const fy = (view.scrollTop + py) / Math.max(1, view.scrollHeight);
+      const viewportWidth = Math.max(320, view.clientWidth - 40);
+      const dpr = window.devicePixelRatio || 1;
+      const fresh = document.createDocumentFragment();
+      for (let pageNum = 1; pageNum <= pdfDoc.numPages; pageNum++) {
+        const page = await pdfDoc.getPage(pageNum);
+        if (token !== pdfRenderToken) return;  // a newer zoom took over
+        const baseViewport = page.getViewport({ scale: 1.0 });
+        const fitScale = (viewportWidth / baseViewport.width) * pdfZoom;
+        const cssViewport = page.getViewport({ scale: fitScale });
+        const viewport = page.getViewport({ scale: fitScale * dpr });
+
+        const pageWrap = document.createElement('div');
+        pageWrap.className = 'pdf-page-wrap';
+        pageWrap.dataset.pageNum = String(pageNum);
+        pageWrap.dataset.fitScale = String(fitScale);
+        pageWrap.style.width = `${Math.floor(cssViewport.width)}px`;
+        pageWrap.style.height = `${Math.floor(cssViewport.height)}px`;
+
+        const canvas = document.createElement('canvas');
+        canvas.width = Math.floor(viewport.width);
+        canvas.height = Math.floor(viewport.height);
+        canvas.style.width = `${Math.floor(cssViewport.width)}px`;
+        canvas.style.height = `${Math.floor(cssViewport.height)}px`;
+        await page.render({ canvasContext: canvas.getContext('2d'), viewport }).promise;
+        pageWrap.appendChild(canvas);
+
+        // Selectable transparent PDF.js text layer for highlight -> AI edit and SyncTeX
+        const textLayer = document.createElement('div');
+        textLayer.className = 'pdf-text-layer';
+        try {
+          const tc = await page.getTextContent();
+          for (const item of tc.items) {
+            if (!item.str) continue;
+            const tx = window.pdfjsLib.Util.transform(cssViewport.transform, item.transform);
+            const fontSize = Math.hypot(tx[2], tx[3]) || 10;
+            const span = document.createElement('span');
+            span.textContent = item.str;
+            span.style.left = `${tx[4]}px`;
+            span.style.top = `${tx[5] - fontSize}px`;
+            span.style.fontSize = `${fontSize}px`;
+            span.style.fontFamily = 'serif';
+            textLayer.appendChild(span);
+          }
+        } catch (_) {}
+        pageWrap.appendChild(textLayer);
+        fresh.appendChild(pageWrap);
+      }
+      if (token !== pdfRenderToken) return;
+      container.replaceChildren(fresh);
+      container.style.transform = '';
+      view.scrollLeft = fx * view.scrollWidth - px;
+      view.scrollTop = fy * view.scrollHeight - py;
+      updatePdfPageFromScroll();
+      showPdfPage();
+    }
+
+    // Mouse and trackpad: Ctrl + wheel (a pinch arrives as Ctrl + wheel) zooms around the pointer.
+    // The page is scaled at once and drawn sharp when the wheel rests.
+    let pdfWheelZoom = 1;
+    document.getElementById('pdfViewport').addEventListener('wheel', (e) => {
+      if (!(e.ctrlKey || e.metaKey) || !pdfDoc) return;
+      e.preventDefault();
+      const view = document.getElementById('pdfViewport');
+      const box = view.getBoundingClientRect();
+      const anchor = { x: e.clientX - box.left, y: e.clientY - box.top };
+      const next = clampPdfZoom(pdfZoom * pdfWheelZoom * Math.exp(-e.deltaY * 0.0022));
+      pdfWheelZoom = next / pdfZoom;
+      const container = document.getElementById('pdfCanvasContainer');
+      container.style.transformOrigin = `${view.scrollLeft + anchor.x}px ${view.scrollTop + anchor.y}px`;
+      container.style.transform = `scale(${pdfWheelZoom})`;
+      document.getElementById('pdfZoomLabel').textContent = `${Math.round(next * 100)}%`;
+      clearTimeout(pdfWheelTimer);
+      pdfWheelTimer = setTimeout(() => {
+        const target = clampPdfZoom(pdfZoom * pdfWheelZoom);
+        pdfWheelZoom = 1;
+        setPdfZoom(target, anchor);
+      }, 140);
+    }, { passive: false });
+
+    document.getElementById('pdfViewport').addEventListener('scroll', updatePdfPageFromScroll, { passive: true });
+
+    // Ctrl + / Ctrl - / Ctrl 0 while the pointer is over the PDF
+    document.addEventListener('keydown', (e) => {
+      if (!(e.ctrlKey || e.metaKey) || !document.getElementById('pdfPane')?.matches(':hover')) return;
+      if (e.key === '+' || e.key === '=') { e.preventDefault(); changeZoom(0.15); }
+      else if (e.key === '-') { e.preventDefault(); changeZoom(-0.15); }
+      else if (e.key === '0') { e.preventDefault(); setPdfFit('width'); }
+    });
+
+    // A fitted page follows the pane when it is resized
+    new ResizeObserver(() => {
+      if (!pdfDoc || !pdfFit) return;
+      clearTimeout(pdfWheelTimer);
+      pdfWheelTimer = setTimeout(() => setPdfFit(pdfFit), 200);
+    }).observe(document.getElementById('pdfViewport'));
 
     // ------------------------------------------------------------------
     // Overleaf AI-Mode: Pinpoint Selection Edit (PDF SyncTeX + IDE)
@@ -3576,8 +4147,8 @@
       if (!box) return;
       box.querySelectorAll('[data-nlm-pending]').forEach(el => el.remove());
       // An answer the status already lists comes from there; one it does not list stays on screen.
-      const listed = new Set((window._nlmRecentQa || []).map(q => q.question));
-      nlmPending = nlmPending.filter(x => !(x.state === 'done' && listed.has(x.question)));
+      const listed = new Set((window._nlmRecentQa || []).map(q => q.question + '\u0000' + q.timestamp));
+      nlmPending = nlmPending.filter(x => !(x.state === 'done' && listed.has(x.question + '\u0000' + x.stamp)));
       if (nlmPending.length) {
         // The empty-state hint has no place once a question is on screen.
         box.querySelectorAll(':scope > .text-center').forEach(el => el.remove());
@@ -3639,6 +4210,7 @@
           if (!res.ok) throw new Error(d.detail || 'NotebookLM query failed');
           item.state = 'done';
           item.answer = d.answer || '';
+          item.stamp = d.timestamp || '';
           await loadNotebookLMStatus();
           renderNlmPending();
           return d;
@@ -4886,8 +5458,7 @@
       const query = val.trim().toLowerCase();
       const provider = document.getElementById('activeChatAgentSelect').value || 'claude';
       const list = [
-        { cmd: '/ask', desc: 'Only answer: the agent reads the paper and changes nothing' },
-        { cmd: '/fix', desc: 'Let the agent edit the paper, then show the diff with Undo' },
+        { cmd: '/ask', desc: 'Only answer: the agent reads the paper and changes nothing (anything else, the agent may edit)' },
         ...(NATIVE_SLASH_COMMANDS[provider] || NATIVE_SLASH_COMMANDS.claude),
       ];
       const matches = list.filter(c => c.cmd.toLowerCase().startsWith(query));
@@ -4904,12 +5475,22 @@
           <button type="button" data-slash-cmd="${escHtml(c.cmd)}" onclick="pickSlashCommand(${jsArg(c.cmd)})" class="w-full text-left px-2.5 py-1.5 rounded-xl hover:bg-zinc-800/90 flex items-center justify-between gap-3 transition">
             <span class="font-mono text-xs font-semibold text-amber-300 shrink-0">${escHtml(c.cmd)}</span>
             <span class="text-[11px] text-zinc-400 truncate">${escHtml(c.desc)}</span>
+            ${TERMINAL_ONLY_COMMANDS.has(c.cmd) ? '<span class="text-[10px] text-zinc-500 shrink-0">terminal</span>' : ''}
           </button>`).join('');
       menu.classList.remove('hidden');
     }
 
+    // Interactive CLI commands: the chat runs the agent without a terminal, where they do nothing.
+    const TERMINAL_ONLY_COMMANDS = new Set(Object.values(NATIVE_SLASH_COMMANDS).flat().map(c => c.cmd));
+
     function pickSlashCommand(cmd) {
       const input = document.getElementById('chatComposerInput');
+      if (TERMINAL_ONLY_COMMANDS.has(cmd)) {
+        hideSlashMenu();
+        input.value = '';
+        showToast(`${cmd} runs in the CLI Terminal (⌘ CLI Terminal), not in this chat`, true);
+        return;
+      }
       input.value = `${cmd} `;
       input.focus();
       hideSlashMenu();
@@ -4955,8 +5536,8 @@
         return;
       }
       const content = rawText;
-      // `/fix` edits files on disk: what is in the editor must be there first.
-      if (/^\/fix\b/i.test(content) && currentFile && !await saveBeforeScopedEdit(currentFile)) return;
+      // The agent may edit files on disk: what is in the editor must be there first.
+      if (!/^\/ask\b/i.test(content) && currentFile && !await saveBeforeScopedEdit(currentFile)) return;
       const agent = document.getElementById('activeChatAgentSelect').value || 'claude';
       const modelId = document.getElementById('activeChatModelId').value || null;
 
@@ -5458,7 +6039,7 @@
       await openReviewMatrix(activeReviewFile);
     }
 
-    // Runs as `/fix` in the chat, where the change can be read and undone.
+    // Runs in the chat, where the change can be read and undone.
     async function autoFixReviewItem(itemId) {
       if (!activeReviewFile) return;
       const res = await fetch(`/api/reviews/${encodeURIComponent(activeReviewFile)}/matrix`).catch(() => null);
@@ -5468,7 +6049,7 @@
       switchTab('agents');
       await loadAgentSessions();
       document.getElementById('chatComposerInput').value =
-        `/fix Revise the paper to address reviewer comment ${itemId || '(all)'} in .paper_materials/reviews/${activeReviewFile}` +
+        `Revise the paper to address reviewer comment ${itemId || '(all)'} in .paper_materials/reviews/${activeReviewFile}` +
         `${comment ? `: "${comment}"` : ''}. If it needs experiments or data the paper does not have, change nothing and say so.`;
       await sendChatMessage();
     }
@@ -6724,24 +7305,425 @@
       }
     });
 
-    // Split pane drag resizer
-    const resizer = document.getElementById('splitResizer');
-    const pdfPane = document.getElementById('pdfPane');
-    let dragging = false;
-    resizer.addEventListener('mousedown', () => { dragging = true; });
-    window.addEventListener('mouseup', () => { dragging = false; });
-    window.addEventListener('mousemove', (e) => {
-      if (!dragging) return;
-      const rightWidth = window.innerWidth - e.clientX;
-      if (rightWidth > 280 && rightWidth < window.innerWidth - 420) {
-        pdfPane.style.width = `${rightWidth}px`;
+    // layout: rail groups, file tree splitter, editor/PDF split and view modes (all remembered)
+    const layoutStore = {
+      get(key) { try { return localStorage.getItem('leafgit_layout_' + key); } catch (_) { return null; } },
+      set(key, value) { try { localStorage.setItem('leafgit_layout_' + key, value); } catch (_) { /* private window */ } },
+    };
+    const layoutClamp = (value, low, high) => Math.min(high, Math.max(low, value));
+
+    function layoutCloseGroups() {
+      document.querySelectorAll('[data-layout-flyout]').forEach(el => el.classList.add('hidden'));
+    }
+    function layoutSyncGroups() {
+      layoutCloseGroups();
+      document.querySelectorAll('[data-layout-flyout]').forEach(fly => {
+        const group = document.getElementById('layoutGroup-' + fly.dataset.layoutGroup);
+        group.classList.toggle('layout-active', !!fly.querySelector('.layout-active'));
+      });
+    }
+    function layoutToggleGroup(name) {
+      const fly = document.querySelector(`[data-layout-flyout="${name}"]`);
+      const open = fly.classList.contains('hidden');
+      layoutCloseGroups();
+      fly.classList.toggle('hidden', !open);
+    }
+    function layoutToggleMore() {
+      document.getElementById('layoutMoreMenu').classList.toggle('hidden');
+    }
+    function layoutToggleRail() {
+      const hidden = document.body.classList.toggle('layout-rail-hidden');
+      layoutCloseGroups();
+      layoutStore.set('rail_hidden', hidden ? '1' : '0');
+    }
+    function layoutToggleTree() {
+      const hidden = document.body.classList.toggle('layout-tree-hidden');
+      layoutStore.set('tree_hidden', hidden ? '1' : '0');
+    }
+    function layoutSetMode(mode) {
+      if (!['latex', 'both', 'pdf'].includes(mode)) mode = 'both';
+      document.getElementById('tabIde').dataset.layoutMode = mode;
+      for (const [name, id] of [['latex', 'layoutModeLatex'], ['both', 'layoutModeBoth'], ['pdf', 'layoutModePdf']]) {
+        document.getElementById(id).setAttribute('aria-pressed', String(name === mode));
       }
+      layoutStore.set('mode', mode);
+    }
+    function layoutDrag(handle, onMove, onEnd) {
+      handle.addEventListener('mousedown', (e) => {
+        e.preventDefault();
+        document.body.classList.add('layout-dragging');
+        const up = () => {
+          document.removeEventListener('mousemove', onMove);
+          document.removeEventListener('mouseup', up);
+          document.body.classList.remove('layout-dragging');
+          onEnd();
+        };
+        document.addEventListener('mousemove', onMove);
+        document.addEventListener('mouseup', up);
+      });
+    }
+
+    // Split pane drag resizer: the PDF takes a share of the editor row (kept as a percentage)
+    const layoutRow = document.getElementById('layoutIdeRow');
+    const pdfPane = document.getElementById('pdfPane');
+    let layoutPdfShare = 0;
+    layoutDrag(document.getElementById('splitResizer'), (e) => {
+      const box = layoutRow.getBoundingClientRect();
+      layoutPdfShare = layoutClamp((box.right - e.clientX) / box.width, 0.2, 0.8);
+      pdfPane.style.width = `${(layoutPdfShare * 100).toFixed(2)}%`;
+    }, () => { if (layoutPdfShare) layoutStore.set('pdf_share', layoutPdfShare.toFixed(4)); });
+
+    // File tree splitter
+    const layoutTree = document.getElementById('layoutTree');
+    let layoutTreeWidth = 0;
+    layoutDrag(document.getElementById('layoutTreeSplitter'), (e) => {
+      layoutTreeWidth = Math.round(layoutClamp(e.clientX - layoutTree.getBoundingClientRect().left, 140, 600));
+      document.documentElement.style.setProperty('--layout-tree-w', `${layoutTreeWidth}px`);
+    }, () => { if (layoutTreeWidth) layoutStore.set('tree_w', String(layoutTreeWidth)); });
+
+    document.addEventListener('click', (e) => {
+      if (!e.target.closest('.layout-group')) layoutCloseGroups();
+      if (!e.target.closest('.layout-more') || e.target.closest('#layoutMoreMenu > button')) document.getElementById('layoutMoreMenu').classList.add('hidden');
     });
+    window.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') { layoutCloseGroups(); document.getElementById('layoutMoreMenu').classList.add('hidden'); }
+      else if ((e.ctrlKey || e.metaKey) && e.key === '\\') { e.preventDefault(); layoutToggleRail(); }
+      else if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'b') { e.preventDefault(); layoutToggleTree(); }
+    });
+
+    (function layoutRestore() {
+      if (layoutStore.get('rail_hidden') === '1') document.body.classList.add('layout-rail-hidden');
+      if (layoutStore.get('tree_hidden') === '1') document.body.classList.add('layout-tree-hidden');
+      const width = parseInt(layoutStore.get('tree_w') || '', 10);
+      if (width >= 140 && width <= 600) document.documentElement.style.setProperty('--layout-tree-w', `${width}px`);
+      const share = parseFloat(layoutStore.get('pdf_share') || '');
+      if (share >= 0.2 && share <= 0.8) pdfPane.style.width = `${(share * 100).toFixed(2)}%`;
+      const phone = window.innerWidth < 640; // a phone starts with the editor alone, tree folded
+      if (phone && layoutStore.get('tree_hidden') === null) document.body.classList.add('layout-tree-hidden');
+      layoutSetMode(layoutStore.get('mode') || (phone ? 'latex' : 'both'));
+    })();
 
     // Initialize
     fetch('/api/events').then(r => r.json()).then(d => (d.events || []).forEach(appendEvent));
     connectWs();
     takeRequestedProject().finally(() => { loadProjects(); loadHosts(); });
+  </script>
+
+  <!-- LaTeX Workshop features (area lw): outline, problems, SyncTeX forward search, completion, word count, auto-compile -->
+  <script>
+    let lwOutlineItems = [];
+    let lwOutlineFilter = 'section';
+    let lwProblemsReport = null;
+    let lwProblemsFilter = 'all';
+    let lwRefs = { labels: [], cites: [] };
+    let lwTimer = null;
+    let lwAutoTimer = null;
+    let lwInSet = false;
+
+    function lwSafeStorage(key, value) {
+      try {
+        if (value === undefined) return localStorage.getItem(key);
+        localStorage.setItem(key, value);
+      } catch (_) { /* storage may be blocked */ }
+      return null;
+    }
+
+    function lwCursorLine() {
+      if (window.cmView) {
+        const state = window.cmView.state;
+        return state.doc.lineAt(state.selection.main.head).number;
+      }
+      const ta = document.getElementById('fallbackEditor');
+      return ta.value.slice(0, ta.selectionStart).split('\n').length;
+    }
+
+    async function lwJumpTo(file, line, col = 0) {
+      if (file && file !== currentFile) await openFile(file);
+      const target = Math.max(1, line || 1);
+      if (window.cmView) {
+        const doc = window.cmView.state.doc;
+        const info = doc.line(Math.min(target, doc.lines));
+        const at = Math.min(info.from + col, info.to);
+        window.cmView.dispatch({ selection: { anchor: at }, scrollIntoView: true });
+        window.cmView.focus();
+      } else {
+        const ta = document.getElementById('fallbackEditor');
+        const lines = ta.value.split('\n');
+        const upto = lines.slice(0, Math.min(target, lines.length) - 1).join('\n').length;
+        const at = Math.min(upto + (target > 1 ? 1 : 0) + col, ta.value.length);
+        ta.focus();
+        ta.setSelectionRange(at, at);
+        const height = parseFloat(getComputedStyle(ta).lineHeight) || 20;
+        ta.scrollTop = Math.max(0, (target - 4) * height);
+      }
+    }
+
+    // ---- Outline -------------------------------------------------------
+    const LW_ICONS = { section: '§', figure: '🖼', table: '▦', label: '🏷' };
+
+    function lwToggleOutline(force) {
+      const panel = document.getElementById('lwOutlinePanel');
+      const show = force === undefined ? panel.classList.contains('hidden') : force;
+      panel.classList.toggle('hidden', !show);
+      if (show) lwLoadOutline();
+    }
+
+    function lwSetOutlineFilter(kind) {
+      lwOutlineFilter = kind;
+      lwRenderOutline();
+    }
+
+    async function lwLoadOutline() {
+      try {
+        const res = await fetch('/api/latex/outline');
+        if (!res.ok) return;
+        lwOutlineItems = (await res.json()).outline || [];
+      } catch (_) { return; }
+      lwRenderOutline();
+    }
+
+    function lwRenderOutline() {
+      const list = document.getElementById('lwOutlineList');
+      if (!list) return;
+      for (const kind of ['section', 'float', 'label', 'all']) {
+        document.getElementById(`lwOutlineFilter-${kind}`)?.classList.toggle('lw-chip-on', kind === lwOutlineFilter);
+      }
+      const keep = item => lwOutlineFilter === 'all'
+        || (lwOutlineFilter === 'section' && item.kind === 'section')
+        || (lwOutlineFilter === 'float' && (item.kind === 'figure' || item.kind === 'table'))
+        || (lwOutlineFilter === 'label' && item.kind === 'label');
+      const shown = lwOutlineItems.filter(keep);
+      if (!shown.length) {
+        list.innerHTML = '<div class="p-3 text-slate-500">Nothing to show. Add \\section{...} or \\label{...}.</div>';
+        return;
+      }
+      const top = Math.min(...shown.filter(i => i.kind === 'section').map(i => i.level), 9);
+      list.innerHTML = shown.map(item => {
+        const pad = item.kind === 'section' ? Math.max(0, item.level - top) * 12 : 12;
+        const title = item.title || `(${item.kind})`;
+        return `<button type="button" class="lw-outline-row" style="padding-left:${8 + pad}px"
+          onclick="lwJumpTo(${escHtml(JSON.stringify(item.file))}, ${item.line})"
+          title="${escHtml(item.file)}:${item.line}">
+          <span class="lw-outline-icon">${LW_ICONS[item.kind] || '·'}</span>
+          <span class="truncate">${escHtml(title)}</span>
+          <span class="ml-auto text-slate-500 shrink-0">${item.line}</span></button>`;
+      }).join('');
+    }
+
+    // ---- Word count ----------------------------------------------------
+    async function lwRefreshWords() {
+      try {
+        const res = await fetch('/api/latex/wordcount');
+        if (!res.ok) return null;
+        const data = await res.json();
+        const btn = document.getElementById('lwWordBtn');
+        btn.textContent = `Words: ${data.words}`;
+        btn.title = Object.entries(data.files).map(([f, n]) => `${f}: ${n}`).join('\n');
+        return data;
+      } catch (_) { return null; }
+    }
+
+    async function lwShowWords() {
+      const data = await lwRefreshWords();
+      if (!data) return showToast('Could not count words', true);
+      const parts = Object.entries(data.files).map(([f, n]) => `${f} ${n}`).join(' · ');
+      showToast(`${data.words} words — ${parts}`);
+    }
+
+    // ---- Problems ------------------------------------------------------
+    function lwSetProblemsFilter(kind) {
+      lwProblemsFilter = kind;
+      lwRenderProblems();
+    }
+
+    async function lwLoadProblems() {
+      try {
+        const res = await fetch('/api/latex/problems');
+        if (!res.ok) return false;
+        lwProblemsReport = await res.json();
+      } catch (_) { return false; }
+      lwRenderProblems();
+      return true;
+    }
+
+    function lwRenderProblems() {
+      const panel = document.getElementById('diagnosticsPanel');
+      const report = lwProblemsReport;
+      if (!panel || !report) return;
+      const chip = (kind, label, count) =>
+        `<button type="button" id="lwProblemsFilter-${kind}" onclick="lwSetProblemsFilter('${kind}')"
+          class="lw-chip ${lwProblemsFilter === kind ? 'lw-chip-on' : ''}">${label} ${count}</button>`;
+      const total = report.problems.length;
+      const head = `<div class="flex items-center gap-1.5 mb-1.5 sticky top-0 bg-slate-950 py-0.5">
+        <span class="text-slate-300 font-semibold mr-1">Problems</span>
+        ${chip('all', 'All', total)}${chip('error', '✗ Errors', report.errors)}${chip('warning', '⚠ Warnings', report.warnings)}${chip('badbox', '▭ Boxes', report.badboxes)}
+        <button type="button" onclick="lwLoadProblems()" class="ml-auto text-slate-400 hover:text-white" title="Reload from the compile log">↻</button></div>`;
+      const rows = report.problems
+        .filter(p => lwProblemsFilter === 'all' || p.severity === lwProblemsFilter)
+        .map(p => {
+          const color = p.severity === 'error' ? 'text-rose-400' : p.severity === 'warning' ? 'text-amber-300' : 'text-sky-300';
+          const icon = p.severity === 'error' ? '✗' : p.severity === 'warning' ? '⚠' : '▭';
+          const where = p.file ? `${escHtml(p.file)}:${p.line || '?'}` : `line ${p.line || '?'}`;
+          return `<button type="button" class="lw-problem-row ${color}"
+            onclick="lwJumpTo(${escHtml(JSON.stringify(p.file || ''))}, ${p.line || 1})">${icon} ${where} — ${escHtml(p.message)}</button>`;
+        }).join('');
+      const empty = !report.log_found
+        ? '<div class="text-slate-500">No compile log yet. Press Compile (Ctrl+S).</div>'
+        : (total ? '' : '<div class="text-emerald-400">✓ No problems in the last compile.</div>');
+      panel.innerHTML = head + lwSummary + rows + empty;
+    }
+
+    // ---- SyncTeX forward search (editor -> PDF); PDF -> editor is the double click ----
+    async function lwForwardSearch() {
+      if (!currentFile) return showToast('Open a .tex file first', true);
+      const res = await fetch('/api/latex/synctex-forward', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ file: currentFile, line: lwCursorLine(), column: 0 }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.available) return showToast(data.reason || 'SyncTeX is not available', true);
+      const wrap = document.querySelector(`#pdfCanvasContainer .pdf-page-wrap[data-page-num="${data.page}"]`);
+      if (!wrap) return showToast(`PDF page ${data.page} (the preview is not rendered)`);
+      const scale = parseFloat(wrap.dataset.fitScale || '1') || 1;
+      wrap.querySelectorAll('.lw-sync-mark').forEach(node => node.remove());
+      const mark = document.createElement('div');
+      mark.className = 'lw-sync-mark';
+      mark.style.left = `${Math.max(0, data.h * scale - 4)}px`;
+      mark.style.top = `${Math.max(0, (data.v - data.height) * scale - 2)}px`;
+      mark.style.width = `${Math.max(40, data.width * scale + 8)}px`;
+      mark.style.height = `${Math.max(14, data.height * scale + 4)}px`;
+      wrap.appendChild(mark);
+      const viewport = document.getElementById('pdfViewport');
+      viewport.scrollTop = Math.max(0, wrap.offsetTop + parseFloat(mark.style.top) - 90);
+      setTimeout(() => mark.remove(), 3500);
+      showToast(`PDF page ${data.page}`);
+    }
+
+    // ---- After a compile: problems, outline, words ------------------------
+    let lwSummary = '';
+
+    async function lwAfterCompile(summaryHtml) {
+      lwSummary = summaryHtml;
+      await lwLoadProblems();
+      lwRefresh();
+    }
+
+    function lwRefresh() {
+      clearTimeout(lwTimer);
+      lwTimer = setTimeout(() => {
+        if (!document.getElementById('lwOutlinePanel').classList.contains('hidden')) lwLoadOutline();
+        lwRefreshWords();
+        lwLoadRefs();
+      }, 300);
+    }
+
+    // ---- Auto-compile (off by default) ---------------------------------
+    function lwSetAutoCompile(on) {
+      lwSafeStorage('lwAutoCompile', on ? '1' : '0');
+      showToast(on ? 'Auto-compile on: compiles 2 s after you stop typing' : 'Auto-compile off');
+    }
+
+    function lwOnEdit() {
+      if (lwInSet || !currentFile || !document.getElementById('lwAutoCompile').checked) return;
+      clearTimeout(lwAutoTimer);
+      lwAutoTimer = setTimeout(function run() {
+        if (document.getElementById('compileStatusLabel').textContent === 'Compiling...') {
+          lwAutoTimer = setTimeout(run, 1000);
+          return;
+        }
+        saveAndCompile();
+      }, 2000);
+    }
+    window.lwOnEdit = lwOnEdit;
+
+    // ---- Completion: commands, environments, \ref and \cite keys ---------
+    const LW_COMMANDS = [
+      ['section', '\\section{${1}}'], ['subsection', '\\subsection{${1}}'], ['subsubsection', '\\subsubsection{${1}}'],
+      ['paragraph', '\\paragraph{${1}}'], ['textbf', '\\textbf{${1}}'], ['textit', '\\textit{${1}}'],
+      ['emph', '\\emph{${1}}'], ['texttt', '\\texttt{${1}}'], ['underline', '\\underline{${1}}'],
+      ['cite', '\\cite{${1}}'], ['citep', '\\citep{${1}}'], ['citet', '\\citet{${1}}'],
+      ['ref', '\\ref{${1}}'], ['eqref', '\\eqref{${1}}'], ['autoref', '\\autoref{${1}}'], ['cref', '\\cref{${1}}'],
+      ['label', '\\label{${1}}'], ['footnote', '\\footnote{${1}}'], ['caption', '\\caption{${1}}'],
+      ['includegraphics', '\\includegraphics[width=\\linewidth]{${1}}'], ['input', '\\input{${1}}'],
+      ['usepackage', '\\usepackage{${1}}'], ['newcommand', '\\newcommand{\\${1}}{${2}}'],
+      ['item', '\\item ${1}'], ['frac', '\\frac{${1}}{${2}}'], ['sqrt', '\\sqrt{${1}}'],
+      ['sum', '\\sum_{${1}}^{${2}}'], ['int', '\\int_{${1}}^{${2}}'], ['mathbf', '\\mathbf{${1}}'],
+      ['mathrm', '\\mathrm{${1}}'], ['mathcal', '\\mathcal{${1}}'], ['url', '\\url{${1}}'],
+      ['alpha', '\\alpha'], ['beta', '\\beta'], ['gamma', '\\gamma'], ['delta', '\\delta'],
+      ['lambda', '\\lambda'], ['sigma', '\\sigma'], ['theta', '\\theta'], ['times', '\\times'],
+      ['leq', '\\leq'], ['geq', '\\geq'], ['approx', '\\approx'], ['rightarrow', '\\rightarrow'],
+    ];
+    const LW_ENVS = {
+      figure: '[t]\n\t\\centering\n\t\\includegraphics[width=\\linewidth]{${1}}\n\t\\caption{${2}}\n\t\\label{fig:${3}}\n',
+      table: '[t]\n\t\\centering\n\t\\caption{${1}}\n\t\\label{tab:${2}}\n\t\\begin{tabular}{${3}}\n\t\t\\toprule\n\t\t${4}\n\t\t\\bottomrule\n\t\\end{tabular}\n',
+      equation: '\n\t${1}\n\t\\label{eq:${2}}\n', align: '\n\t${1}\n', itemize: '\n\t\\item ${1}\n',
+      enumerate: '\n\t\\item ${1}\n', abstract: '\n\t${1}\n', theorem: '\n\t${1}\n', lemma: '\n\t${1}\n',
+      proof: '\n\t${1}\n', minipage: '{0.48\\linewidth}\n\t${1}\n', tikzpicture: '\n\t${1}\n',
+      verbatim: '\n${1}\n', tabular: '{${1}}\n\t${2}\n',
+    };
+
+    // The text before the cursor decides what to offer.
+    function lwCompletionContext(before) {
+      let m = /\\[a-zA-Z]*cite[a-zA-Z]*\*?(?:\[[^\]]*\])*\{([^{}]*)$/.exec(before);
+      if (m) return { kind: 'cite', prefix: m[1].split(',').pop().trimStart(), from: before.length - m[1].split(',').pop().trimStart().length };
+      m = /\\(?:[a-zA-Z]*ref|eqref|autoref|cref|Cref|vref|pageref)\*?\{([^{}]*)$/.exec(before);
+      if (m) return { kind: 'ref', prefix: m[1], from: before.length - m[1].length };
+      m = /\\begin\{([a-zA-Z*]*)$/.exec(before);
+      if (m) return { kind: 'env', prefix: m[1], from: before.length - m[1].length };
+      m = /\\([a-zA-Z]*)$/.exec(before);
+      if (m) return { kind: 'cmd', prefix: m[1], from: before.length - m[1].length - 1 };
+      return null;
+    }
+
+    function lwCompleteOptions(ctx) {
+      if (!ctx) return [];
+      const starts = text => text.toLowerCase().startsWith(ctx.prefix.toLowerCase());
+      if (ctx.kind === 'cite') {
+        return lwRefs.cites.filter(c => starts(c.key) || c.title.toLowerCase().includes(ctx.prefix.toLowerCase()) && ctx.prefix.length > 2)
+          .map(c => ({ label: c.key, detail: `${c.author.split(' and ')[0]} ${c.year}`.trim(), info: c.title, type: 'constant', template: c.key }));
+      }
+      if (ctx.kind === 'ref') {
+        return lwRefs.labels.filter(l => starts(l.key))
+          .map(l => ({ label: l.key, detail: `${l.file}:${l.line}`, type: 'variable', template: l.key }));
+      }
+      if (ctx.kind === 'env') {
+        return Object.keys(LW_ENVS).filter(starts).map(name => ({
+          label: name, detail: 'environment', type: 'keyword',
+          template: `${name}}${LW_ENVS[name]}\\end{${name}}`,
+        }));
+      }
+      return LW_COMMANDS.filter(([name]) => starts(name)).map(([name, template]) => ({
+        label: `\\${name}`, detail: 'command', type: 'function', template,
+      }));
+    }
+    window.lwCompletionContext = lwCompletionContext;
+    window.lwCompleteOptions = lwCompleteOptions;
+    window.lwSetRefs = refs => { lwRefs = refs; };
+
+    async function lwLoadRefs() {
+      try {
+        const res = await fetch('/api/latex/completions');
+        if (res.ok) lwRefs = await res.json();
+      } catch (_) { /* completion keeps working with commands only */ }
+    }
+
+    // Opening a file refreshes outline, words and keys; the wrapper also tells edits from loads.
+    const lwOriginalSetEditorValue = window.setEditorValue;
+    window.setEditorValue = function(text) {
+      lwInSet = true;
+      try { lwOriginalSetEditorValue(text); } finally { lwInSet = false; }
+      lwRefresh();
+    };
+
+    document.getElementById('fallbackEditor').addEventListener('input', () => lwOnEdit());
+    document.getElementById('lwAutoCompile').checked = lwSafeStorage('lwAutoCompile') === '1';
+    document.addEventListener('keydown', e => {
+      if (e.ctrlKey && e.altKey && e.key.toLowerCase() === 'j') {
+        e.preventDefault();
+        lwForwardSearch();
+      }
+    });
   </script>
 
   <!-- Progressive enhancement: CodeMirror 6 (with LaTeX syntax highlighting) + PDF.js -->
@@ -6768,11 +7750,38 @@
       window.applyEditorTheme = () => window.cmView.dispatch({ effects: editorTheme.reconfigure(themeNow()) });
       window.cmView = new EditorView({
         doc: initial,
-        extensions: [basicSetup, editorTheme.of(themeNow()), StreamLanguage.define(stex)],
+        extensions: [basicSetup, EditorView.lineWrapping, editorTheme.of(themeNow()), StreamLanguage.define(stex)],
         parent: document.getElementById('editorHost'),
       });
     } catch (_) {
       // Offline mode: fallback textarea remains active seamlessly
+    }
+
+    try {
+      // lw: LaTeX completion and the auto-compile edit hook, added to the running editor.
+      const [{ autocompletion, snippet }, { EditorView: LwView }, { StateEffect }] = await Promise.all([
+        import('https://esm.sh/@codemirror/autocomplete@6.18.0'),
+        import('https://esm.sh/@codemirror/view@6'),
+        import('https://esm.sh/@codemirror/state@6'),
+      ]);
+      const lwSource = (context) => {
+        const line = context.state.doc.lineAt(context.pos);
+        const ctx = window.lwCompletionContext(line.text.slice(0, context.pos - line.from));
+        if (!ctx || (!context.explicit && ctx.kind === 'cmd' && !ctx.prefix)) return null;
+        const options = window.lwCompleteOptions(ctx).map(o => ({
+          label: o.label, detail: o.detail, info: o.info, type: o.type,
+          apply: (view, _c, from, to) => snippet(o.template)(view, null, from, to),
+        }));
+        return { from: line.from + ctx.from, options, validFor: /^[\w:.\-*\\]*$/ };
+      };
+      window.cmView.dispatch({
+        effects: StateEffect.appendConfig.of([
+          autocompletion({ override: [lwSource] }),
+          LwView.updateListener.of(update => { if (update.docChanged) window.lwOnEdit(); }),
+        ]),
+      });
+    } catch (_) {
+      // Offline: commands, \ref and \cite completion stay off; the rest of the editor works
     }
 
     try {

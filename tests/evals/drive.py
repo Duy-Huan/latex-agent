@@ -1,6 +1,6 @@
 """One chat or selection turn through LeafGit's own code, with the real `claude`.
 
-    python drive.py chat "/fix correct the typo"
+    python drive.py chat "correct the typo"
     python drive.py select main.tex 7 7 "make this shorter"
 
 Runs in the sandbox paper. The reply goes to .eval/reply.txt, so a task can grade it.
@@ -24,7 +24,7 @@ def main() -> None:
         mode, prompt = agent_runner.split_command(rest[0])
         before = chat_changes.snapshot(repo)
         reply = agent_runner.run_agent("claude", prompt, repo, mode=mode, timeout=280)
-        if mode == "fix":
+        if mode == "agent":
             change = chat_changes.record(repo, before)
             (out / "change.json").write_text(json.dumps(change, default=str), encoding="utf-8")
     else:

@@ -359,6 +359,25 @@ def editor_and_pdf(ui: UI, paths: Paths) -> None:
         ui.click("#btnCompile")
         ui.has("#compileStatusLabel", "Compiled in", 90)
         ui.shown("#pdfCanvasContainer canvas", 30)
+    with ui.case("Compile", "Recompile from scratch deletes the old build files, then compiles"):
+        (paper / "old-build.aux").write_text("stale", encoding="utf-8")
+        ui.click("#btnCompileMenu")
+        ui.shown("#compileDropdownMenu")
+        ui.click("#btnCompileScratch")
+        ui.api("POST", "/api/compile", 200, 90)
+        ui.has("#compileStatusLabel", "Compiled in", 90)
+        ui.until(lambda: not (paper / "old-build.aux").exists(), "the stale file is gone")
+        ui.gone("#compileDropdownMenu")
+    with ui.case("Compile", "Clear cached files deletes the build files and says which"):
+        (paper / "old-build.log").write_text("stale", encoding="utf-8")
+        ui.click("#btnCompileMenu")
+        ui.click("#btnClearCache")
+        ui.api("POST", "/api/clean", 200)
+        ui.toast("Cleared")
+        ui.has("#diagnosticsPanel", "old-build.log")
+        assert not (paper / "old-build.log").exists()
+        ui.click("#btnCompile")
+        ui.has("#compileStatusLabel", "Compiled in", 90)
     with ui.case("Compile", "Ctrl+S saves and compiles", listener="key: Ctrl+S saves and compiles"):
         ui.page.keyboard.press("Control+s")
         ui.api("PUT", "/api/files/content")
@@ -379,6 +398,94 @@ def editor_and_pdf(ui: UI, paths: Paths) -> None:
         ui.has("#pdfZoomLabel", "85%")
         ui.click(ui.on("changeZoom(0.15)"))
         ui.has("#pdfZoomLabel", "100%")
+    with ui.case("PDF", "typing a page number goes to that page"):
+        page_box = ui.page.locator("#pdfPageInput")
+        page_box.fill("1")
+        page_box.dispatch_event("change")
+        ui.true("document.getElementById('pdfPageInput').value === '1'")
+    label = lambda: ui.page.locator("#pdfZoomLabel").text_content() or ""  # noqa: E731
+    with ui.case("PDF", "the zoom list: a percentage, fit page and fit width"):
+        ui.page.select_option("#pdfZoomSelect", "2")
+        ui.has("#pdfZoomLabel", "200%")
+        ui.page.select_option("#pdfZoomSelect", "page")
+        ui.until(lambda: label() != "200%", "fit page changes the zoom")
+        ui.page.select_option("#pdfZoomSelect", "width")
+        ui.has("#pdfZoomLabel", "100%")
+        ui.shown("#pdfCanvasContainer canvas", 30)
+    with ui.case("PDF", "the zoom reaches 25% and 400%, no more"):
+        ui.page.select_option("#pdfZoomSelect", "0.25")
+        ui.click(ui.on("changeZoom(-0.15)"))
+        ui.has("#pdfZoomLabel", "25%")
+        ui.page.select_option("#pdfZoomSelect", "4")
+        ui.click(ui.on("changeZoom(0.15)"))
+        ui.has("#pdfZoomLabel", "400%")
+        ui.page.select_option("#pdfZoomSelect", "width")
+        ui.has("#pdfZoomLabel", "100%")
+    with ui.case(
+        "PDF",
+        "Ctrl + wheel zooms with the mouse",
+        listener="PDF: Ctrl + wheel zooms around the pointer",
+    ):
+        box = ui.page.locator("#pdfViewport").bounding_box()
+        assert box is not None
+        ui.page.mouse.move(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
+        ui.page.keyboard.down("Control")
+        for _ in range(3):
+            ui.page.mouse.wheel(0, -200)
+        ui.page.keyboard.up("Control")
+        ui.until(lambda: int(label().rstrip("%")) > 100, "the wheel zoomed in")
+        ui.page.keyboard.down("Control")
+        for _ in range(8):
+            ui.page.mouse.wheel(0, 300)
+        ui.page.keyboard.up("Control")
+        ui.until(lambda: int(label().rstrip("%")) < 100, "the wheel zoomed out")
+        ui.shown("#pdfCanvasContainer canvas", 30)
+    with ui.case(
+        "PDF",
+        "Ctrl +, - and 0 zoom while over the PDF",
+        listener="PDF: Ctrl +, - and 0 zoom while the pointer is over it",
+    ):
+        ui.page.select_option("#pdfZoomSelect", "width")
+        ui.has("#pdfZoomLabel", "100%")
+        ui.page.mouse.move(box["x"] + 40, box["y"] + 40)
+        ui.page.keyboard.press("Control+=")
+        ui.has("#pdfZoomLabel", "115%")
+        ui.page.keyboard.press("Control+-")
+        ui.page.keyboard.press("Control+-")
+        ui.has("#pdfZoomLabel", "85%")
+        ui.page.keyboard.press("Control+0")
+        ui.has("#pdfZoomLabel", "100%")
+    with ui.case("PDF", "the page number box and the previous and next buttons"):
+        ui.until(lambda: "/ " in (ui.page.locator("#pdfPageInfo").text_content() or ""), "count")
+        ui.click("#btnPdfNext")
+        ui.click("#btnPdfPrev")
+        ui.fill("#pdfPageInput", "1")
+        ui.page.locator("#pdfPageInput").press("Enter")
+        ui.page.locator("#pdfPageInput").blur()
+        ui.until(lambda: ui.page.locator("#pdfPageInput").input_value() == "1", "page 1")
+        assert ui.page.locator("#pdfDownloadBtn").get_attribute("download") == "paper.pdf"
+    with ui.case(
+        "PDF",
+        "scrolling updates the page number",
+        listener="PDF: scrolling updates the page number",
+    ):
+        ui.page.mouse.move(box["x"] + 60, box["y"] + 60)
+        ui.page.mouse.wheel(0, 400)
+        ui.until(lambda: ui.js("document.getElementById('pdfViewport').scrollTop") > 0, "scrolled")
+        ui.js("document.getElementById('pdfViewport').scrollTop = 0")
+    with ui.case(
+        "PDF",
+        "a fitted page follows the size of the pane",
+        listener="PDF: a fitted page follows the size of the pane",
+    ):
+        width = lambda: ui.js(  # noqa: E731
+            "document.querySelector('#pdfCanvasContainer canvas')?.getBoundingClientRect().width"
+        )
+        before = width()
+        ui.page.set_viewport_size({"width": 1100, "height": 800})
+        ui.until(lambda: width() != before, "the page was fitted again", 20)
+        ui.page.set_viewport_size({"width": 1600, "height": 950})
+        ui.until(lambda: abs(width() - before) < 2, "the page grew back", 20)
     with ui.case(
         "PDF", "double click jumps to the source", listener="PDF: double click jumps to the source"
     ):
@@ -406,11 +513,257 @@ def editor_and_pdf(ui: UI, paths: Paths) -> None:
     with ui.case("Layout", "drag the divider", listener="resizer: dragging resizes the PDF pane"):
         before = ui.page.locator("#pdfPane").bounding_box()["width"]
         box = ui.page.locator("#splitResizer").bounding_box()
-        ui.page.mouse.move(box["x"] + 1, box["y"] + 200)
+        ui.page.mouse.move(box["x"] + 1, box["y"] + 600)
         ui.page.mouse.down()
-        ui.page.mouse.move(box["x"] - 120, box["y"] + 200, steps=5)
+        ui.page.mouse.move(box["x"] - 120, box["y"] + 600, steps=5)
         ui.page.mouse.up()
         ui.until(lambda: ui.page.locator("#pdfPane").bounding_box()["width"] > before + 60, "wider")
+    with ui.case("Layout", "the split is remembered after a reload"):
+        share = ui.js("localStorage.getItem('leafgit_layout_pdf_share')")
+        assert share, "the PDF share was not stored"
+        ui.js("() => location.reload()")
+        ui.home()
+        assert ui.js("document.getElementById('pdfPane').style.width").endswith("%")
+    with ui.case(
+        "Layout",
+        "drag the file tree splitter",
+        listener="layout: dragging the file tree splitter resizes the tree",
+    ):
+        before = ui.page.locator("#layoutTree").bounding_box()["width"]
+        box = ui.page.locator("#layoutTreeSplitter").bounding_box()
+        ui.page.mouse.move(box["x"] + 2, box["y"] + 600)
+        ui.page.mouse.down()
+        ui.page.mouse.move(box["x"] + 122, box["y"] + 600, steps=5)
+        ui.page.mouse.up()
+        ui.until(
+            lambda: ui.page.locator("#layoutTree").bounding_box()["width"] > before + 60, "wider"
+        )
+        assert ui.js("localStorage.getItem('leafgit_layout_tree_w')")
+    with ui.case("Layout", "the tree toggle hides and shows the file tree"):
+        ui.click(ui.on("layoutToggleTree"))
+        ui.gone("#layoutTree")
+        ui.click(ui.on("layoutToggleTree"))
+        ui.shown("#layoutTree")
+    with ui.case(
+        "Layout",
+        "keys hide the rail and the file tree",
+        listener="layout: Ctrl+\\ hides the rail and Ctrl+B hides the file tree",
+    ):
+        ui.page.keyboard.press("Control+Backslash")
+        ui.gone("#layoutRail")
+        ui.page.keyboard.press("Control+Backslash")
+        ui.shown("#layoutRail")
+        ui.page.keyboard.press("Control+b")
+        ui.gone("#layoutTree")
+        ui.page.keyboard.press("Control+b")
+        ui.shown("#layoutTree")
+    with ui.case("Layout", "the rail toggle in the header hides the rail"):
+        ui.click(ui.on("layoutToggleRail"))
+        ui.gone("#layoutRail")
+        assert ui.js("localStorage.getItem('leafgit_layout_rail_hidden')") == "1"
+        ui.click(ui.on("layoutToggleRail"))
+        ui.shown("#layoutRail")
+    with ui.case("Layout", "view modes: LaTeX only, PDF only, both"):
+        ui.click("#layoutModeLatex")
+        ui.gone("#pdfPane")
+        ui.shown("#editorPane")
+        ui.click("#layoutModePdf")
+        ui.gone("#editorPane")
+        ui.shown("#pdfPane")
+        ui.shown("#pdfZoomLabel")
+        ui.click("#layoutModeBoth")
+        ui.shown("#editorPane")
+        ui.shown("#pdfPane")
+        assert ui.js("localStorage.getItem('leafgit_layout_mode')") == "both"
+    with ui.case("Layout", "the view mode is remembered after a reload"):
+        ui.click("#layoutModePdf")
+        ui.home()
+        ui.gone("#editorPane")
+        ui.click("#layoutModeBoth")
+    with ui.case(
+        "Layout",
+        "a group menu opens, closes on Escape and on a click outside",
+        listener="layout: Escape and a click outside close the rail group menu",
+    ):
+        ui.click("#layoutGroup-agents")
+        ui.shown("#tabBtnOrchestra")
+        ui.page.keyboard.press("Escape")
+        ui.gone("#tabBtnOrchestra")
+        ui.click("#layoutGroup-research")
+        ui.shown("#tabBtnBib")
+        ui.click("#layoutGroup-research")  # a second click closes it
+        ui.gone("#tabBtnBib")
+        ui.click("#layoutGroup-research")
+        ui.page.mouse.click(700, 400)
+        ui.gone("#tabBtnBib")
+    with ui.case("Layout", "the more menu holds accounts, palette and theme"):
+        ui.gone("#btnThemeToggle")
+        ui.click("#layoutMoreBtn")
+        ui.shown("#btnOpenAuthModal")
+        ui.page.keyboard.press("Escape")
+        ui.gone("#btnOpenAuthModal")
+        ui.click("#layoutMoreBtn")
+        ui.page.mouse.click(700, 500)
+        ui.gone("#btnThemeToggle")
+    with ui.case("Layout", "storage blocked: the layout still works"):
+        ui.js(
+            """() => { const get = Storage.prototype.getItem, set = Storage.prototype.setItem;
+            Storage.prototype.getItem = Storage.prototype.setItem = () => { throw new Error('blocked'); };
+            layoutSetMode('latex'); layoutToggleTree(); layoutToggleTree(); layoutSetMode('both');
+            Storage.prototype.getItem = get; Storage.prototype.setItem = set; }"""
+        )
+        ui.shown("#pdfPane")
+
+
+@flow
+def latex_workshop(ui: UI, paths: Paths) -> None:
+    original = (paths["paper"] / "main.tex").read_text(encoding="utf-8")
+
+    def edit() -> None:
+        ui.js(
+            """() => { if (window.cmView) window.cmView.dispatch({changes: {from: 0, insert: ' '}});
+            else { const ta = document.getElementById('fallbackEditor'); ta.value += ' ';
+              ta.dispatchEvent(new Event('input', {bubbles: true})); } }"""
+        )
+
+    with ui.case("Outline", "the button lists the sections"):
+        ui.click("#lwOutlineBtn")
+        ui.api("GET", "/api/latex/outline")
+        ui.shown("#lwOutlinePanel")
+        ui.has("#lwOutlineList", "Introduction")
+    with ui.case("Outline", "filters: labels and figures are empty, All shows the section"):
+        ui.click("#lwOutlineFilter-label")
+        ui.has("#lwOutlineList", "Nothing to show")
+        ui.click("#lwOutlineFilter-float")
+        ui.has("#lwOutlineList", "Nothing to show")
+        ui.click("#lwOutlineFilter-all")
+        ui.has("#lwOutlineList", "Introduction")
+        ui.click("#lwOutlineFilter-section")
+    with ui.case("Outline", "reload and click a row jumps to its line"):
+        ui.click(ui.on("lwLoadOutline()"))
+        ui.api("GET", "/api/latex/outline")
+        ui.click("#lwOutlineList button")
+        ui.true("lwCursorLine() === 6")
+    with ui.case("Outline", "the close button hides the panel"):
+        ui.click(ui.on("lwToggleOutline(false)"))
+        ui.gone("#lwOutlinePanel")
+    with ui.case("Words", "the button counts the prose"):
+        ui.click("#lwWordBtn")
+        ui.api("GET", "/api/latex/wordcount")
+        ui.toast("words")
+        ui.true("/Words: [1-9]/.test(document.getElementById('lwWordBtn').textContent)")
+
+    with ui.case("Problems", "a clean compile lists no errors"):
+        ui.click("#btnCompile")
+        ui.has("#compileStatusLabel", "Compiled in", 90)
+        ui.api("GET", "/api/latex/problems")
+        ui.has("#diagnosticsPanel", "Problems")
+        ui.has("#diagnosticsPanel", "Compiled successfully")
+    with ui.case("Problems", "an error is listed and a click jumps to its line", NO):
+        ui.js(
+            "t => window.setEditorValue(t)", original.replace("We study it here.", r"\nosuchmacro")
+        )
+        ui.click("#btnCompile")
+        ui.has("#compileStatusLabel", "Compile failed", 90)
+        ui.api("GET", "/api/latex/problems")
+        ui.has("#diagnosticsPanel", "Undefined control sequence")
+        open_file(ui, "refs.bib")
+        ui.click(".lw-problem-row.text-rose-400")
+        ui.has("#currentFileLabel", "main.tex")
+        ui.true("lwCursorLine() === 8")
+    with ui.case("Problems", "the filters and the reload button"):
+        ui.click("#lwProblemsFilter-warning")
+        ui.true(
+            "document.getElementById('lwProblemsFilter-warning').classList.contains('lw-chip-on')"
+        )
+        ui.click("#lwProblemsFilter-badbox")
+        ui.click("#lwProblemsFilter-error")
+        ui.has("#diagnosticsPanel", "Undefined control sequence")
+        ui.click("#lwProblemsFilter-all")
+        ui.click(ui.on("lwLoadProblems()"))
+        ui.api("GET", "/api/latex/problems")
+    with ui.case("Problems", "no compile log yet says so", STUB):
+        stub(
+            ui,
+            "**/api/latex/problems",
+            {"log_found": False, "problems": [], "errors": 0, "warnings": 0, "badboxes": 0},
+        )
+        ui.click(ui.on("lwLoadProblems()"))
+        ui.has("#diagnosticsPanel", "No compile log yet")
+        ui.page.unroute("**/api/latex/problems")
+    ui.js("t => window.setEditorValue(t)", original)
+    ui.click("#btnCompile")
+    ui.has("#compileStatusLabel", "Compiled in", 90)
+
+    with ui.case("SyncTeX", "the button shows the line in the PDF"):
+        ui.shown("#pdfCanvasContainer canvas", 30)
+        ui.click("#lwSyncBtn")
+        ui.api("POST", "/api/latex/synctex-forward")
+        ui.true(
+            "document.querySelector('.lw-sync-mark') !== null || window.__toasts.some(t => /PDF|synctex/i.test(t))"
+        )
+    with ui.case(
+        "SyncTeX", "Ctrl+Alt+J does the same", listener="key: Ctrl+Alt+J shows the line in the PDF"
+    ):
+        ui.page.keyboard.press("Control+Alt+j")
+        ui.api("POST", "/api/latex/synctex-forward")
+    with ui.case("SyncTeX", "an unavailable synctex is explained", NO):
+        stub(
+            ui,
+            "**/api/latex/synctex-forward",
+            {"available": False, "reason": "synctex is not installed (texlive-synctex)."},
+        )
+        ui.click("#lwSyncBtn")
+        ui.toast("synctex is not installed")
+        ui.page.unroute("**/api/latex/synctex-forward")
+
+    with ui.case("Completion", "commands, environments and keys are offered"):
+        ui.js("() => window.lwSetRefs({labels: [], cites: []})")
+        ui.js("() => lwLoadRefs()")
+        ui.api("GET", "/api/latex/completions")
+        ui.true(
+            r"window.lwCompleteOptions(window.lwCompletionContext('See \\cite{vas')).some(o => o.label === 'vaswani2017')"
+        )
+        ui.true(
+            r"window.lwCompleteOptions(window.lwCompletionContext('\\sec')).some(o => o.label === '\\section')"
+        )
+        ui.true(
+            r"window.lwCompleteOptions(window.lwCompletionContext('\\begin{fig')).some(o => o.label === 'figure')"
+        )
+        ui.true(
+            r"window.lwSetRefs({labels: [{key: 'sec:x', file: 'main.tex', line: 1}], cites: []}) || window.lwCompleteOptions(window.lwCompletionContext('\\ref{sec')).length === 1"
+        )
+        ui.true("window.lwCompletionContext('plain text') === null")
+    if ui.js("() => !!window.cmView"):
+        with ui.case("Completion", "typing \\cite{ opens the key list in the editor", STUB):
+            ui.js("() => lwLoadRefs()")
+            ui.click(".cm-content")
+            ui.page.keyboard.press("Control+End")
+            ui.page.keyboard.type(r"\cite{vas")
+            ui.shown(".cm-tooltip-autocomplete", 10)
+            ui.page.keyboard.press("Escape")
+            ui.js("t => window.setEditorValue(t)", original)
+
+    with ui.case("Auto-compile", "is off by default"):
+        ui.true("!document.getElementById('lwAutoCompile').checked")
+    with ui.case(
+        "Auto-compile",
+        "compiles after the editor changes once turned on",
+        listener="editor: typing schedules auto-compile",
+    ):
+        ui.click("#lwAutoCompile")
+        ui.toast("Auto-compile on")
+        edit()
+        ui.api("POST", "/api/compile", 200, 30)
+        ui.has("#compileStatusLabel", "Compiled in", 90)
+    with ui.case("Auto-compile", "turned off, a change compiles nothing", NO):
+        ui.click("#lwAutoCompile")
+        ui.toast("Auto-compile off")
+        before = len([r for r in ui.responses if r[1] == "/api/compile"])
+        edit()
+        ui.page.wait_for_timeout(3500)
+        assert len([r for r in ui.responses if r[1] == "/api/compile"]) == before
+    ui.js("t => window.setEditorValue(t)", original)
 
 
 @flow
@@ -553,6 +906,25 @@ def diff_and_stale(ui: UI, paths: Paths) -> None:
         ui.shown("#worktreeAlertPill", 20)
         ui.click("#worktreeAlertPill")
         ui.shown("#tabSync")
+
+
+@flow
+def vscode_card(ui: UI, paths: Paths) -> None:
+    tab(ui, "Sync")
+    with ui.case("VS Code", "the card names the package and links to it"):
+        ui.shown("#gitsyncVscodeCard")
+        ui.has("#gitsyncVscodeVersion", "v0.")
+        ui.true(
+            "document.getElementById('gitsyncVscodeDownload').getAttribute('href') === '/api/vscode/extension.vsix'"
+        )
+        ui.has("#gitsyncVscodeInstall", "code --install-extension leafgit-")
+    with ui.case("VS Code", "the open link is a vscode:// URL carrying this server"):
+        ui.true(
+            "document.getElementById('gitsyncVscodeOpen').href.startsWith('vscode://leafgit.leafgit/open?server=')"
+        )
+        ui.true(
+            "decodeURIComponent(document.getElementById('gitsyncVscodeOpen').href.split('server=')[1]) === location.origin"
+        )
 
 
 @flow
@@ -861,7 +1233,42 @@ def settings_remote(ui: UI, paths: Paths) -> None:
         ui.page.unroute("**/api/hosts")
         ui.page.unroute("**/api/hosts/pc/disconnect")
         ui.js("loadHosts()")
+    with ui.case("Remote", "New Project and Open Project can pick a server", STUB):
+        listed = ui.js("fetch('/api/hosts').then(r => r.json())")
+        for host in listed["remotes"]:
+            host.update(connected=True, url="http://127.0.0.1:1", version="0.0.1", error="")
+        stub(ui, "**/api/hosts", listed)
+        ui.js("loadHosts()")
+        ui.page.route(
+            "http://127.0.0.1:1/**",
+            lambda route: route.fulfill(status=200, content_type="text/html", body="<p>server</p>"),
+        )
+        settings(ui, "projects")
+        ui.has("#opWhere", "Server: pc")
+        ui.page.select_option("#opWhere", "pc")
+        ui.until(lambda: "127.0.0.1:1" in ui.page.url and "dialog=open" in ui.page.url, "server")
+        ui.home()
+        ui.js("openNewProject()")
+        ui.shown("#newProjectModal")
+        ui.has("#npWhere", "Server: pc")
+        ui.page.select_option("#npWhere", "pc")
+        ui.until(lambda: "127.0.0.1:1" in ui.page.url and "dialog=new" in ui.page.url, "server")
+        ui.page.unroute("http://127.0.0.1:1/**")
+        ui.page.unroute("**/api/hosts")
+        ui.home()
+    with ui.case("Remote", "a server's pages open the requested dialog"):
+        for dialog, shown in (("new", "#newProjectModal"), ("open", "#settings-projects")):
+            ui.page.goto(f"{ui.url}/?dialog={dialog}", referer="http://127.0.0.1:1/")
+            ui.shown(shown, 20)
+            ui.home()
+    with ui.case("Remote", "the Where list starts with this computer"):
+        ui.js("openNewProject()")
+        ui.shown("#newProjectModal")
+        ui.has("#npWhere", "This computer")
+        ui.click("#newProjectModal button:has-text('✕')")
     with ui.case("Remote", "remove asks first; refusing keeps it", NO):
+        settings(ui, "accounts")
+        settings(ui, "remote")
         ui.accept_dialogs = False
         ui.click('#remoteList button:has-text("Remove")')
         ui.has("#remoteList", "pc")
@@ -1064,11 +1471,11 @@ def chat(ui: UI, paths: Paths) -> None:
             prompts.nth(index).click()
             ui.until(lambda: ui.page.locator(composer).input_value(), "filled")
             ui.fill(composer, "")
-    with ui.case("Chat", "slash menu lists /ask and /fix; picking fills the composer"):
+    with ui.case("Chat", "slash menu lists /ask; picking fills the composer"):
         ui.fill(composer, "/")
         ui.shown('#slashCommandMenu [data-slash-cmd="/ask"]')
-        ui.click('#slashCommandMenu [data-slash-cmd="/fix"]')
-        ui.true("document.getElementById('chatComposerInput').value === '/fix '")
+        ui.click('#slashCommandMenu [data-slash-cmd="/ask"]')
+        ui.true("document.getElementById('chatComposerInput').value === '/ask '")
     with ui.case("Chat", "the / button opens the menu; Escape closes it"):
         ui.fill(composer, "")
         ui.click("#btnSlashPalette")
@@ -1099,9 +1506,9 @@ def chat(ui: UI, paths: Paths) -> None:
             "reply",
             40,
         )
-    with ui.case("Chat", "/fix shows what changed and keeps unsaved typing"):
+    with ui.case("Chat", "an agent turn shows what changed and keeps unsaved typing"):
         ui.js("window.setEditorValue(window.getEditorValue() + '% unsaved before fix\\n')")
-        send("/fix add a comment")
+        send("add a comment")
         ui.shown('[onclick^="undoChatChange"]', 40)
         ui.has("#agentChatTimeline", "main.tex")
         text = (paper / "main.tex").read_text("utf-8")
@@ -1112,9 +1519,19 @@ def chat(ui: UI, paths: Paths) -> None:
         ui.until(
             lambda: "fixed by fake agent" not in (paper / "main.tex").read_text("utf-8"), "undone"
         )
-    with ui.case("Chat", "/fix without words is refused", NO):
-        send("/fix")
+    with ui.case("Chat", "/ask without words is refused", NO):
+        send("/ask")
         ui.has("#agentChatTimeline", "Write what you want", 40)
+    with ui.case("Chat", "a command of the CLI terminal is refused in the chat", NO):
+        send("/remote-control")
+        ui.has("#agentChatTimeline", "only works in a live terminal", 40)
+    with ui.case("Chat", "picking a terminal command in the menu sends nothing", NO):
+        ui.fill("#chatComposerInput", "/rem")
+        ui.click('#slashCommandMenu [data-slash-cmd="/remote-control"]')
+        ui.toast("runs in the CLI Terminal")
+        ui.until(
+            lambda: ui.page.locator("#chatComposerInput").input_value() == "", "composer empty"
+        )
     with ui.case("Chat", "an agent failure appears in the chat", NO):
         send("boom")
         ui.has("#agentChatTimeline", "fake agent failure", 40)
@@ -1511,7 +1928,7 @@ def orchestra(ui: UI, paths: Paths) -> None:
         ui.click("#btnExportRebuttal")
         ui.toast("Exported")
         ui.shown("#rebuttalExportPreview")
-    with ui.case("Reviews", "Auto-Fix sends a /fix request to the chat"):
+    with ui.case("Reviews", "Auto-Fix sends a revision request to the chat"):
         ui.click('#revisionMatrixBody [onclick^="autoFixReviewItem"]')
         ui.shown("#tabAgents")
         ui.api("POST", "/api/remote-sync/dispatch", 200, 30)
@@ -1566,6 +1983,42 @@ def notebooklm(ui: UI, paths: Paths) -> None:
         ui.gone("#nlmQaHistory .nlm-dots", 20)
         ui.has("#nlmQaHistory", "slow question?")
         ui.page.unroute("**/api/notebooklm/query")
+    with ui.case("NotebookLM", "a question asked again shows its answer where it was typed", STUB):
+        old = {
+            "question": "repeat me?",
+            "answer": "old answer",
+            "citations": [],
+            "cached": False,
+            "notebook_id": "n",
+            "backend": "notebooklm-py",
+            "degraded": "",
+            "timestamp": "2026-01-01T00:00:00+00:00",
+        }
+        status = ui.js("fetch('/api/notebooklm/status').then(r => r.json())")
+        status["recent_qa"] = [old]
+        stub(ui, "**/api/notebooklm/status", status)
+        # The history already holds this question; the new answer carries a newer timestamp
+        stub(
+            ui,
+            "**/api/notebooklm/query",
+            {
+                **old,
+                "answer": "fresh answer",
+                "cached": True,
+                "timestamp": "2026-01-03T00:00:00+00:00",
+            },
+        )
+        ui.fill("#nlmQueryInput", "repeat me?")
+        ui.click("#btnNlmAsk")
+        ui.until(
+            lambda: (
+                "fresh answer"
+                in (ui.page.locator("#nlmQaHistory [data-nlm-pending]").last.text_content() or "")
+            ),
+            "the repeated question shows its fresh answer at the end",
+        )
+        ui.page.unroute("**/api/notebooklm/query")
+        ui.page.unroute("**/api/notebooklm/status")
     with ui.case("NotebookLM", "a failed question shows why and can be tried again", STUB):
         stub(ui, "**/api/notebooklm/query", {"detail": "NotebookLM is busy"}, 502)
         ui.fill("#nlmQueryInput", "will fail?")
@@ -1712,3 +2165,58 @@ def tickets(ui: UI, paths: Paths) -> None:
         submit_fix()
         ui.click('[onclick^="approveIssue()"]')
         ui.api("POST", "/api/issues/.*/approve")
+
+
+@flow
+def tikz_editor(ui: UI, paths: Paths) -> None:
+    main = paths["paper"] / "main.tex"
+    original = main.read_text("utf-8")
+    block = "\\begin{tikzpicture}\n\\draw[->] (0,0) -- (2,0);\n\\end{tikzpicture}"
+    main.write_text(original + "\n" + block + "\n", "utf-8")  # on disk: a reload cannot undo it
+    open_file(ui, "refs.bib")  # leave main.tex first so that opening it reads the new text
+    open_file(ui, "main.tex")
+    ui.true("window.getEditorValue().includes('tikzpicture')")
+    with ui.case("TikZ", "the editor finds the block and previews it"):
+        ui.click("#btnTikz")
+        ui.shown("#tikzModal")
+        ui.api("POST", "/api/tikz/blocks")
+        ui.has("#tikzBlockSelect", "tikzpicture")
+        ui.api("POST", "/api/tikz/render", 200, 60)
+        ui.has("#tikzStatus", "Preview ✓", 60)
+        ui.shown("#tikzPreview")
+    with ui.case("TikZ", "typing renders again after a pause"):
+        ui.fill("#tikzCode", block.replace("(2,0)", "(3,1)"))
+        ui.api("POST", "/api/tikz/render", 200, 60)
+        ui.has("#tikzStatus", "Preview ✓", 60)
+    with ui.case("TikZ", "a palette snippet is added to the code"):
+        ui.click("#tikzSnippet1")
+        ui.true("document.getElementById('tikzCode').value.includes('circle')")
+    with ui.case("TikZ", "a broken block shows the LaTeX error", NO):
+        ui.fill("#tikzCode", "\\begin{tikzpicture}\\undefinedmacro\\end{tikzpicture}")
+        ui.click(ui.on("tikzRenderNow()"))
+        ui.has("#tikzErrors", "Undefined control sequence", 60)
+        ui.has("#tikzStatus", "failed")
+    with ui.case("TikZ", "a new block starts from a template"):
+        ui.page.locator("#tikzBlockSelect").select_option("new")
+        ui.true("document.getElementById('tikzCode').value.includes('\\\\node')")
+        ui.has("#tikzInsertBtn", "Insert into document")
+        ui.has("#tikzStatus", "Preview ✓", 60)
+    with ui.case("TikZ", "Replace puts the edited block back into the document"):
+        ui.page.locator("#tikzBlockSelect").select_option("0")
+        ui.fill("#tikzCode", block.replace("(2,0)", "(5,5)"))
+        ui.click(ui.on("tikzInsert()"))
+        ui.gone("#tikzModal")
+        ui.true("window.getEditorValue().includes('(5,5)')")
+        ui.toast("TikZ block replaced")
+    with ui.case("TikZ", "an empty block is not inserted", NO):
+        ui.click("#btnTikz")
+        ui.shown("#tikzModal")
+        ui.fill("#tikzCode", "  ")
+        ui.click(ui.on("tikzInsert()"))
+        ui.toast("Nothing to insert")
+    with ui.case("TikZ", "the ✕ button closes the editor"):
+        ui.click(ui.on("tikzClose()"))
+        ui.gone("#tikzModal")
+    main.write_text(original, "utf-8")
+    open_file(ui, "refs.bib")
+    open_file(ui, "main.tex")

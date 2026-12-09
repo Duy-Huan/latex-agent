@@ -140,3 +140,188 @@ def test_each_warning_is_reported_once(tmp_path: Path, monkeypatch: pytest.Monke
     monkeypatch.setattr(subprocess, "run", fake_run)
     result = LatexCompiler().compile(project_dir=tmp_path, main_tex="main.tex", engine="pdflatex")
     assert [w.line for w in result.warnings] == [5]
+
+
+def _git(repo: Path, *args: str) -> None:
+    subprocess.run(
+        ["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid", *args],
+        cwd=repo,
+        check=True,
+        capture_output=True,
+    )
+
+
+def test_clean_build_files_deletes_only_untracked_build_outputs(tmp_path: Path) -> None:
+    from leafgit.compiler import clean_build_files
+
+    repo = tmp_path / "paper"
+    (repo / "sections").mkdir(parents=True)
+    (repo / "figs").mkdir()
+    (repo / "others").mkdir()
+    (repo / ".git-like").mkdir()
+    (repo / "main.tex").write_text("\\includegraphics{figs/plot.pdf}\n", encoding="utf-8")
+    (repo / "refs.bib").write_text("@misc{a, title={x}}\n", encoding="utf-8")
+    (repo / "tracked.aux").write_text("committed", encoding="utf-8")
+    (repo / "figs" / "plot.tex").write_text("standalone", encoding="utf-8")
+    (repo / "figs" / "plot.pdf").write_text("figure", encoding="utf-8")  # included: kept
+    (repo / "other.tex").write_text("x", encoding="utf-8")
+    _git(repo, "init", "-q", "-b", "main")
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-qm", "base")
+    stale = {
+        "main.aux": "a",
+        "main.bbl": "bbl",
+        "main.blg": "b",
+        "main.log": "l",
+        "main.synctex.gz": "s",
+        "main.pdf": "pdf",
+        "sections/part.aux": "a",
+        "other.pdf": "built",  # a sibling .tex, not included anywhere
+    }
+    for name, text in stale.items():
+        (repo / name).write_text(text, encoding="utf-8")
+    (repo / "others" / "keep.aux").write_text("data", encoding="utf-8")
+    (repo / "notes.pdf").write_text("no sibling tex", encoding="utf-8")
+    (repo / "_minted-main").mkdir()
+    (repo / "_minted-main" / "x.pyg").write_text("cache", encoding="utf-8")
+    (repo / "link.aux").symlink_to(repo / "refs.bib")
+    (repo / "adir.aux").mkdir()  # a folder named like a build file
+
+    done = clean_build_files(repo)
+
+    assert set(done["removed"]) == {*stale, "_minted-main/"}  # type: ignore[call-overload]
+    assert done["count"] == len(stale) + 1 and done["bytes"] > 0
+    for kept in (
+        "tracked.aux",
+        "figs/plot.pdf",
+        "others/keep.aux",
+        "notes.pdf",
+        "refs.bib",
+        "main.tex",
+        "link.aux",
+    ):
+        assert (repo / kept).exists(), kept
+    assert (repo / "adir.aux").is_dir()
+
+
+def test_clean_build_files_keeps_bbl_without_bib_and_works_outside_git(tmp_path: Path) -> None:
+    from leafgit.compiler import clean_build_files
+
+    (tmp_path / "main.tex").write_text("x", encoding="utf-8")
+    (tmp_path / "main.bbl").write_text("the only bibliography", encoding="utf-8")
+    (tmp_path / "main.aux").write_text("a", encoding="utf-8")
+    done = clean_build_files(tmp_path)  # not a Git repository: nothing is tracked
+    assert done["removed"] == ["main.aux"]
+    assert (tmp_path / "main.bbl").exists()
+
+
+def test_clean_build_files_survives_a_missing_git(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from leafgit import compiler
+
+    (tmp_path / "main.aux").write_text("a", encoding="utf-8")
+
+    def boom(*_a: object, **_k: object) -> None:
+        raise OSError("no git")
+
+    monkeypatch.setattr(compiler.subprocess, "run", boom)
+    assert compiler.clean_build_files(tmp_path)["removed"] == ["main.aux"]
+
+
+def test_compile_clean_runs_the_clean_first(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (tmp_path / "main.tex").write_text("\\documentclass{article}", encoding="utf-8")
+    (tmp_path / "main.aux").write_text("stale", encoding="utf-8")
+    seen: list[bool] = []
+
+    def fake_run(cmd: list[str], **kwargs: object) -> MagicMock:
+        if cmd[0] == "git":  # `git ls-files` fails (not a repository): nothing is tracked
+            return MagicMock(returncode=128, stdout=b"")
+        seen.append((tmp_path / "main.aux").exists())
+        (tmp_path / "main.pdf").write_bytes(b"%PDF")
+        return MagicMock(returncode=0, stdout="", stderr="")
+
+    monkeypatch.setattr(subprocess, "run", fake_run)
+    result = LatexCompiler().compile(tmp_path, clean=True)
+    assert result.success and seen == [False]
+
+
+def test_compile_writes_everything_into_build(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from leafgit.compiler import build_dir, log_path_for, pdf_path_for
+
+    (tmp_path / "sections").mkdir()
+    (tmp_path / "sections" / "a.tex").write_text("a", encoding="utf-8")
+    (tmp_path / "others").mkdir()
+    (tmp_path / "others" / "x.tex").write_text("x", encoding="utf-8")
+    (tmp_path / "paper").mkdir()
+    (tmp_path / "paper" / "main.tex").write_text("\\documentclass{article}", encoding="utf-8")
+    seen: list[list[str]] = []
+
+    def fake_run(cmd: list[str], **kwargs: object) -> subprocess.CompletedProcess[str]:
+        seen.append(cmd)
+        (tmp_path / "build" / "main.pdf").write_bytes(b"%PDF-1.4\n")
+        return subprocess.CompletedProcess(args=cmd, returncode=0, stdout="", stderr="")
+
+    monkeypatch.setattr(subprocess, "run", fake_run)
+
+    res = LatexCompiler().compile(tmp_path, main_tex="paper/main.tex", engine="pdflatex")
+
+    assert res.success and res.pdf_path == str(tmp_path / "build" / "main.pdf")
+    assert "-output-directory=build" in seen[0]
+    assert (tmp_path / "build" / "sections").is_dir()  # \include writes sections/a.aux there
+    assert not (tmp_path / "build" / "others").exists()
+    assert build_dir(tmp_path) == tmp_path / "build"
+    assert pdf_path_for(tmp_path, "paper/main.tex") == tmp_path / "build" / "main.pdf"
+    assert log_path_for(tmp_path, "paper/main.tex") == tmp_path / "build" / "main.log"
+    # With nothing built yet the path is still in build/
+    assert pdf_path_for(tmp_path, "other.tex") == tmp_path / "build" / "other.pdf"
+
+
+def test_compile_uses_outdir_with_latexmk_and_reads_an_older_build(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from leafgit.compiler import pdf_path_for
+
+    (tmp_path / "main.tex").write_text("x", encoding="utf-8")
+    (tmp_path / "main.pdf").write_bytes(b"old")  # built by an earlier release, beside the sources
+    assert pdf_path_for(tmp_path, "main.tex") == tmp_path / "main.pdf"
+    seen: list[list[str]] = []
+
+    def fake_run(cmd: list[str], **kwargs: object) -> subprocess.CompletedProcess[str]:
+        seen.append(cmd)
+        return subprocess.CompletedProcess(args=cmd, returncode=0, stdout="", stderr="")
+
+    monkeypatch.setattr(subprocess, "run", fake_run)
+    LatexCompiler().compile(tmp_path, engine="latexmk")
+    assert "-outdir=build" in seen[0]
+
+
+def test_clean_build_files_empties_build_but_keeps_tracked_files(tmp_path: Path) -> None:
+    from leafgit.compiler import clean_build_files
+
+    repo = tmp_path / "paper"
+    (repo / "build" / "sections").mkdir(parents=True)
+    (repo / "build" / "kept").mkdir()
+    (repo / "main.tex").write_text("x", encoding="utf-8")
+    (repo / "build" / "kept" / "note.txt").write_text("tracked", encoding="utf-8")
+    _git(repo, "init", "-q", "-b", "main")
+    _git(repo, "add", "-f", "-A")
+    _git(repo, "commit", "-qm", "base")
+    (repo / "build" / "main.pdf").write_text("pdf", encoding="utf-8")
+    (repo / "build" / "sections" / "a.aux").write_text("aux", encoding="utf-8")
+
+    done = clean_build_files(repo)
+
+    assert set(done["removed"]) == {"build/main.pdf", "build/sections/a.aux"}  # type: ignore[call-overload]
+    assert (repo / "build" / "kept" / "note.txt").exists()
+    assert not (repo / "build" / "sections").exists()
+    # A tidy build folder goes away completely
+    (repo / "build" / "kept" / "note.txt").unlink()
+    _git(repo, "rm", "-q", "--cached", "build/kept/note.txt")
+    (repo / "build" / "x.log").write_text("l", encoding="utf-8")
+    assert clean_build_files(repo)["count"] == 1
+    assert not (repo / "build").exists()

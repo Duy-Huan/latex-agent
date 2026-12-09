@@ -68,6 +68,8 @@ Ba giao diện dùng chung các module nghiệp vụ; logic không viết riêng
 | MCP server | `leafgit/mcp_server.py` | stdio, SSE (`/mcp/sse`), Streamable HTTP (`/mcp`, `/mcp/http`). Tool chạy trong thread, khóa theo project. |
 | Web IDE + API | `leafgit/web/app.py`, `web/static/index.html` | Giao diện một file, không có bước build; WebSocket `/ws/events`, `/ws/pty`. |
 
+Bố cục vỏ (`index.html`, mọi định danh có tiền tố `layout`): thanh trái `#layoutRail` cố định, `body` chừa chỗ bằng `padding-left`; các tab liên quan gộp thành menu (`data-layout-flyout`), nút `#tabBtn*` giữ nguyên id nên `switchTab` không đổi. Trong tab IDE, `#layoutIdeBar` (nút cây tệp + chuyển chế độ `data-layout-mode` = `latex|both|pdf` trên `#tabIde`) nằm trên `#layoutIdeRow` chứa cây tệp (`#layoutTree`, rộng bằng biến CSS `--layout-tree-w`, kéo bằng `#layoutTreeSplitter`), trình soạn thảo và PDF (rộng theo tỉ lệ phần trăm). Trạng thái lưu ở `localStorage` khóa `leafgit_layout_*` (`rail_hidden`, `tree_hidden`, `tree_w`, `pdf_share`, `mode`), mọi truy cập bọc `try/catch`. Phím tắt: `Ctrl+\` rail, `Ctrl+B` cây tệp.
+
 ### 2.3. Các module nghiệp vụ (`leafgit/`)
 
 | Nhóm | Module | Việc làm |
@@ -75,7 +77,7 @@ Ba giao diện dùng chung các module nghiệp vụ; logic không viết riêng
 | Đồng bộ | `sync_engine.py` | Merge 3 chiều Git ↔ Overleaf, auto-sync |
 | | `overleaf_wrapper.py` | Gọi `overleaf-cli`; quy định file nào được đi Overleaf |
 | | `git_ops.py` | Thao tác Git; `commit(paths)` chọn file, `remote_state()` đếm commit chưa đẩy/chưa kéo (không dùng mạng), `publish()` đẩy nhánh lên `origin` (không force, không hỏi mật khẩu, che mật khẩu trong lỗi). Front end: `lgit git commit/push`, `/api/git/commit` (`paths`, `push` mặc định false), `/api/git/push`. Công cụ MCP `git_commit_and_push` vẫn như cũ |
-| | `chat_changes.py`, `memory_view.py` | Diff Approve/Reject của `/fix` trong chat; tổng quan `.agents/` cho `lgit memory` và tab Memory |
+| | `chat_changes.py`, `memory_view.py` | Diff và Undo của lượt agent trong chat; tổng quan `.agents/` cho `lgit memory` và tab Memory |
 | | `tests/qa/`, `tests/evals/` | Ma trận kiểm thử đo độ bao phủ bằng cách chạy (CLI, HTTP/MCP, Playwright) và agent eval bằng coder_eval; CI: `test-matrix`, `agent-evals` |
 | Dự án | `registry.py` | Danh sách project của máy này |
 | | `links.py` | Chọn và khóa project Overleaf, notebook |
@@ -86,6 +88,7 @@ Ba giao diện dùng chung các module nghiệp vụ; logic không viết riêng
 | Viết bài | `compiler.py`, `synctex_mapper.py` | Biên dịch, ánh xạ PDF ↔ nguồn |
 | | `scoped_edit.py`, `diff_hunks.py` | Sửa trong phạm vi đã chọn, diff từng đoạn |
 | | `agent_runner.py` | Web UI chạy `claude`/`agy`/`codex` một lượt (chat, sửa đoạn bôi đen); khi sửa đoạn chọn, `claude` không có công cụ và file chỉ đổi sau khi tác giả duyệt |
+| | `latex_tools.py` | Kiểu LaTeX Workshop: outline, vấn đề từ log biên dịch, đếm từ, khóa `\ref`/`\cite`, SyncTeX xuôi |
 | | `bib_manager.py` | BibTeX, tra cứu Scholar |
 | | `skills_manager.py` | Quy tắc viết theo repo, hình TikZ |
 | | `reviews_manager.py` | Ý kiến reviewer, bảng giải trình |
@@ -97,10 +100,15 @@ Ba giao diện dùng chung các module nghiệp vụ; logic không viết riêng
 | | `issues.py` | Revision Ticket: file, trạng thái, khóa conflict, xuất rebuttal |
 | | `remote.py` | Server từ xa: quét mạng, đường hầm SSH, token, `lgit serve`/`connect` |
 | | `relay.py`, `web/hosts.py` | Cổng trung chuyển trên laptop; API `/api/hosts` dùng chung với app |
+| | `scm.py`, `github_repo.py`, `web/scm_routes.py` | Cho extension VS Code: file/diff/lịch sử/nhánh theo ref (`/api/scm/*`), repo/issue/PR qua `gh` của người dùng (`/api/github/*`, `gh` đã đăng nhập, không lưu token) |
+| | `vsix.py`, `vscode-extension/` | Extension JavaScript thuần; server tự đóng gói `.vsix` bằng zip (`/api/vscode/*`), không cần vsce hay mạng |
+| | `tikz.py` | Tìm khối `tikzpicture`/`tikzcd`/pgfplots trong một `.tex`; biên dịch riêng một khối ra PNG để xem trước (route `/api/tikz/blocks`, `/api/tikz/render`; giao diện trong khối `TIKZ AREA` của `index.html`) |
 | | `export.py` | Đóng gói zip để tải tay lên Overleaf; đọc tài liệu tham khảo cục bộ khi NotebookLM hỏng |
 | Agent | `agent_sessions.py` | Nhật ký phiên làm việc |
 | | `remote_bridge.py`, `orca_pool.py`, `model_pool.py` | Kết nối phiên agent bên ngoài, danh sách model |
 | Nền | `event_bus.py`, `fsutil.py` | Sự kiện, khóa file, ghi file nguyên tử |
+
+`tikz.py` chạy `pdflatex -no-shell-escape` và `pdftoppm` bằng danh sách đối số (không qua shell), trong thư mục tạm luôn bị xóa, hạn 30 giây, tối đa 2 lần biên dịch song song, mã tối đa 200.000 ký tự. Không có công cụ MCP: bản xem trước chỉ dành cho người dùng Web IDE và không ghi vào repo.
 
 `remote_bridge.py` và `orca_pool.py` chứa các script độc lập dưới dạng chuỗi, được ghi ra nơi khác để chạy.
 
@@ -194,7 +202,7 @@ Laptop: `trình duyệt → relay 127.0.0.1:880x → ssh -L → LeafGit trên PC
 
 | Nhóm | Tool |
 |---|---|
-| Dự án và file | `list_projects`, `switch_project`, `read_latex_file`, `write_latex_file`, `grep_project`, `compile_project`, `check_repo_layout`, `init_repo_layout` |
+| Dự án và file | `list_projects`, `switch_project`, `read_latex_file`, `write_latex_file`, `grep_project`, `compile_project`, `check_repo_layout`, `init_repo_layout`, `latex_outline`, `latex_problems`, `latex_word_count` |
 | Git và Overleaf | `git_status_and_diff`, `git_commit_and_push`, `git_worktrees_status`, `sync_3way`, `sync_pull_overleaf`, `sync_push_overleaf`, `daemon_sync_once`, `check_worktree_parity` |
 | Sửa có phạm vi | `get_scoped_edit_task`, `apply_scoped_edit` |
 | Tài liệu tham khảo | `list_references`, `normalize_references`, `enrich_bib_metadata`, `verify_citations`, `read_cited_paper` |
@@ -235,6 +243,8 @@ Ngoài skill theo từng repo (`skills/`), gói có 6 skill chung cho agent vi�
 
 ### 6.3. Web và MCP
 
+- Extension VS Code (`vscode-extension/`) chỉ gọi `/api/*` của server, token trong SecretStorage (header `x-leafgit-token`). `/api/scm/*` nhận ref và đường dẫn từ client nên kiểm: ref phải trỏ tới commit và không bắt đầu bằng `-`, đường dẫn nằm trong repo và ngoài `.git`. Route chỉ có đọc, đổi/tạo nhánh và tạo issue/PR; không có hủy thay đổi, xóa, `push --force`, và không có công cụ MCP tương ứng. Tạo issue/PR công khai văn bản nên extension hỏi xác nhận trước.
+
 - `LEAFGIT_AUTH_TOKEN` (nếu đặt) bảo vệ `/api/*`, `/mcp`, `/mcp/*`; WebSocket tự kiểm tra token và `Origin`.
 - Yêu cầu thay đổi dữ liệu từ origin khác bị từ chối. Không có token thì tên host lạ bị từ chối (`LEAFGIT_ALLOWED_HOSTS`).
 - Khóa liên kết là rào chống làm nhầm, **không phải phân quyền**: tiến trình ghi được file của bạn hoặc gọi được Web API vẫn mở khóa được.
@@ -273,3 +283,15 @@ Ngoài skill theo từng repo (`skills/`), gói có 6 skill chung cho agent vi�
 - Gói dựng cho Fedora 45. Nâng toolbox lên Fedora mới thì cần kiểm tra lại phụ thuộc.
 - Server không tự bật sau khi khởi động lại máy.
 - Sự kiện thời gian thực chỉ phát trong cùng tiến trình: thao tác từ CLI hay MCP stdio được ghi vào `events.jsonl` nhưng không đẩy lên Web UI đang mở.
+
+## 10. Công cụ soạn thảo kiểu LaTeX Workshop
+
+`latex_tools.py` chỉ đọc (không ghi file nào, không gọi mạng). Ba bề mặt dùng chung:
+
+- Web: `GET /api/latex/outline|problems|wordcount|completions`, `POST /api/latex/synctex-forward`. CLI: `lgit latex outline|problems|wordcount`. MCP chỉ có ba tool đọc `latex_outline`, `latex_problems`, `latex_word_count`.
+- **Outline**: theo `\input`/`\include`/`\subfile` từ file chính (tối đa 200 file, không ra ngoài repo, bỏ thư mục `IGNORED_DIRS`), lấy `\section`…`\paragraph`, hình, bảng (kèm `\caption`) và `\label`, kèm file:dòng. Đọc file đã lưu, không đọc bản chưa lưu trong editor.
+- **Problems**: `parse_problems` đọc `.log` của lần biên dịch cuối, theo dõi ngăn xếp `(file` để gán file cho cảnh báo (heuristic, vì log ngắt dòng ở 79 ký tự), gom lỗi `file:line:` và `!`, cảnh báo (kể cả dòng nối `(pkg)`) và hộp tràn/thiếu. Bản cũ `compiler.parse_latex_log` vẫn dùng cho kết quả `/api/compile`.
+- **SyncTeX xuôi** chạy `synctex view`; thiếu `synctex`, thiếu PDF hay không có vị trí thì trả `available: false` kèm lý do, giao diện chỉ hiện thông báo. SyncTeX ngược là nháy đúp PDF (`/api/ide/resolve-selection`, có sẵn).
+- **Gợi ý**: lệnh, môi trường và khóa `\ref`/`\cite` ở phía trình duyệt (`lwCompletionContext`, `lwCompleteOptions`); khóa lấy từ `/api/latex/completions`. Phần gắn vào CodeMirror cần `@codemirror/autocomplete` từ CDN; offline thì editor vẫn chạy, chỉ không có gợi ý.
+- **Tự biên dịch khi sửa** mặc định tắt, nhớ trong `localStorage` của trình duyệt; bật thì 2 giây sau lần sửa cuối gọi lại luồng lưu + biên dịch như `Ctrl+S`.
+- **Đếm từ** tự cài (`method: builtin`): bỏ phần trước `\begin{document}`, chú thích, toán, môi trường toán/verbatim, tham số của `\cite`/`\ref`/`\label`…; đây là số gần đúng, không phải `texcount`.
