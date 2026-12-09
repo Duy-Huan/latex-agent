@@ -359,6 +359,25 @@ def editor_and_pdf(ui: UI, paths: Paths) -> None:
         ui.click("#btnCompile")
         ui.has("#compileStatusLabel", "Compiled in", 90)
         ui.shown("#pdfCanvasContainer canvas", 30)
+    with ui.case("Compile", "Recompile from scratch deletes the old build files, then compiles"):
+        (paper / "old-build.aux").write_text("stale", encoding="utf-8")
+        ui.click("#btnCompileMenu")
+        ui.shown("#compileDropdownMenu")
+        ui.click("#btnCompileScratch")
+        ui.api("POST", "/api/compile", 200, 90)
+        ui.has("#compileStatusLabel", "Compiled in", 90)
+        ui.until(lambda: not (paper / "old-build.aux").exists(), "the stale file is gone")
+        ui.gone("#compileDropdownMenu")
+    with ui.case("Compile", "Clear cached files deletes the build files and says which"):
+        (paper / "old-build.log").write_text("stale", encoding="utf-8")
+        ui.click("#btnCompileMenu")
+        ui.click("#btnClearCache")
+        ui.api("POST", "/api/clean", 200)
+        ui.toast("Cleared")
+        ui.has("#diagnosticsPanel", "old-build.log")
+        assert not (paper / "old-build.log").exists()
+        ui.click("#btnCompile")
+        ui.has("#compileStatusLabel", "Compiled in", 90)
     with ui.case("Compile", "Ctrl+S saves and compiles", listener="key: Ctrl+S saves and compiles"):
         ui.page.keyboard.press("Control+s")
         ui.api("PUT", "/api/files/content")
@@ -379,6 +398,89 @@ def editor_and_pdf(ui: UI, paths: Paths) -> None:
         ui.has("#pdfZoomLabel", "85%")
         ui.click(ui.on("changeZoom(0.15)"))
         ui.has("#pdfZoomLabel", "100%")
+    label = lambda: ui.page.locator("#pdfZoomLabel").text_content() or ""  # noqa: E731
+    with ui.case("PDF", "the zoom list: a percentage, fit page and fit width"):
+        ui.page.select_option("#pdfZoomSelect", "2")
+        ui.has("#pdfZoomLabel", "200%")
+        ui.page.select_option("#pdfZoomSelect", "page")
+        ui.until(lambda: label() != "200%", "fit page changes the zoom")
+        ui.page.select_option("#pdfZoomSelect", "width")
+        ui.has("#pdfZoomLabel", "100%")
+        ui.shown("#pdfCanvasContainer canvas", 30)
+    with ui.case("PDF", "the zoom reaches 25% and 400%, no more"):
+        ui.page.select_option("#pdfZoomSelect", "0.25")
+        ui.click(ui.on("changeZoom(-0.15)"))
+        ui.has("#pdfZoomLabel", "25%")
+        ui.page.select_option("#pdfZoomSelect", "4")
+        ui.click(ui.on("changeZoom(0.15)"))
+        ui.has("#pdfZoomLabel", "400%")
+        ui.page.select_option("#pdfZoomSelect", "width")
+        ui.has("#pdfZoomLabel", "100%")
+    with ui.case(
+        "PDF",
+        "Ctrl + wheel zooms with the mouse",
+        listener="PDF: Ctrl + wheel zooms around the pointer",
+    ):
+        box = ui.page.locator("#pdfViewport").bounding_box()
+        assert box is not None
+        ui.page.mouse.move(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
+        ui.page.keyboard.down("Control")
+        for _ in range(3):
+            ui.page.mouse.wheel(0, -200)
+        ui.page.keyboard.up("Control")
+        ui.until(lambda: int(label().rstrip("%")) > 100, "the wheel zoomed in")
+        ui.page.keyboard.down("Control")
+        for _ in range(8):
+            ui.page.mouse.wheel(0, 300)
+        ui.page.keyboard.up("Control")
+        ui.until(lambda: int(label().rstrip("%")) < 100, "the wheel zoomed out")
+        ui.shown("#pdfCanvasContainer canvas", 30)
+    with ui.case(
+        "PDF",
+        "Ctrl +, - and 0 zoom while over the PDF",
+        listener="PDF: Ctrl +, - and 0 zoom while the pointer is over it",
+    ):
+        ui.page.select_option("#pdfZoomSelect", "width")
+        ui.has("#pdfZoomLabel", "100%")
+        ui.page.mouse.move(box["x"] + 40, box["y"] + 40)
+        ui.page.keyboard.press("Control+=")
+        ui.has("#pdfZoomLabel", "115%")
+        ui.page.keyboard.press("Control+-")
+        ui.page.keyboard.press("Control+-")
+        ui.has("#pdfZoomLabel", "85%")
+        ui.page.keyboard.press("Control+0")
+        ui.has("#pdfZoomLabel", "100%")
+    with ui.case("PDF", "the page number box and the previous and next buttons"):
+        ui.until(lambda: "/ " in (ui.page.locator("#pdfPageInfo").text_content() or ""), "count")
+        ui.click("#btnPdfNext")
+        ui.click("#btnPdfPrev")
+        ui.fill("#pdfPageInput", "1")
+        ui.page.locator("#pdfPageInput").press("Enter")
+        ui.page.locator("#pdfPageInput").blur()
+        ui.until(lambda: ui.page.locator("#pdfPageInput").input_value() == "1", "page 1")
+        assert ui.page.locator("#pdfDownloadBtn").get_attribute("download") == "paper.pdf"
+    with ui.case(
+        "PDF",
+        "scrolling updates the page number",
+        listener="PDF: scrolling updates the page number",
+    ):
+        ui.page.mouse.move(box["x"] + 60, box["y"] + 60)
+        ui.page.mouse.wheel(0, 400)
+        ui.until(lambda: ui.js("document.getElementById('pdfViewport').scrollTop") > 0, "scrolled")
+        ui.js("document.getElementById('pdfViewport').scrollTop = 0")
+    with ui.case(
+        "PDF",
+        "a fitted page follows the size of the pane",
+        listener="PDF: a fitted page follows the size of the pane",
+    ):
+        width = lambda: ui.js(  # noqa: E731
+            "document.querySelector('#pdfCanvasContainer canvas')?.getBoundingClientRect().width"
+        )
+        before = width()
+        ui.page.set_viewport_size({"width": 1100, "height": 800})
+        ui.until(lambda: width() != before, "the page was fitted again", 20)
+        ui.page.set_viewport_size({"width": 1600, "height": 950})
+        ui.until(lambda: abs(width() - before) < 2, "the page grew back", 20)
     with ui.case(
         "PDF", "double click jumps to the source", listener="PDF: double click jumps to the source"
     ):
@@ -861,7 +963,42 @@ def settings_remote(ui: UI, paths: Paths) -> None:
         ui.page.unroute("**/api/hosts")
         ui.page.unroute("**/api/hosts/pc/disconnect")
         ui.js("loadHosts()")
+    with ui.case("Remote", "New Project and Open Project can pick a server", STUB):
+        listed = ui.js("fetch('/api/hosts').then(r => r.json())")
+        for host in listed["remotes"]:
+            host.update(connected=True, url="http://127.0.0.1:1", version="0.0.1", error="")
+        stub(ui, "**/api/hosts", listed)
+        ui.js("loadHosts()")
+        ui.page.route(
+            "http://127.0.0.1:1/**",
+            lambda route: route.fulfill(status=200, content_type="text/html", body="<p>server</p>"),
+        )
+        settings(ui, "projects")
+        ui.has("#opWhere", "Server: pc")
+        ui.page.select_option("#opWhere", "pc")
+        ui.until(lambda: "127.0.0.1:1" in ui.page.url and "dialog=open" in ui.page.url, "server")
+        ui.home()
+        ui.js("openNewProject()")
+        ui.shown("#newProjectModal")
+        ui.has("#npWhere", "Server: pc")
+        ui.page.select_option("#npWhere", "pc")
+        ui.until(lambda: "127.0.0.1:1" in ui.page.url and "dialog=new" in ui.page.url, "server")
+        ui.page.unroute("http://127.0.0.1:1/**")
+        ui.page.unroute("**/api/hosts")
+        ui.home()
+    with ui.case("Remote", "a server's pages open the requested dialog"):
+        for dialog, shown in (("new", "#newProjectModal"), ("open", "#settings-projects")):
+            ui.page.goto(f"{ui.url}/?dialog={dialog}", referer="http://127.0.0.1:1/")
+            ui.shown(shown, 20)
+            ui.home()
+    with ui.case("Remote", "the Where list starts with this computer"):
+        ui.js("openNewProject()")
+        ui.shown("#newProjectModal")
+        ui.has("#npWhere", "This computer")
+        ui.click("#newProjectModal button:has-text('✕')")
     with ui.case("Remote", "remove asks first; refusing keeps it", NO):
+        settings(ui, "accounts")
+        settings(ui, "remote")
         ui.accept_dialogs = False
         ui.click('#remoteList button:has-text("Remove")')
         ui.has("#remoteList", "pc")
@@ -1064,11 +1201,11 @@ def chat(ui: UI, paths: Paths) -> None:
             prompts.nth(index).click()
             ui.until(lambda: ui.page.locator(composer).input_value(), "filled")
             ui.fill(composer, "")
-    with ui.case("Chat", "slash menu lists /ask and /fix; picking fills the composer"):
+    with ui.case("Chat", "slash menu lists /ask; picking fills the composer"):
         ui.fill(composer, "/")
         ui.shown('#slashCommandMenu [data-slash-cmd="/ask"]')
-        ui.click('#slashCommandMenu [data-slash-cmd="/fix"]')
-        ui.true("document.getElementById('chatComposerInput').value === '/fix '")
+        ui.click('#slashCommandMenu [data-slash-cmd="/ask"]')
+        ui.true("document.getElementById('chatComposerInput').value === '/ask '")
     with ui.case("Chat", "the / button opens the menu; Escape closes it"):
         ui.fill(composer, "")
         ui.click("#btnSlashPalette")
@@ -1099,9 +1236,9 @@ def chat(ui: UI, paths: Paths) -> None:
             "reply",
             40,
         )
-    with ui.case("Chat", "/fix shows what changed and keeps unsaved typing"):
+    with ui.case("Chat", "an agent turn shows what changed and keeps unsaved typing"):
         ui.js("window.setEditorValue(window.getEditorValue() + '% unsaved before fix\\n')")
-        send("/fix add a comment")
+        send("add a comment")
         ui.shown('[onclick^="undoChatChange"]', 40)
         ui.has("#agentChatTimeline", "main.tex")
         text = (paper / "main.tex").read_text("utf-8")
@@ -1112,8 +1249,8 @@ def chat(ui: UI, paths: Paths) -> None:
         ui.until(
             lambda: "fixed by fake agent" not in (paper / "main.tex").read_text("utf-8"), "undone"
         )
-    with ui.case("Chat", "/fix without words is refused", NO):
-        send("/fix")
+    with ui.case("Chat", "/ask without words is refused", NO):
+        send("/ask")
         ui.has("#agentChatTimeline", "Write what you want", 40)
     with ui.case("Chat", "a command of the CLI terminal is refused in the chat", NO):
         send("/remote-control")

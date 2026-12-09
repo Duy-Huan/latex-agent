@@ -196,6 +196,8 @@ def cases(api: Api, paper: Path) -> None:
     g("GET", "/api/pdf", NO, name="no PDF before the first compile")
     g("POST", "/api/compile", json={})
     g("POST", "/api/compile", NO, json={"engine": "word"})
+    g("POST", "/api/compile", json={"clean": True})
+    g("POST", "/api/clean")
     g("GET", "/api/pdf")
     g("GET", "/api/export-zip")
     g("GET", "/api/git/status")
@@ -449,12 +451,12 @@ def cases(api: Api, paper: Path) -> None:
         return last
 
     reply_to("/ask what is this?", "/ask answers", expect="fake agent")
-    fixed = reply_to("/fix add a comment", "/fix edits and reports the diff", expect="changed")
+    fixed = reply_to("add a comment", "an agent turn edits and reports the diff", expect="changed")
     change = (fixed.get("attachments") or [{}])[0].get("change_id", "none")
     g("POST", f"/api/chat/changes/{change}/undo")
     g("POST", f"/api/chat/changes/{change}/undo", NO)
     g("POST", "/api/chat/changes/zzz/undo", NO)
-    reply_to("/fix", "/fix with nothing to do is refused", NO, "write what you want")
+    reply_to("/ask", "/ask with nothing to ask is refused", NO, "write what you want")
     reply_to("boom", "a failing agent says why", NO, "fake agent failure")
     g("POST", "/api/remote-sync/dispatch", NO, json={"prompt": "x", "run": True})
 

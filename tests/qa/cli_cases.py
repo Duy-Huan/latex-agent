@@ -185,6 +185,8 @@ def run_matrix(base: Path) -> list[Result]:
     # Writing
     c("compile", [], says="Compiled")
     c("compile", ["--engine", "word"], NO)
+    c("compile", ["--clean"], says="Compiled")
+    c("clean", [], says="Deleted")
     c("export-zip", ["--output", str(base / "out.zip")])
     c("export-zip", ["--output", str(paper / "main.tex" / "x.zip")], NO)
     c("bib list", [], says="vaswani2017")

@@ -296,7 +296,8 @@ Trên Web UI: mở **⚙ Settings → Active paper**, mục **Links of the activ
 
 | Lệnh CLI | Chức năng & Tùy chọn |
 |---|---|
-| `lgit compile [-p <project>] [-e pdflatex\|xelatex\|lualatex\|latexmk]` | Biên dịch dự án LaTeX cục bộ bằng TeX Live. |
+| `lgit compile [-p <project>] [-e pdflatex\|xelatex\|lualatex\|latexmk] [--clean]` | Biên dịch dự án LaTeX cục bộ bằng TeX Live; `--clean` xoá file build cũ (`.aux`, `.bbl`...) rồi dịch lại từ đầu. |
+| `lgit clean [-p <project>]` | Xoá file build (cache) mà không dịch, như "Clear cache" của Overleaf. |
 | `lgit pull [-p <project>] [--no-backup]` | Tự động backup Git cục bộ rồi kéo bản mới nhất từ Overleaf (giữ nguyên `others/`, `.paper_materials/`, `skills/`, `AGENT.md`, `AGENTS.md`, `CLAUDE.md` và tệp bị `.gitignore`). |
 | `lgit git commit [file...] -m "<msg>" [--push] [-p <project>]` | Chỉ commit trên máy (không gửi gì lên Overleaf). Có `file...` thì chỉ commit các file đó, phần còn lại giữ nguyên. `--push` đẩy luôn nhánh lên GitHub. Báo còn bao nhiêu commit chưa lên GitHub. |
 | `lgit git push [-p <project>]` | Đẩy nhánh hiện tại lên `origin` (`push -u`, không bao giờ `--force`, không hỏi mật khẩu). Từ chối khi HEAD tách rời hoặc chưa có `origin`; mật khẩu trong URL bị che khỏi thông báo lỗi. `lgit status` cho biết số commit cần đẩy/kéo. |
@@ -357,7 +358,7 @@ Trên Web UI: mở **⚙ Settings → Active paper**, mục **Links of the activ
 
 ### Bộ skill viết bài toàn cục (`global-skills/`)
 
-8 skill dùng chung cho mọi dự án (6 skill viết bài cùng `/ask` và `/fix`), cài một lần trên máy chạy agent (từ mã nguồn LeafGit):
+7 skill dùng chung cho mọi dự án (6 skill viết bài cùng `/ask`), cài một lần trên máy chạy agent (từ mã nguồn LeafGit):
 
 ```bash
 global-skills/install-global-skills.sh          # chép vào ~/.agents/global-skills và tạo symlink cho từng agent
@@ -443,14 +444,14 @@ Mỗi nhận xét là một file `.agents/issues/REV-xxx.md`. Giữ nguyên ba t
 - Tab **Issues**: lọc, cảnh báo đỏ khi conflict, bôi đen dòng LaTeX rồi bấm **+ Ticket**, xem diff cạnh PDF, **Approve** / **Request Changes**.
 - Đây là rào quy trình, không phải rào bảo mật: agent có terminal vẫn sửa được file.
 
-### 3.10b. Hỏi hay sửa trong chat: `/ask` và `/fix`
+### 3.10b. Chat với agent: `/ask`
 
-Trong chat (tab **Sessions**) và trong terminal của agent, hai lệnh giúp bạn kiểm soát điều AI được làm:
+Agent trong chat (tab **Sessions**) **không bị chặn quyền nào**: nó sửa file, chạy lệnh, dùng mạng như agent chạy trong terminal. Mỗi lượt chat sửa file đều hiện diff với nút **Undo** để quay lại.
 
-- `/ask <câu hỏi>`: AI chỉ trả lời, không sửa file nào.
-- `/fix <yêu cầu>`: AI được sửa file; thay đổi hiện thành diff để **Approve** hoặc **Reject**.
-
-Không gõ lệnh nào thì chat chỉ trả lời. Hai skill này nằm trong bộ skill toàn cục (mục 3.7).
+- Gõ bình thường: agent làm điều bạn nhờ (sửa, build, tìm lỗi...).
+- `/ask <câu hỏi>`: AI chỉ trả lời, không sửa file nào. Skill `ask` nằm trong bộ skill toàn cục (mục 3.7).
+- `/fix` đã bỏ; bản cũ để lại skill `fix` thì `install-global-skills.sh` tự xoá.
+- Chỉ phiếu sửa bài (`.agents/issues/`) được giữ nguyên: duyệt/từ chối phải do bạn.
 
 Lệnh tương tác của CLI (`/remote-control`, `/leafgit-remote`, `/compact`, `/model`, `/cost`, `/status`, `/clear`, `/memory`, `/review`, `/mcp`, `/help`, `/plan`, `/approvals`, `/diff`) chỉ chạy trong **CLI Terminal** (agent mở sẵn trong terminal), không chạy trong khung chat vì chat gọi agent không có terminal. Gõ chúng trong chat sẽ nhận thông báo chỉ sang CLI Terminal; chọn chúng ở menu `/` cũng vậy. Skill và lệnh tuỳ biến (ví dụ `/critical-peer-reviewer`) vẫn dùng được trong chat.
 

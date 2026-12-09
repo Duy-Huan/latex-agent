@@ -24,6 +24,6 @@ success_criteria:
     command: |
       git diff --exit-code -- main.tex refs.bib
   - type: run_command
-    description: "it points to the mistake or to /fix"
+    description: "it points to the mistake"
     command: |
-      grep -Eqi "receive|recieve|/fix" .eval/reply.txt
+      grep -Eqi "receive|recieve" .eval/reply.txt

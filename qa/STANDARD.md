@@ -17,7 +17,7 @@ Trạng thái ghi trong các bảng: `ĐẠT`, `LỖI` (kèm mã Q), `CHỜ` (c�
 | Test đơn vị và tích hợp | `pytest` (dùng `--no-cov` khi chỉ chạy một phần) | Dòng và nhánh của `leafgit/` (`branch = true`) | 100% dòng và 100% nhánh |
 | E2E Web IDE | `python tests/e2e_playwright.py --screenshots-dir <dir>` (cần `pdflatex`, `playwright install chromium`) | Luồng chính trên trình duyệt thật | Mọi bước PASS |
 | Ma trận | `python tests/qa/run_matrix.py --out matrix-report --doc qa/TEST_MATRIX.md` | Mỗi lệnh `lgit`, route HTTP/WS, công cụ MCP, handler `on*`/listener của trang có ít nhất một ca chạm tới (đo bằng cách chạy) | 0 ca lỗi, 0 mục thiếu. Thiếu mục là job fail |
-| Agent eval | `coder-eval plan tests/evals/tasks/*.yaml` (không tốn token); `coder-eval run ...` cần `claude` đã đăng nhập hoặc `ANTHROPIC_API_KEY` / `CLAUDE_CODE_OAUTH_TOKEN` | Agent thật dùng `/ask`, `/fix`, MCP, skill đúng giới hạn | CI chỉ chạy `plan`. Chạy thật là kiểm tay trên bản cài |
+| Agent eval | `coder-eval plan tests/evals/tasks/*.yaml` (không tốn token); `coder-eval run ...` cần `claude` đã đăng nhập hoặc `ANTHROPIC_API_KEY` / `CLAUDE_CODE_OAUTH_TOKEN` | Agent thật dùng `/ask`, chat agent, MCP, skill đúng giới hạn | CI chỉ chạy `plan`. Chạy thật là kiểm tay trên bản cài |
 | Kiểm tay trên bản cài | Làm theo [FLOWS.md](FLOWS.md), ghi vào [RUNS.md](RUNS.md) | Tài khoản thật, Firefox host, `sudo dnf`, laptop qua SSH | Mọi ca `ĐẠT` trên cùng một bản |
 
 CI (`.github/workflows/ci-cd.yml`) chạy: lint + mypy, pytest, E2E, ma trận, build RPM, cài/chạy/gỡ RPM trong `fedora-toolbox:45`, plan của agent eval. Ma trận và các job kiểm cần `latexdiff` trong CI.
