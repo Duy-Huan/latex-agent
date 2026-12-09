@@ -346,3 +346,19 @@ def test_cli_up_without_installed_skills_connect_without_warning_update_check_sh
     monkeypatch.setattr(updates, "latest_release", lambda: ("1.12.0", "", ""))
     res = runner.invoke(cli.app, ["update", "--check", "--no-tex", "--no-plugins"])
     assert res.exit_code == 0 and "TeX Live" not in res.output
+
+
+def test_a_failing_agy_cli_falls_back_to_the_offline_list(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """Without relying on an `agy` installed on the machine that runs the tests."""
+    monkeypatch.delenv("ANTIGRAVITY_API_KEY", raising=False)
+    monkeypatch.setattr(model_pool.Path, "home", lambda: tmp_path)
+    monkeypatch.setattr(model_pool.httpx, "get", lambda *a, **kw: _response(500))
+    monkeypatch.setattr(model_pool.shutil, "which", lambda _c: "/usr/bin/agy")
+    monkeypatch.setattr(
+        model_pool.subprocess,
+        "run",
+        lambda *a, **kw: subprocess.CompletedProcess(a, 1, stdout="", stderr="boom"),
+    )
+    assert LiveModelPool()._fetch_antigravity()[1] == "offline_default"
