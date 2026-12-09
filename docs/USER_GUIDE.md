@@ -457,7 +457,7 @@ Không gõ lệnh nào thì chat chỉ trả lời. Hai skill này nằm trong b
 ### 3.10d. Kiểm thử tự động (ma trận và agent eval)
 
 - `python tests/qa/run_matrix.py --out matrix-report --doc docs/TEST_MATRIX.md` chạy CLI, HTTP/MCP và Playwright trong sandbox (tài khoản giả, không mạng). Job sẽ fail nếu có lệnh, route, công cụ MCP hay handler của trang chưa có ca. Kết quả: [TEST_MATRIX.md](TEST_MATRIX.md).
-- `tests/evals/` dùng UiPath `coder_eval` (bản ghim) để chấm agent thật trên một bài mẫu; `coder_eval plan` không tốn token, `run` cần `ANTHROPIC_API_KEY`. CI chỉ chạy `plan` trừ khi kích hoạt tay.
+- `tests/evals/` dùng UiPath `coder_eval` (bản ghim) để chấm agent thật trên một bài mẫu; `coder_eval plan` không tốn token, `run` cần `ANTHROPIC_API_KEY` hoặc `CLAUDE_CODE_OAUTH_TOKEN` (tạo bằng `claude setup-token` với gói Pro/Max). CI chỉ chạy `plan` trừ khi kích hoạt tay.
 
 ### 3.11. Bôi đen rồi nhờ AI sửa
 
