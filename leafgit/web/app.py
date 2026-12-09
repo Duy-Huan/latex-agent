@@ -454,7 +454,7 @@ def create_app(config_dir: Path | None = None, auth_token: str | None = None) ->
         task.add_done_callback(agent_tasks.discard)
 
     fastapi_app = FastAPI(
-        title="LeafGit Web IDE & Sync Dashboard", version="1.12.0", lifespan=lifespan
+        title="LeafGit Web IDE & Sync Dashboard", version="1.12.1", lifespan=lifespan
     )
     bus = EventBus(config_dir=config_dir)
     session_store = AgentSessionStore(config_dir=config_dir)
@@ -1780,12 +1780,11 @@ def create_app(config_dir: Path | None = None, auth_token: str | None = None) ->
             return
 
         await websocket.accept()
-        stop_event = asyncio.Event()
 
         async def _pump_output() -> None:
             # A multi-byte character can straddle two reads; drain until PTY EOF (b"").
             decoder = codecs.getincrementaldecoder("utf-8")(errors="replace")
-            while not stop_event.is_set():
+            while True:
                 chunk = await asyncio.to_thread(session.read_chunk, 4096)
                 if chunk == b"":
                     with contextlib.suppress(Exception):
@@ -1811,7 +1810,6 @@ def create_app(config_dir: Path | None = None, auth_token: str | None = None) ->
         except Exception:
             pass
         finally:
-            stop_event.set()
             reader_task.cancel()
             with contextlib.suppress(asyncio.CancelledError):
                 await reader_task

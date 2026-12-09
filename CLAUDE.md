@@ -26,7 +26,7 @@ pip install -e ".[dev]"          # add ".[e2e]" for Playwright, ".[notebooklm]" 
 ruff check .
 ruff format --check .
 mypy leafgit
-pytest                           # fails below 100% coverage of leafgit/
+pytest                           # fails below 100% line and branch coverage of leafgit/
 
 pytest tests/test_sync_engine.py --no-cov
 pytest tests/test_sync_engine.py::<test_name> --no-cov
@@ -120,4 +120,4 @@ These paths are destructive: mirror mode deletes local files absent from the Ove
 
 ## Testing
 
-External binaries and services (`overleaf`, `notebooklm`, `orca`, `gh`, `firefox`, `zenity`, `sudo dnf`, HTTP APIs) are faked in tests. `tests/conftest.py` provides `config_dir`, which isolates `LEAFGIT_CONFIG_DIR`, and `sample_git_repo`, a real Git repo. Use `config_dir` in any test that touches registry, session or event state. Coverage is enforced at 100% of `leafgit/`.
+External binaries and services (`overleaf`, `notebooklm`, `orca`, `gh`, `firefox`, `zenity`, `sudo dnf`, HTTP APIs) are faked in tests. `tests/conftest.py` provides `config_dir`, which isolates `LEAFGIT_CONFIG_DIR`, and `sample_git_repo`, a real Git repo. Use `config_dir` in any test that touches registry, session or event state. Coverage is enforced at 100% of `leafgit/`, lines and branches (`branch = true`).
