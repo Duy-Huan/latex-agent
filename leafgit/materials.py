@@ -161,7 +161,8 @@ class MaterialsManager:
     def delete_material(self, kind: str, filename: str) -> bool:
         """Delete a material file; returns True if deleted."""
         target = self._resolve_target(kind, filename)
-        if not target.is_file():
+        # "idea" and "guideline" are single files: another name must not delete them.
+        if target.name != filename.strip() or not target.is_file():
             return False
         target.unlink()
         return True

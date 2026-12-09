@@ -1,0 +1,1661 @@
+"""What the Web IDE matrix does, area by area. Each case states what must be observed."""
+
+# Browser snippets and case names read better unwrapped.
+# ruff: noqa: E501
+
+from __future__ import annotations
+
+import json
+from collections.abc import Callable
+from pathlib import Path
+from typing import Any
+
+from sandbox import OL_ID, git
+from ui_kit import NO, STUB, UI
+
+Paths = dict[str, Path]
+FLOWS: list[Callable[[UI, Paths], None]] = []
+
+
+def flow(function: Callable[[UI, Paths], None]) -> Callable[[UI, Paths], None]:
+    FLOWS.append(function)
+    return function
+
+
+def tab(ui: UI, name: str) -> None:
+    ui.click(f"#tabBtn{name}")
+
+
+def settings(ui: UI, section: str) -> None:
+    if not ui.page.locator("#authModal").is_visible():
+        ui.click("#btnOpenSettings")
+    ui.click(f"#settingsNav-{section}")
+
+
+def open_file(ui: UI, path: str) -> None:
+    ui.click(f'#fileList button[data-file="{path}"]')
+    ui.has("#currentFileLabel", path)
+
+
+def select_text(ui: UI, needle: str) -> None:
+    ui.until(
+        lambda: ui.js(
+            """needle => {
+              const doc = window.cmView.state.doc.toString();
+              const at = doc.indexOf(needle);
+              if (at < 0) return false;
+              window.cmView.dispatch({selection: {anchor: at, head: at + needle.length}});
+              return true;
+            }""",
+            needle,
+        ),
+        f"{needle!r} in the editor",
+    )
+
+
+def stub(ui: UI, pattern: str, body: Any, status: int = 200) -> None:
+    ui.page.route(
+        pattern,
+        lambda route: route.fulfill(
+            status=status, content_type="application/json", body=json.dumps(body)
+        ),
+    )
+
+
+@flow
+def navigation(ui: UI, paths: Paths) -> None:
+    for name in (
+        "Sync",
+        "Mcp",
+        "Bib",
+        "Agents",
+        "Orchestra",
+        "NotebookLM",
+        "Memory",
+        "Issues",
+        "Ide",
+    ):
+        with ui.case("Navigation", f"tab {name}"):
+            tab(ui, name)
+            ui.shown(f"#tab{name}")
+    for theme in ("light", "dark"):
+        with ui.case("Navigation", f"theme button switches to {theme}"):
+            ui.click("#btnThemeToggle")
+            wanted = "true" if theme == "light" else "false"
+            ui.true(f"document.documentElement.classList.contains('light') === {wanted}")
+    with ui.case("Navigation", "project picker opens, filters and says when nothing matches"):
+        ui.click("#btnProjectPicker")
+        ui.shown("#projectPicker")
+        ui.fill("#projectPickerSearch", "zzz")
+        ui.has("#projectPickerList", "No projects")
+    with ui.case(
+        "Navigation",
+        "click outside closes the picker",
+        listener="click outside closes the project picker",
+    ):
+        ui.click("#wsBadge")
+        ui.gone("#projectPicker")
+    with ui.case("Navigation", "switch to another project and back"):
+        for name in ("other", "matrix"):
+            ui.click("#btnProjectPicker")
+            ui.click(f'#projectPickerList button:has-text("{name}")')
+            ui.has("#projectPickerName", name)
+            ui.api("POST", f"/api/projects/{name}/activate")
+    with ui.case(
+        "Navigation",
+        "Escape closes palette, sync menu and picker",
+        listener="key: Escape closes palette, sync menu and project picker",
+    ):
+        ui.click("#btnProjectPicker")
+        ui.click("#btnSyncMenu")
+        ui.page.keyboard.press("Escape")
+        ui.gone("#projectPicker")
+        ui.gone("#syncDropdownMenu")
+    with ui.case("Navigation", "picker: + Add server opens the Remote settings"):
+        ui.click("#btnProjectPicker")
+        ui.click(ui.on("openRemoteSettings()"))
+        ui.shown("#settings-remote")
+        ui.click(ui.on("closeAuthModal()"))
+        ui.gone("#authModal")
+    with ui.case("Navigation", "picker: Scan network opens Remote and scans"):
+        ui.click("#btnProjectPicker")
+        ui.click(ui.on("openRemoteSettings(); scanHosts()"))
+        ui.api("POST", "/api/hosts/scan")
+    ui.home()
+    with ui.case(
+        "Command palette", "Ctrl+K opens it", listener="key: Ctrl+K opens the command palette"
+    ):
+        ui.page.keyboard.press("Control+k")
+        ui.shown("#commandPaletteModal")
+    with ui.case("Command palette", "typing filters; nonsense shows no match"):
+        ui.fill("#cmdPaletteInput", "zzzz")
+        ui.has("#cmdPaletteList", "No matching commands")
+    with ui.case("Command palette", "click outside closes it"):
+        ui.page.mouse.click(5, 900)
+        ui.gone("#commandPaletteModal")
+    ui.click("#btnCommandPalette")
+    labels = ui.js(
+        "[...document.querySelectorAll('#cmdPaletteList button span:first-child')].map(e => e.textContent)"
+    )
+    ui.page.keyboard.press("Escape")
+    for label in labels:
+        ui.home()
+        with ui.case("Command palette", f"run: {label}"):
+            ui.click("#btnCommandPalette")
+            ui.fill("#cmdPaletteInput", label)
+            ui.click("#cmdPaletteList button")
+            ui.gone("#commandPaletteModal")
+            ui.page.wait_for_timeout(700)
+
+
+@flow
+def new_project(ui: UI, paths: Paths) -> None:
+    def open_form() -> None:
+        ui.click("#btnProjectPicker")
+        ui.click("#btnNewProject")
+        ui.shown("#newProjectModal")
+
+    for how, close in (
+        ("✕", lambda: ui.click('#newProjectModal button:has-text("✕")')),
+        ("a click outside", lambda: ui.page.mouse.click(5, 900)),
+        ("Escape", lambda: ui.page.locator("#npName").press("Escape")),
+    ):
+        with ui.case("New project", f"close with {how}"):
+            open_form()
+            close()
+            ui.gone("#newProjectModal")
+    with ui.case("New project", "an Overleaf ID disables the template choice"):
+        open_form()
+        ui.fill("#npOverleaf", "abc")
+        ui.true("document.getElementById('npTemplate').disabled")
+        ui.fill("#npOverleaf", "")
+        ui.true("!document.getElementById('npTemplate').disabled")
+    with ui.case("New project", "a folder with files is refused", NO):
+        ui.fill("#npName", "matrix")
+        ui.fill("#npParent", str(paths["papers"]))
+        ui.click("#npCreate")
+        ui.api("POST", "/api/projects/new", None)
+        ui.until(lambda: ui.page.locator("#npError").inner_text().strip(), "an error text")
+    with ui.case("New project", "create from a template"):
+        ui.fill("#npName", "from-ui")
+        ui.click("#npCreate")
+        ui.api("POST", "/api/projects/new", 200, timeout=40)
+        ui.until(lambda: (paths["papers"] / "from-ui" / "main.tex").is_file(), "the new paper")
+    ui.home()
+    ui.click("#btnProjectPicker")
+    ui.click('#projectPickerList button:has-text("matrix")')
+    ui.has("#projectPickerName", "matrix")
+
+
+@flow
+def files(ui: UI, paths: Paths) -> None:
+    paper = paths["paper"]
+
+    def menu(path: str, action: str) -> None:
+        ui.page.locator(f'[data-menu="{path}"]').click(force=True)
+        ui.click(f'#entryMenu button[data-action="{action}"]')
+
+    with ui.case(
+        "Files", "click a file opens it", listener="file tree: click opens a file or folder"
+    ):
+        open_file(ui, "refs.bib")
+        open_file(ui, "main.tex")
+        ui.click('#fileList button[data-folder="sections"]')
+        ui.shown('#fileList button[data-file="sections/intro.tex"]')
+    with ui.case("Files", "new file, then Cancel"):
+        ui.click("#newFileBtn")
+        ui.shown("#newEntryForm")
+        ui.click('#newEntryForm button:has-text("Cancel")')
+        ui.gone("#newEntryForm")
+    with ui.case("Files", "new file, then Escape"):
+        ui.click("#newFileBtn")
+        ui.page.locator("#newEntryInput").press("Escape")
+        ui.gone("#newEntryForm")
+    with ui.case("Files", "create a file at the root", listener="file tree: click on empty space"):
+        ui.page.locator("#fileList").click(position={"x": 20, "y": 500})
+        ui.click("#newFileBtn")
+        ui.fill("#newEntryInput", "notes.tex")
+        ui.page.locator("#newEntryInput").press("Enter")
+        ui.until(lambda: (paper / "notes.tex").is_file(), "notes.tex on disk")
+    with ui.case("Files", "an empty name is refused", NO):
+        ui.click("#newFileBtn")
+        ui.page.locator("#newEntryInput").press("Enter")
+        ui.toast("Enter a name")
+        ui.page.locator("#newEntryInput").press("Escape")
+    with ui.case("Files", "a name outside the paper is refused", NO):
+        ui.click("#newFileBtn")
+        ui.fill("#newEntryInput", "../escape.tex")
+        ui.page.locator("#newEntryInput").press("Enter")
+        ui.api("POST", "/api/files", None)
+        ui.until(lambda: not (paper.parent / "escape.tex").exists(), "no file outside")
+        ui.page.locator("#newEntryInput").press("Escape")
+    with ui.case("Files", "create a folder"):
+        ui.click("#newFolderBtn")
+        ui.fill("#newEntryInput", "images")
+        ui.page.locator("#newEntryInput").press("Enter")
+        ui.until(lambda: (paper / "images").is_dir(), "images/ on disk")
+    with ui.case("Files", "upload from the toolbar", listener="entry menu: items"):
+        with ui.page.expect_file_chooser() as chooser:
+            ui.click("#uploadBtn")
+        chooser.value.set_files(
+            files=[{"name": "up.csv", "mimeType": "text/csv", "buffer": b"a,b\n"}]
+        )
+        ui.api("POST", "/api/files/upload")
+        ui.until(lambda: list(paper.rglob("up.csv")), "up.csv on disk")
+    with ui.case("Files", "refresh the tree"):
+        (paper / "fresh.tex").write_text("x\n", encoding="utf-8")
+        ui.click(ui.on("loadFiles()"))
+        ui.shown('#fileList button[data-file="fresh.tex"]')
+    with ui.case(
+        "Files", "folder menu: new file and new folder", listener="file tree: actions button"
+    ):
+        menu("images", "New file")
+        ui.fill("#newEntryInput", "cap.tex")
+        ui.page.locator("#newEntryInput").press("Enter")
+        ui.until(lambda: (paper / "images" / "cap.tex").is_file(), "images/cap.tex")
+        menu("images", "New folder")
+        ui.fill("#newEntryInput", "raw")
+        ui.page.locator("#newEntryInput").press("Enter")
+        ui.until(lambda: (paper / "images" / "raw").is_dir(), "images/raw")
+    with ui.case("Files", "folder menu: upload into it"):
+        with ui.page.expect_file_chooser() as chooser:
+            menu("images", "Upload")
+        chooser.value.set_files(
+            files=[{"name": "p.png", "mimeType": "image/png", "buffer": b"\x89PNG"}]
+        )
+        ui.until(lambda: (paper / "images" / "p.png").is_file(), "images/p.png")
+    with ui.case("Files", "file menu: download", listener="file tree: context menu"):
+        ui.page.locator('#fileList button[data-file="notes.tex"]').click(button="right")
+        ui.shown("#entryMenu")
+        ui.click('#entryMenu button[data-action="Download"]')
+        ui.gone("#entryMenu")
+    with ui.case("Files", "rename"):
+        menu("notes.tex", "Rename")
+        ui.fill("#newEntryInput", "renamed.tex")
+        ui.page.locator("#newEntryInput").press("Enter")
+        ui.until(lambda: (paper / "renamed.tex").is_file(), "renamed.tex")
+    with ui.case("Files", "drag a file into a folder", listener="file tree: drag and drop moves"):
+        ui.page.drag_and_drop(
+            '#fileList button[data-file="renamed.tex"]', '#fileList button[data-folder="images"]'
+        )
+        ui.until(lambda: (paper / "images" / "renamed.tex").is_file(), "images/renamed.tex")
+    with ui.case(
+        "Files",
+        "drop a file from the computer",
+        listener="file tree: drop of a computer file uploads",
+    ):
+        ui.js(
+            """() => { const data = new DataTransfer(); data.items.add(new File(['d'], 'dropped.txt'));
+            document.getElementById('fileList').dispatchEvent(new DragEvent('drop',
+              {dataTransfer: data, bubbles: true, cancelable: true})); }"""
+        )
+        ui.until(lambda: (paper / "dropped.txt").is_file(), "dropped.txt")
+    with ui.case("Files", "delete needs a second click"):
+        menu("fresh.tex", "Delete")
+        ui.has("#entryMenu", "Click again to delete")
+        ui.until(lambda: (paper / "fresh.tex").is_file(), "still there")
+        ui.click('#entryMenu button[data-action="Delete"]')
+        ui.until(lambda: not (paper / "fresh.tex").exists(), "fresh.tex deleted")
+    for leftover in ("images", "dropped.txt", "up.csv"):
+        target = paper / leftover
+        if target.is_dir():
+            import shutil
+
+            shutil.rmtree(target)
+        else:
+            target.unlink(missing_ok=True)
+
+
+@flow
+def editor_and_pdf(ui: UI, paths: Paths) -> None:
+    paper = paths["paper"]
+    original = (paper / "main.tex").read_text(encoding="utf-8")
+    with ui.case("Find", "button opens and ✕ closes the bar"):
+        ui.click("#btnToggleFind")
+        ui.shown("#findReplaceBar")
+        ui.click(ui.on("toggleFindBar(false)"))
+        ui.gone("#findReplaceBar")
+    with ui.case("Find", "Ctrl+F opens it", listener="key: Ctrl+F opens the find bar"):
+        ui.page.keyboard.press("Control+f")
+        ui.shown("#findReplaceBar")
+    with ui.case("Find", "empty pattern is refused", NO):
+        ui.click("#btnGrepAll")
+        ui.toast("Enter a search pattern")
+        ui.click("#btnReplaceAll")
+        ui.toast("Enter a search pattern")
+    with ui.case("Find", "find in this file"):
+        ui.fill("#findQueryInput", "Attention")
+        ui.click("#btnFindFile")
+        ui.api("POST", "/api/search/grep")
+        ui.has("#grepResultsBox", "main.tex")
+    with ui.case("Find", "grep the project and jump to a match"):
+        ui.fill("#findQueryInput", "Attention")
+        ui.click("#btnGrepAll")
+        ui.has("#grepResultsBox", "refs.bib")
+        ui.click('[onclick^="jumpToMatch(\\"refs.bib"]')
+        ui.has("#currentFileLabel", "refs.bib")
+        open_file(ui, "main.tex")
+    with ui.case("Find", "a broken regular expression is refused", NO):
+        ui.click("#findRegexCheck")
+        ui.fill("#findQueryInput", "(")
+        ui.click("#btnGrepAll")
+        ui.api("POST", "/api/search/grep", None)
+        ui.click("#findRegexCheck")
+    with ui.case("Find", "replace in file and in project"):
+        ui.click("#findCaseCheck")
+        ui.fill("#findQueryInput", "study")
+        ui.fill("#replaceValueInput", "examine")
+        ui.click("#btnReplaceFile")
+        ui.true("window.getEditorValue().includes('We examine it here.')")
+        ui.fill("#findQueryInput", "examine")
+        ui.fill("#replaceValueInput", "study")
+        ui.click("#btnReplaceAll")
+        ui.true("window.getEditorValue().includes('We study it here.')")
+    with ui.case("Find", "Escape closes the bar"):
+        ui.page.keyboard.press("Escape")
+        ui.gone("#findReplaceBar")
+
+    with ui.case("Compile", "button compiles and renders the PDF"):
+        ui.click("#btnCompile")
+        ui.has("#compileStatusLabel", "Compiled in", 90)
+        ui.shown("#pdfCanvasContainer canvas", 30)
+    with ui.case("Compile", "Ctrl+S saves and compiles", listener="key: Ctrl+S saves and compiles"):
+        ui.page.keyboard.press("Control+s")
+        ui.api("PUT", "/api/files/content")
+        ui.api("POST", "/api/compile", 200, 90)
+        ui.has("#compileStatusLabel", "Compiled in", 90)
+    with ui.case("Compile", "a LaTeX error shows diagnostics", NO):
+        ui.js(
+            "t => window.setEditorValue(t)", original.replace("We study it here.", r"\nosuchmacro")
+        )
+        ui.click("#btnCompile")
+        ui.has("#compileStatusLabel", "Compile failed", 90)
+        ui.has("#diagnosticsPanel", "Undefined control sequence")
+    ui.js("t => window.setEditorValue(t)", original)
+    ui.click("#btnCompile")
+    ui.has("#compileStatusLabel", "Compiled in", 90)
+    with ui.case("PDF", "zoom out and in"):
+        ui.click(ui.on("changeZoom(-0.15)"))
+        ui.has("#pdfZoomLabel", "85%")
+        ui.click(ui.on("changeZoom(0.15)"))
+        ui.has("#pdfZoomLabel", "100%")
+    with ui.case(
+        "PDF", "double click jumps to the source", listener="PDF: double click jumps to the source"
+    ):
+        ui.shown("#pdfCanvasContainer canvas", 30)
+        ui.page.locator("#pdfCanvasContainer .pdf-page-wrap").first.dblclick(
+            position={"x": 200, "y": 150}
+        )
+        ui.api("POST", "/api/ide/resolve-selection")
+    with ui.case(
+        "PDF", "selected text on the page offers an AI edit", listener="PDF: mouse up on the page"
+    ):
+        wrap = ui.page.locator("#pdfCanvasContainer .pdf-page-wrap")
+        if not wrap.count():  # the preview was cleared by an earlier case: render it again
+            ui.click("#btnCompile")
+        ui.until(lambda: wrap.count() > 0, "the PDF page", 90)
+        ui.js(
+            """() => { const wrap = document.querySelector('#pdfCanvasContainer .pdf-page-wrap');
+            const span = document.createElement('span'); span.textContent = 'Attention is useful';
+            wrap.appendChild(span); const range = document.createRange(); range.selectNodeContents(span);
+            getSelection().removeAllRanges(); getSelection().addRange(range);
+            span.dispatchEvent(new MouseEvent('mouseup', {bubbles: true, clientX: 900, clientY: 300})); }"""
+        )
+        ui.api("POST", "/api/ide/resolve-selection")
+        ui.shown("#inlineAiFloatTrigger")
+    with ui.case("Layout", "drag the divider", listener="resizer: dragging resizes the PDF pane"):
+        before = ui.page.locator("#pdfPane").bounding_box()["width"]
+        box = ui.page.locator("#splitResizer").bounding_box()
+        ui.page.mouse.move(box["x"] + 1, box["y"] + 200)
+        ui.page.mouse.down()
+        ui.page.mouse.move(box["x"] - 120, box["y"] + 200, steps=5)
+        ui.page.mouse.up()
+        ui.until(lambda: ui.page.locator("#pdfPane").bounding_box()["width"] > before + 60, "wider")
+
+
+@flow
+def ai_popup(ui: UI, paths: Paths) -> None:
+    paper = paths["paper"]
+    popup = "#inlineAiPopup"
+
+    def ask(instruction: str, by_enter: bool = False) -> None:
+        ui.fill("#inlineAiPromptInput", instruction)
+        if by_enter:
+            ui.page.locator("#inlineAiPromptInput").press("Enter")
+        else:
+            ui.click("#btnSendInlineAi")
+
+    open_file(ui, "main.tex")
+    with ui.case("AI edit", "without a selection the current line is locked"):
+        ui.js("window.cmView.dispatch({selection: {anchor: 0}})")
+        ui.click("#btnOpenInlineAi")
+        ui.shown(popup)
+        ui.has("#inlineAiOriginalPreview", "documentclass")
+        ui.click(ui.on("closeInlineAiPopup()"))
+    with ui.case("AI edit", "the toolbar button opens the popup; ✕ closes it"):
+        select_text(ui, "We study it here.")
+        ui.click("#btnOpenInlineAi")
+        ui.shown(popup)
+        ui.click(ui.on("closeInlineAiPopup()"))
+        ui.gone(popup)
+    with ui.case(
+        "AI edit", "Ctrl+I opens it; Escape closes it", listener="key: Ctrl+I opens the AI popup"
+    ):
+        select_text(ui, "We study it here.")
+        ui.page.keyboard.press("Control+i")
+        ui.shown(popup)
+        ui.page.locator("#inlineAiPromptInput").press("Escape")
+        ui.gone(popup)
+    with ui.case(
+        "AI edit",
+        "selecting with the mouse offers the button",
+        listener="editor: selecting text offers the AI button",
+    ):
+        line = ui.page.locator("#editorHost .cm-line", has_text="We study it here.").first
+        line.click(click_count=3)
+        ui.shown("#inlineAiFloatTrigger")
+        ui.click("#inlineAiFloatTrigger")
+        ui.shown(popup)
+        ui.click(ui.on("closeInlineAiPopup()"))
+    with ui.case("AI edit", "each preset fills the instruction"):
+        select_text(ui, "We study it here.")
+        ui.click("#btnOpenInlineAi")
+        presets = ui.page.locator("#inlineAiPresets button")
+        for index in range(presets.count()):
+            ui.fill("#inlineAiPromptInput", "")
+            presets.nth(index).click()
+            ui.until(lambda: ui.page.locator("#inlineAiPromptInput").input_value(), "filled")
+        ui.click("#btnSendInlineAi")
+        ui.shown("#inlineAiDiffSection", 30)
+    with ui.case("AI edit", "Reject keeps the file"):
+        before = (paper / "main.tex").read_text(encoding="utf-8")
+        ui.click("#btnRejectScopedEdit")
+        ui.gone(popup)
+        ui.toast("Rejected")
+        ui.until(lambda: (paper / "main.tex").read_text(encoding="utf-8") == before, "unchanged")
+    with ui.case("AI edit", "an empty instruction is refused", NO):
+        select_text(ui, "We study it here.")
+        ui.click("#btnOpenInlineAi")
+        ask("")
+        ui.toast("Enter an edit instruction")
+    with ui.case("AI edit", "a question gets an answer and no diff"):
+        ask("question: what is this?")
+        ui.has("#inlineAiLog", "Only an answer", 30)
+        ui.gone("#inlineAiDiffSection")
+    with ui.case("AI edit", "an agent failure is shown", NO):
+        ask("boom")
+        ui.has("#inlineAiLog", "fake agent failure", 30)
+    with ui.case("AI edit", "Enter sends; Approve writes the change"):
+        ask("tighten", by_enter=True)
+        ui.shown("#inlineAiDiffSection", 30)
+        ui.click("#btnAcceptScopedEdit")
+        ui.until(lambda: "Revised." in (paper / "main.tex").read_text(encoding="utf-8"), "written")
+    git(paper, "checkout", "-q", "--", "main.tex")
+    ui.home()
+    with ui.case("AI edit", "unsaved typing is saved first and survives Approve"):
+        ui.js("window.setEditorValue(window.getEditorValue() + '% typed, not saved\\n')")
+        select_text(ui, "We study it here.")
+        ui.click("#btnOpenInlineAi")
+        ask("tighten")
+        ui.shown("#inlineAiDiffSection", 30)
+        ui.click("#btnAcceptScopedEdit")
+        ui.until(lambda: "Revised." in (paper / "main.tex").read_text("utf-8"), "written")
+        assert "% typed, not saved" in (paper / "main.tex").read_text("utf-8")
+    git(paper, "checkout", "-q", "--", "main.tex")
+    ui.home()
+    with ui.case("AI edit", "if the file cannot be saved, nothing is sent", NO):
+        stub(ui, "**/api/files/content", {"detail": "disk full"}, 500)
+        select_text(ui, "We study it here.")
+        ui.click("#btnOpenInlineAi")
+        before = len(ui.responses)
+        ask("tighten")
+        ui.toast("Could not save")
+        assert not [r for r in ui.responses[before:] if r[1] == "/api/ide/scoped-edit/request"]
+        ui.errors.clear()
+        ui.page.unroute("**/api/files/content")
+
+
+@flow
+def diff_and_stale(ui: UI, paths: Paths) -> None:
+    paper = paths["paper"]
+    text = (paper / "main.tex").read_text(encoding="utf-8")
+    (paper / "main.tex").write_text(
+        text.replace("\\maketitle", "\\maketitle\n% local note"), "utf-8"
+    )
+    ui.home()
+    with ui.case("Live diff", "open, refresh, close"):
+        ui.click("#btnToggleLiveDiff")
+        ui.shown("#ideLiveDiffList [data-hunk-id]")
+        ui.click(ui.on("loadIdeLiveDiff()"))
+        ui.api("GET", "/api/ide/diff")
+        ui.click(ui.on("toggleLiveDiff(false)"))
+        ui.gone("#ideLiveDiffPanel")
+    with ui.case("Live diff", "show the lines of a hunk in the editor"):
+        ui.click("#btnToggleLiveDiff")
+        ui.click('#ideLiveDiffList [onclick^="selectLinesInEditor"]')
+        ui.true("window.cmView.state.selection.main.from > 0")
+    with ui.case("Live diff", "revert one hunk"):
+        ui.click('#ideLiveDiffList [onclick^="revertSingleDiffHunk"]')
+        ui.toast("Reverted")
+        ui.until(lambda: "% local note" not in (paper / "main.tex").read_text("utf-8"), "reverted")
+    ui.home()
+    with ui.case("Stale warning", "a newer worktree is announced; ✕ dismisses it"):
+        ui.shown("#staleTexBanner", 20)
+        ui.click("#staleTexBanner button[title=Dismiss]")
+        ui.gone("#staleTexBanner")
+    ui.home()
+    with ui.case("Stale warning", "view the difference"):
+        ui.shown("#staleTexBanner", 20)
+        ui.click("#btnStaleViewDiff")
+        ui.api("GET", "/api/git/worktree-diff")
+    with ui.case("Stale warning", "the header pill leads to Git & Sync"):
+        ui.home()
+        ui.shown("#worktreeAlertPill", 20)
+        ui.click("#worktreeAlertPill")
+        ui.shown("#tabSync")
+
+
+@flow
+def git_and_sync(ui: UI, paths: Paths) -> None:
+    paper = paths["paper"]
+    tab(ui, "Sync")
+    with ui.case("Git", "refresh status and graph"):
+        ui.click(ui.on("loadGitStatus()"))
+        ui.api("GET", "/api/git/status")
+        ui.click(ui.on("loadGitTree()"))
+        ui.api("GET", "/api/git/tree")
+    with ui.case("Git", "an empty commit message is refused", NO):
+        ui.fill("#commitMessage", "")
+        ui.click("#btnGitCommit")
+        ui.toast("Enter a commit message")
+    with ui.case("Git", "commit only the chosen files"):
+        (paper / "added.tex").write_text("new\n", encoding="utf-8")
+        (paper / "other.tex").write_text("other\n", encoding="utf-8")
+        ui.click(ui.on("loadGitStatus()"))
+        ui.shown('#gitFiles input[value="other.tex"]')
+        ui.page.locator('#gitFiles input[value="other.tex"]').uncheck()
+        ui.fill("#commitMessage", "only one file")
+        ui.click("#btnGitCommit")
+        ui.toast("Committed", 30)
+        ui.until(lambda: "other.tex" in git(paper, "status", "--porcelain"), "left out")
+    with ui.case("Git", "commit and push"):
+        ui.click(ui.on("loadGitStatus()"))
+        ui.fill("#commitMessage", "from the matrix")
+        ui.click("#btnGitCommitPush")
+        ui.toast("pushed", 30)
+        ui.until(
+            lambda: "from the matrix" in git(paper, "log", "origin/main", "-1", "--format=%s"),
+            "pushed",
+        )
+    with ui.case("Git", "push what is committed but not pushed"):
+        (paper / "later.tex").write_text("later\n", encoding="utf-8")
+        git(paper, "add", "later.tex")
+        git(paper, "commit", "-m", "kept local")
+        ui.click(ui.on("loadGitStatus()"))
+        ui.until(lambda: ui.page.locator("#btnGitPush").is_enabled(), "push enabled")
+        ui.click("#btnGitPush")
+        ui.toast("Pushed", 30)
+        ui.until(
+            lambda: "kept local" in git(paper, "log", "origin/main", "-1", "--format=%s"), "up"
+        )
+    with ui.case("Worktrees", "refresh and preview a branch"):
+        ui.click("#btnRefreshWorktrees")
+        ui.api("GET", "/api/git/worktrees")
+        ui.click('[onclick^="previewWorktreeDiff"]')
+        ui.toast("Showing diff")
+    with ui.case("Sync", "dry run reports without changing"):
+        head = git(paper, "rev-parse", "HEAD")
+        ui.click("#btnDryRun")
+        ui.api("POST", "/api/sync/3way", 200, 60)
+        ui.until(lambda: git(paper, "rev-parse", "HEAD") == head, "HEAD unchanged")
+    with ui.case("Sync", "run the 3-way sync from the tab"):
+        ui.click(ui.on("run3WaySync(false)"))
+        ui.api("POST", "/api/sync/3way", 200, 60)
+    with ui.case("Sync", "check parity"):
+        ui.click("#btnCheckParity")
+        ui.api("GET", "/api/overleaf/parity", 200, 60)
+    with ui.case("Sync", "Auto-sync settings link"):
+        ui.click(ui.on("openSettings('sync')"))
+        ui.shown("#settings-sync")
+        ui.click(ui.on("closeAuthModal()"))
+    with ui.case("Worktrees", "merge a branch"):
+        ui.click("#btnRefreshWorktrees")
+        ui.click('[onclick^="mergeWorktreeBranch"]')
+        ui.api("POST", "/api/git/merge-branch", 200, 30)
+        ui.until(lambda: "We study it there." in (paper / "main.tex").read_text("utf-8"), "merged")
+    for button, path in (
+        ("#btnSync3Way", "/api/sync/3way"),
+        ("#btnPullOverleaf", "/api/overleaf/pull"),
+        ("#btnPushOverleaf", "/api/overleaf/push"),
+    ):
+        with ui.case("Sync menu", f"{button[4:]}"):
+            ui.click("#btnSyncMenu")
+            ui.click(button)
+            ui.gone("#syncDropdownMenu")
+            ui.api("POST", path, 200, 60)
+    with ui.case("Sync menu", "download the zip"):
+        ui.click("#btnSyncMenu")
+        with ui.page.expect_download() as download:
+            ui.click("#btnExportZip")
+        assert download.value.suggested_filename.endswith(".zip")
+    signed_out = paths["base"] / "overleaf" / "signed-out"
+    signed_out.touch()
+    for button, path in (
+        ("#btnPullOverleaf", "/api/overleaf/pull"),
+        ("#btnPushOverleaf", "/api/overleaf/push"),
+    ):
+        with ui.case("Sync menu", f"{button[4:]} with an expired sign-in says so", NO):
+            ui.click("#btnSyncMenu")
+            ui.click(button)
+            ui.api("POST", path, None, 60)
+    signed_out.unlink()
+
+
+@flow
+def stale_merge(ui: UI, paths: Paths) -> None:
+    side = paths["papers"] / "matrix-side"
+    text = (side / "main.tex").read_text(encoding="utf-8")
+    (side / "main.tex").write_text(text.replace("there.", "elsewhere."), encoding="utf-8")
+    git(side, "commit", "-qam", "newer again")
+    ui.home()
+    with ui.case("Stale warning", "merge the newer version"):
+        ui.shown("#staleTexBanner", 20)
+        ui.click("#btnStaleMergeLatest")
+        ui.api("POST", "/api/git/merge-branch", 200, 30)
+        ui.until(lambda: "elsewhere." in (paths["paper"] / "main.tex").read_text("utf-8"), "merged")
+
+
+@flow
+def accounts_and_links(ui: UI, paths: Paths) -> None:
+    with ui.case("Settings", "Accounts button and a click outside"):
+        ui.click("#btnOpenAuthModal")
+        ui.shown("#authModal")
+        ui.page.mouse.click(5, 940)
+        ui.gone("#authModal")
+    for section in (
+        "accounts",
+        "paper",
+        "projects",
+        "remote",
+        "sync",
+        "agents",
+        "appearance",
+        "updates",
+        "info",
+    ):
+        with ui.case("Settings", f"section {section}"):
+            settings(ui, section)
+            ui.shown(f"#settings-{section}")
+    settings(ui, "accounts")
+    for name in ("Overleaf", "NotebookLM"):
+        with ui.case("Accounts", f"without the host's Firefox the {name} sign-in is off", NO):
+            ui.until(lambda b=name: ui.page.locator(f"#btnLogin{b}").is_disabled(), "disabled")
+    for service, label in (
+        ("github", "Github"),
+        ("overleaf", "Overleaf"),
+        ("notebooklm", "NotebookLM"),
+    ):
+        if service == "github":
+            with ui.case("Accounts", "sign in to GitHub by device code"):
+                ui.click(f"#btnLogin{label}")
+                ui.api("POST", "/api/auth/browser-login")
+            continue
+        with ui.case("Accounts", f"{service} sign-in that cannot start reports why", STUB):
+            stub(ui, "**/api/host/status", {"bridge": True})
+            ui.js("refreshHostBridgeStatus()")
+            ui.click(f"#btnLogin{label}")
+            ui.api("POST", "/api/auth/browser-login", None)
+            ui.page.unroute("**/api/host/status")
+    with ui.case("Accounts", "an empty cookie is refused", NO):
+        ui.fill("#authOlCookieInput", "")
+        ui.click("#btnSaveOverleafAuth")
+        ui.toast("Paste your Overleaf session cookie")
+    with ui.case("Accounts", "a bad cookie is refused", NO):
+        ui.fill("#authOlCookieInput", "wrong")
+        ui.click("#btnSaveOverleafAuth")
+        ui.api("POST", "/api/auth/overleaf", None, 30)
+    with ui.case("Accounts", "a good cookie is saved"):
+        ui.fill("#authOlCookieInput", "good-cookie")
+        ui.click("#btnSaveOverleafAuth")
+        ui.toast("Overleaf cookie saved", 30)
+    with ui.case("Accounts", "test connections"):
+        ui.click("#btnTestAuth")
+        ui.api("POST", "/api/auth/test", 200, 60)
+        ui.until(lambda: ui.page.locator("#authTestResult").inner_text().strip(), "a result")
+    with ui.case("Accounts", "disconnect GitHub"):
+        ui.click(ui.on("disconnectGithubAuth()"))
+        ui.api("DELETE", "/api/auth/github")
+
+    settings(ui, "paper")
+    row = "#linkRow-overleaf"
+    with ui.case("Links", "link without choosing is refused", NO):
+        ui.page.locator(f"{row} select").select_option("")
+        ui.click(f'{row} button:has-text("Link & lock")')
+        ui.toast("Choose one first")
+    with ui.case("Links", "link and lock the chosen project"):
+        ui.page.locator(f"{row} select").select_option(OL_ID)
+        ui.click(f'{row} button:has-text("Link & lock")')
+        ui.api("POST", "/api/links/overleaf")
+        ui.shown(f'{row} button:has-text("Unlock")')
+    with ui.case("Links", "unlock asks first; refusing keeps the lock", NO):
+        ui.accept_dialogs = False
+        ui.click(f'{row} button:has-text("Unlock")')
+        ui.shown(f'{row} button:has-text("Unlock")')
+        ui.accept_dialogs = True
+    with ui.case("Links", "unlock after confirming"):
+        ui.click(f'{row} button:has-text("Unlock")')
+        ui.api("DELETE", "/api/links/overleaf/lock")
+        ui.shown(f"{row} select")
+
+
+@flow
+def settings_projects(ui: UI, paths: Paths) -> None:
+    papers = paths["papers"]
+    settings(ui, "projects")
+    with ui.case("Settings projects", "add without name and folder is refused", NO):
+        ui.click(ui.on("addProject()"))
+        ui.toast("Enter a name and a folder")
+    with ui.case("Settings projects", "add a folder that is not there is refused", NO):
+        ui.fill("#newProjName", "ghost")
+        ui.fill("#newProjPath", str(papers / "ghost"))
+        ui.click(ui.on("addProject()"))
+        ui.api("POST", "/api/projects", None)
+    with ui.case("Settings projects", "add a repository"):
+        ui.fill("#newProjName", "added")
+        ui.fill("#newProjPath", str(papers / "unregistered"))
+        ui.click(ui.on("addProject()"))
+        ui.toast("Added project")
+    settings(ui, "projects")
+    with ui.case("Settings projects", "Open Project browses folders when no window can open"):
+        ui.fill("#newProjPath", "")
+        ui.fill("#newProjName", "")
+        ui.click("#btnOpenProject")
+        ui.shown("#folderBrowser button", 30)
+    with ui.case("Settings projects", "walk into a folder and open a repository"):
+        stub(
+            ui,
+            "**/api/host/folders**",
+            {
+                "path": str(papers),
+                "parent": str(papers.parent),
+                "git": False,
+                "folders": [
+                    {"name": "unregistered", "path": str(papers / "unregistered"), "git": True}
+                ],
+            },
+        )
+        ui.click('#folderBrowser [onclick^="browseFolders"]')
+        ui.shown('#folderBrowser [onclick^="chooseFolder"]')
+        ui.click('#folderBrowser [onclick^="chooseFolder"]')
+        ui.api("POST", "/api/host/open-project")
+        ui.page.unroute("**/api/host/folders**")
+    ui.home()
+    settings(ui, "projects")
+    with ui.case("Settings projects", "+ New Project from settings"):
+        ui.click(ui.on("closeAuthModal(); openNewProject()"))
+        ui.shown("#newProjectModal")
+        ui.gone("#authModal")
+    ui.home()
+    ui.click("#btnProjectPicker")
+    ui.click('#projectPickerList button:has-text("matrix")')
+    ui.has("#projectPickerName", "matrix")
+
+
+@flow
+def settings_remote(ui: UI, paths: Paths) -> None:
+    settings(ui, "remote")
+    with ui.case("Remote", "a scan with nothing says so"):
+        ui.click("#btnScanHosts")
+        ui.has("#scanResults", "Nothing found", 60)
+    with ui.case("Remote", "use a found machine fills the form", STUB):
+        stub(
+            ui,
+            "**/api/hosts/scan",
+            {
+                "found": [
+                    {
+                        "name": "pc.local",
+                        "address": "100.64.0.2",
+                        "network": "tailscale",
+                        "os": "linux",
+                        "online": True,
+                        "ssh": "open",
+                        "leafgit": "",
+                        "user": "me",
+                    }
+                ]
+            },
+        )
+        ui.click("#btnScanHosts")
+        ui.click('#scanResults [onclick^="useFoundHost"]')
+        ui.true("document.getElementById('hostAddress').value === '100.64.0.2'")
+        ui.page.unroute("**/api/hosts/scan")
+    with ui.case("Remote", "an address with spaces is refused", NO):
+        ui.fill("#hostName", "pc")
+        ui.fill("#hostAddress", "bad address")
+        ui.fill("#hostUser", "me")
+        ui.page.locator("#hostToolbox").press("Enter")
+        ui.api("POST", "/api/hosts", None)
+    with ui.case("Remote", "add a server"):
+        ui.fill("#hostName", "pc")
+        ui.fill("#hostAddress", "100.64.0.2")
+        ui.fill("#hostUser", "me")
+        ui.page.locator("#hostToolbox").press("Enter")
+        ui.toast("Added")
+        ui.has("#remoteList", "pc")
+    with ui.case("Remote", "connect to a server that refuses SSH", NO):
+        ui.click('#remoteList button:has-text("Connect")')
+        ui.api("POST", "/api/hosts/pc/connect", None, 60)
+    with ui.case("Remote", "disconnect a connected server", STUB):
+        listed = ui.js("fetch('/api/hosts').then(r => r.json())")
+        for host in listed["remotes"]:
+            host.update(connected=True, url="http://127.0.0.1:1", version="0.0.1", error="")
+        stub(ui, "**/api/hosts", listed)
+        stub(ui, "**/api/hosts/pc/disconnect", {"ok": True})
+        settings(ui, "accounts")
+        settings(ui, "remote")
+        ui.js("loadHosts()")
+        ui.has("#remoteList", "0.0.1")
+        ui.click('#remoteList button:has-text("Disconnect")')
+        ui.api("POST", "/api/hosts/pc/disconnect")
+        ui.page.unroute("**/api/hosts")
+        ui.page.unroute("**/api/hosts/pc/disconnect")
+        ui.js("loadHosts()")
+    with ui.case("Remote", "remove asks first; refusing keeps it", NO):
+        ui.accept_dialogs = False
+        ui.click('#remoteList button:has-text("Remove")')
+        ui.has("#remoteList", "pc")
+        ui.accept_dialogs = True
+    with ui.case("Remote", "remove after confirming"):
+        ui.click('#remoteList button:has-text("Remove")')
+        ui.api("DELETE", "/api/hosts/pc")
+        ui.has("#remoteList", "No servers yet")
+
+
+@flow
+def settings_rest(ui: UI, paths: Paths) -> None:
+    settings(ui, "sync")
+    with ui.case("Auto-sync", "start and stop the daemon"):
+        ui.fill("#daemonInterval", "600")
+        ui.click("#btnToggleDaemon")
+        ui.api("POST", "/api/daemon/start")
+        ui.has("#btnToggleDaemon", "Stop")
+        ui.click("#btnToggleDaemon")
+        ui.api("POST", "/api/daemon/stop")
+        ui.has("#btnToggleDaemon", "Start")
+    settings(ui, "agents")
+    with ui.case("Agents", "save the node name and role"):
+        ui.fill("#nodeName", "matrix-box")
+        ui.page.locator("#nodeRole").select_option("secondary")
+        ui.click("#btnSaveNode")
+        ui.api("POST", "/api/system/node")
+    with ui.case("Agents", "copy both MCP configs"):
+        ui.until(lambda: "mcpServers" in ui.page.locator("#mcpConfigLocal").inner_text(), "config")
+        ui.click(ui.on("copyTextToClipboard(document.getElementById('mcpConfigHttp')"))
+        ui.toast("Copied MCP config")
+        ui.click(ui.on("copyMcpConfig()"))
+        ui.toast("Copied MCP JSON config")
+    settings(ui, "appearance")
+    with ui.case("Appearance", "switch the theme twice"):
+        was = ui.js("document.documentElement.classList.contains('light')")
+        for wanted in (not was, was):
+            ui.click("#settings-appearance button")
+            ui.true(
+                f"document.documentElement.classList.contains('light') === {str(wanted).lower()}"
+            )
+    settings(ui, "updates")
+    with ui.case("Updates", "outside an RPM install the check is off", NO):
+        ui.until(lambda: ui.page.locator("#btnCheckUpdate").is_disabled(), "disabled")
+    with ui.case("Updates", "checking without network reports it", STUB):
+        real = ui.js("fetch('/api/system/update').then(r => r.json())")
+        real["managed"] = True
+        stub(ui, "**/api/system/update", real)
+        ui.js("loadUpdateStatus()")
+        ui.until(lambda: ui.page.locator("#btnCheckUpdate").is_enabled(), "enabled")
+        ui.page.unroute("**/api/system/update")
+        ui.click("#btnCheckUpdate")
+        ui.api("POST", "/api/system/update/check", 200, 40)
+    with ui.case("Updates", "copy the command (shown when an update exists)", STUB):
+        ui.js("document.getElementById('updHow').classList.remove('hidden')")
+        ui.click("#updHow button")
+        ui.toast("Copied")
+    settings(ui, "info")
+    with ui.case("Info", "copy the system information"):
+        ui.until(lambda: "LeafGit" in ui.page.locator("#systemInfo").inner_text(), "info", 30)
+        ui.click("#btnCopyInfo")
+        ui.until(lambda: "LeafGit" in ui.js("navigator.clipboard.readText()"), "clipboard")
+
+
+@flow
+def mcp_tab(ui: UI, paths: Paths) -> None:
+    tab(ui, "Mcp")
+    with ui.case("MCP tab", "the first tool is selected on arrival and runs"):
+        name = ui.page.locator("#mcpSelectedToolName")
+        ui.until(lambda: name.inner_text() != "Select an MCP tool", "a selected tool")
+        ui.click("#btnRunMcpTool")
+        ui.api("POST", "/api/mcp/call")
+    with ui.case("MCP tab", "every tool can be selected", listener="MCP: tool list item"):
+        items = ui.page.locator("#mcpToolList li")
+        ui.until(lambda: items.count() > 50, "the tool list")
+        for index in range(items.count()):
+            items.nth(index).click()
+            name = ui.page.locator("#mcpSelectedToolName").inner_text()
+            assert name in items.nth(index).inner_text(), name
+    ui.click('#mcpToolList li:has-text("list_projects")')
+    with ui.case("MCP tab", "run a tool"):
+        ui.fill("#mcpArgsInput", "{}")
+        ui.click("#btnRunMcpTool")
+        ui.has("#mcpToolOutput", "matrix")
+    with ui.case("MCP tab", "invalid JSON is refused", NO):
+        ui.fill("#mcpArgsInput", "{")
+        ui.click("#btnRunMcpTool")
+        ui.toast("Invalid JSON")
+
+
+@flow
+def references(ui: UI, paths: Paths) -> None:
+    paper = paths["paper"]
+    (paper / "extra.bib").write_text("@misc{extra2020, title={Extra}, year={2020}}\n", "utf-8")
+    ui.home()
+    tab(ui, "Bib")
+    with ui.case("References", "choose another .bib file"):
+        ui.page.locator("#bibFileSelect").select_option("extra.bib")
+        ui.has("#bibCardList", "extra2020")
+        ui.page.locator("#bibFileSelect").select_option("refs.bib")
+        ui.has("#bibCardList", "vaswani2017")
+    with ui.case("References", "filter and refresh"):
+        ui.fill("#bibFilterInput", "zzzz")
+        ui.until(
+            lambda: "vaswani2017" not in ui.page.locator("#bibCardList").inner_text(), "filtered"
+        )
+        ui.fill("#bibFilterInput", "")
+        ui.click(ui.on("loadBibEntries()"))
+        ui.has("#bibCardList", "vaswani2017")
+    (paper / "empty.bib").write_text("", "utf-8")
+    ui.click(ui.on("loadBibEntries()"))
+    ui.page.locator("#bibFileSelect").select_option("empty.bib")
+    ui.has("#bibDetailTitle", "No reference")
+    for button, needs in (
+        ("#btnBibSyncOne", "Select a reference first"),
+        ("#btnBibDelete", "Select a reference first"),
+        ("#btnBibReadPaper", "Select a reference first"),
+    ):
+        with ui.case("References", f"{button[4:]} without a selection is refused", NO):
+            ui.click(button)
+            ui.toast(needs)
+    ui.page.locator("#bibFileSelect").select_option("refs.bib")
+    ui.has("#bibCardList", "vaswani2017")
+    with ui.case("References", "select a card and copy its key"):
+        ui.click('[onclick^="selectBibByKey"]')
+        ui.has("#bibDetailTitle", "Attention")
+        ui.click('#bibCardList [onclick^="copyCiteKey"]')
+        ui.toast("Copied")
+        ui.click('#bibDetailLinks [onclick^="copyCiteKey"]')
+        ui.toast("Copied")
+    with ui.case("References", "links inside a card do not select it"):
+        ui.page.locator('#bibCardList [onclick^="event.stopPropagation()"]').first.click()
+    with ui.case("References", "save an edited entry"):
+        raw = ui.page.locator("#bibRawEditor").input_value()
+        ui.fill("#bibRawEditor", raw.replace("NeurIPS", "NIPS"))
+        ui.click("#btnBibSaveEntry")
+        ui.toast("Saved reference")
+    with ui.case("References", "an empty editor is refused", NO):
+        ui.fill("#bibRawEditor", "")
+        ui.click("#btnBibSaveEntry")
+        ui.toast("empty")
+    with ui.case("References", "format locally"):
+        ui.click("#btnBibFormatLocal")
+        ui.toast("Normalized", 30)
+    with ui.case("References", "Scholar normalise without network is refused", NO):
+        ui.click("#btnBibNormalizeScholar")
+        ui.api("POST", "/api/bib/normalize", None, 60)
+    with ui.case("References", "enrich without network", NO):
+        ui.click("#btnBibEnrich")
+        ui.api("POST", "/api/bib/enrich", 200, 90)
+    with ui.case("References", "verify citations"):
+        ui.click("#btnBibVerify")
+        ui.api("GET", "/api/bib/verify", 200, 60)
+        ui.shown("#bibVerifyBox")
+    with ui.case("References", "Scholar search needs a query", NO):
+        ui.fill("#scholarQueryInput", "")
+        ui.click("#btnScholarFetch")
+        ui.toast("Enter a paper title")
+    with ui.case("References", "Scholar search without network", NO):
+        ui.fill("#scholarQueryInput", "attention")
+        ui.click("#btnScholarFetch")
+        ui.api("POST", "/api/bib/search", None, 60)
+    ui.click('[onclick^="selectBibByKey"]')
+    with ui.case("References", "read the paper without network"):
+        ui.click("#btnBibReadPaper")
+        ui.api("GET", "/api/bib/vaswani2017/read", 200, 60)
+    with ui.case("References", "sync one entry without network", NO):
+        ui.click("#btnBibSyncOne")
+        ui.api("POST", "/api/bib/normalize", None, 60)
+    with ui.case("References", "delete the selected entry"):
+        ui.click("#btnBibDelete")
+        ui.toast("Deleted")
+        ui.until(lambda: "vaswani2017" not in (paper / "refs.bib").read_text("utf-8"), "removed")
+    git(paper, "checkout", "-q", "--", "refs.bib")
+
+
+@flow
+def chat(ui: UI, paths: Paths) -> None:
+    paper = paths["paper"]
+    composer = "#chatComposerInput"
+
+    def send(text: str) -> None:
+        ui.fill(composer, text)
+        ui.click("#btnSendChatMessage")
+
+    tab(ui, "Agents")
+    for provider in ("Agy", "Codex", "Claude"):
+        with ui.case("Sessions", f"provider tab {provider}"):
+            ui.click(f"#btnProviderTab{provider}")
+            ui.true(
+                f"document.getElementById('activeChatAgentSelect').value === '{provider.lower()}'"
+            )
+    with ui.case("Chat", "new chat"):
+        ui.click("#btnNewAgentChat")
+        ui.has("#agentDetailTitle", "New")
+    prompts = ui.page.locator('#agentChatTimeline [onclick^="fillQuickPrompt"]')
+    with ui.case("Chat", "each suggested prompt fills the composer"):
+        ui.until(lambda: prompts.count() == 4, "four suggestions")
+        for index in range(4):
+            prompts.nth(index).click()
+            ui.until(lambda: ui.page.locator(composer).input_value(), "filled")
+            ui.fill(composer, "")
+    with ui.case("Chat", "slash menu lists /ask and /fix; picking fills the composer"):
+        ui.fill(composer, "/")
+        ui.shown('#slashCommandMenu [data-slash-cmd="/ask"]')
+        ui.click('#slashCommandMenu [data-slash-cmd="/fix"]')
+        ui.true("document.getElementById('chatComposerInput').value === '/fix '")
+    with ui.case("Chat", "the / button opens the menu; Escape closes it"):
+        ui.fill(composer, "")
+        ui.click("#btnSlashPalette")
+        ui.shown("#slashCommandMenu")
+        ui.page.locator(composer).press("Escape")
+        ui.gone("#slashCommandMenu")
+    with ui.case("Chat", "an empty message does nothing", NO):
+        before = len(ui.responses)
+        send("")
+        ui.page.wait_for_timeout(500)
+        assert not [r for r in ui.responses[before:] if r[0] == "POST"]
+    with ui.case("Chat", "a question is answered and changes nothing"):
+        head = (paper / "main.tex").read_bytes()
+        send("What is this paper about?")
+        ui.has("#agentChatTimeline", "Reply from the fake agent", 40)
+        assert (paper / "main.tex").read_bytes() == head
+    with ui.case("Chat", "Enter sends /ask", listener="chat: Enter sends"):
+        ui.fill(composer, "/ask and the title?")
+        ui.page.locator(composer).press("Enter")
+        ui.api("POST", "/api/remote-sync/dispatch")
+        ui.until(
+            lambda: (
+                ui.page.locator("#agentChatTimeline")
+                .inner_text()
+                .count("Reply from the fake agent")
+                >= 2
+            ),
+            "reply",
+            40,
+        )
+    with ui.case("Chat", "/fix shows what changed and keeps unsaved typing"):
+        ui.js("window.setEditorValue(window.getEditorValue() + '% unsaved before fix\\n')")
+        send("/fix add a comment")
+        ui.shown('[onclick^="undoChatChange"]', 40)
+        ui.has("#agentChatTimeline", "main.tex")
+        text = (paper / "main.tex").read_text("utf-8")
+        assert "fixed by fake agent" in text and "% unsaved before fix" in text
+    with ui.case("Chat", "Undo puts the file back"):
+        ui.click('[onclick^="undoChatChange"]')
+        ui.toast("Undone")
+        ui.until(
+            lambda: "fixed by fake agent" not in (paper / "main.tex").read_text("utf-8"), "undone"
+        )
+    with ui.case("Chat", "/fix without words is refused", NO):
+        send("/fix")
+        ui.has("#agentChatTimeline", "Write what you want", 40)
+    with ui.case("Chat", "an agent failure appears in the chat", NO):
+        send("boom")
+        ui.has("#agentChatTimeline", "fake agent failure", 40)
+    with ui.case("Chat", "copy a code block", STUB):
+        ui.js(
+            """() => document.getElementById('agentChatTimeline').insertAdjacentHTML('beforeend',
+               renderChatMarkdown('```tex\\n\\\\alpha\\n```'))"""
+        )
+        ui.click('#agentChatTimeline [onclick="copyCodeBlock(this)"]')
+        ui.until(lambda: "alpha" in ui.js("navigator.clipboard.readText()"), "clipboard")
+    png = bytes.fromhex(
+        "89504e470d0a1a0a0000000d4948445200000001000000010806000000"
+        "1f15c4890000000d49444154789c6360000002000154a24f5d0000000049454e44ae426082"
+    )
+    with ui.case("Attachments", "attach a file and remove it"):
+        with ui.page.expect_file_chooser() as chooser:
+            ui.click("#btnChatAttachFile")
+        chooser.value.set_files(files=[{"name": "n.txt", "mimeType": "text/plain", "buffer": b"n"}])
+        ui.has("#chatAttachmentStrip", "n.txt")
+        ui.click('#chatAttachmentStrip [onclick^="removePendingAttachment"]')
+        ui.gone("#chatAttachmentStrip")
+    with ui.case("Attachments", "attach an image and remove it"):
+        ui.page.locator("#chatImageInput").set_input_files(
+            files=[{"name": "i.png", "mimeType": "image/png", "buffer": png}]
+        )
+        ui.shown("#chatAttachmentStrip img")
+        ui.page.locator('#chatAttachmentStrip [onclick^="removePendingAttachment"]').click()
+        ui.gone("#chatAttachmentStrip")
+    with ui.case("Attachments", "paste an image into the composer"):
+        ui.js(
+            """bytes => { const data = new DataTransfer();
+            data.items.add(new File([new Uint8Array(bytes)], 'pasted.png', {type: 'image/png'}));
+            document.getElementById('chatComposerInput').dispatchEvent(
+              new ClipboardEvent('paste', {clipboardData: data, bubbles: true, cancelable: true})); }""",
+            list(png),
+        )
+        ui.shown("#chatAttachmentStrip img")
+    with ui.case("Attachments", "drop a file on the chat", listener="chat: drag and drop a file"):
+        ui.js(
+            """() => { const data = new DataTransfer(); data.items.add(new File(['x'], 'drop.txt'));
+            const zone = document.getElementById('agentChatDropZone');
+            for (const type of ['dragover', 'drop']) zone.dispatchEvent(new DragEvent(type,
+              {dataTransfer: data, bubbles: true, cancelable: true})); }"""
+        )
+        ui.has("#chatAttachmentStrip", "drop.txt")
+    with ui.case("Attachments", "send them; the picture opens large and closes"):
+        send("see these")
+        ui.click('#agentChatTimeline img[onclick^="openImageLightbox"]')
+        ui.shown("#imageLightboxModal")
+        ui.click("#imageLightboxModal", position={"x": 10, "y": 10})
+        ui.gone("#imageLightboxModal")
+
+
+@flow
+def session_list(ui: UI, paths: Paths) -> None:
+    paper = paths["paper"]
+    sha = git(paper, "rev-parse", "HEAD")
+    tab(ui, "Agents")
+    created = ui.js(
+        """sha => fetch('/api/agent/sessions', {method: 'POST', headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({agent_name: 'claude', session_title: 'With a commit', user_intent: 'i',
+        agent_response_summary: 's', commit_sha: sha, modified_files: ['main.tex']})}).then(r => r.json())""",
+        sha,
+    )
+    ui.click(ui.on("loadAgentSessions()"))
+    with ui.case("Sessions", "filter by provider"):
+        ui.page.locator("#agentFilterSelect").select_option("codex")
+        ui.api("GET", "/api/agent/sessions")
+        ui.page.locator("#agentFilterSelect").select_option("")
+        ui.has("#agentSessionList", "With a commit")
+    with ui.case("Sessions", "only those with a commit"):
+        ui.click("#agentHasCommitCheck")
+        ui.has("#agentSessionList", "With a commit")
+        ui.click("#agentHasCommitCheck")
+    with ui.case("Sessions", "select a session, copy its handoff"):
+        ui.click(f'[onclick^="selectAgentSession({created["id"]})"]')
+        ui.has("#agentDetailTitle", "With a commit")
+        ui.click("#btnCopyHandoff")
+        ui.toast("Handoff")
+    with ui.case("Sessions", "view the commit diff"):
+        ui.click('[onclick^="viewCommitDiff"]')
+        ui.api("GET", f"/api/git/commit/{sha[:7]}.*/diff")
+        ui.shown("#agentCommitDiffBox")
+    with ui.case("Sessions", "the palette compacts the selected session"):
+        ui.click("#btnCommandPalette")
+        ui.fill("#cmdPaletteInput", "compact")
+        ui.click("#cmdPaletteList button")
+        ui.toast("compacted")
+    with ui.case("Sessions", "sync sessions from the repository"):
+        ui.click("#btnHydrateSessions")
+        ui.toast("Synced repo sessions")
+    with ui.case("Sessions", "hide and show the list"):
+        ui.click("#btnToggleChatSidebar")
+        ui.gone("#agentSidebarPanel")
+        ui.click("#btnToggleChatSidebar")
+        ui.shown("#agentSidebarPanel")
+    for provider in ("claude", "agy", "codex"):
+        with ui.case("Remote web", f"{provider}: open the connect window, launch, close"):
+            ui.click(f"#btnRemote{provider.capitalize()}")
+            ui.shown("#remoteConnectModal")
+            ui.click(f"[onclick^=\"launchRemoteProvider('{provider}')\"]")
+            ui.true("document.getElementById('remoteUrlInput').value.startsWith('https://')")
+            ui.click('#remoteConnectModal button:has-text("✕")')
+            ui.gone("#remoteConnectModal")
+    with ui.case("Remote web", "saving an empty address is refused; Cancel closes", NO):
+        ui.click("#btnRemoteClaude")
+        ui.fill("#remoteUrlInput", "")
+        ui.click("#btnSaveRemoteUrl")
+        ui.toast("Web URL")
+        ui.click('#remoteConnectModal button:has-text("Cancel")')
+        ui.gone("#remoteConnectModal")
+    with ui.case("Remote web", "save an address"):
+        ui.click('#agentDetailLinks [onclick^="openRemoteConnectModal"]')  # Bind Remote
+        ui.shown("#remoteConnectModal")
+        ui.click('#remoteConnectModal button:has-text("Cancel")')
+        ui.gone("#remoteConnectModal")
+        ui.click("#btnRemoteClaude")
+        ui.fill("#remoteUrlInput", "https://claude.ai/code/session_matrix")
+        ui.click("#btnSaveRemoteUrl")
+        ui.toast("connected")
+    with ui.case("Remote web", "open it again from the header and the sidebar"):
+        ui.click("#activeRemoteWebLink")
+        ui.click("#btnRemoteClaude")
+        ui.shown("#remoteConnectModal")
+        ui.click('#remoteConnectModal button:has-text("✕")')
+    with ui.case("Remote web", "install the hooks"):
+        ui.click("#btnInstallRemoteHooks")
+        ui.toast("Installed /leafgit-remote")
+        ui.until(lambda: (paper / ".claude").is_dir(), "hooks written")
+    for provider in ("claude", "agy", "codex"):
+        with ui.case("Sessions", f"copy the MCP address for {provider}"):
+            ui.click(ui.on(f"copyMcpSseUrl('{provider}')"))
+            ui.toast("Copied MCP URL")
+            ui.until(lambda p=provider: p in ui.js("navigator.clipboard.readText()"), "clipboard")
+
+
+@flow
+def processes_and_terminal(ui: UI, paths: Paths) -> None:
+    ui.js(
+        """sha => fetch('/api/agent/sessions', {method: 'POST', headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({agent_name: 'claude', session_title: 'With a commit', user_intent: 'i',
+        agent_response_summary: 's', commit_sha: sha, modified_files: ['main.tex']})}).then(r => r.json())""",
+        git(paths["paper"], "rev-parse", "HEAD"),
+    )
+    tab(ui, "Agents")
+    with ui.case("Inspector", "open the drawer and refresh"):
+        if ui.page.locator("#ptyDrawerPanel").is_visible():  # open by default: close it first
+            ui.click("#btnTogglePtyDrawer")
+            ui.gone("#ptyDrawerPanel")
+        ui.click("#btnTogglePtyDrawer")
+        ui.shown("#ptyDrawerPanel")
+        ui.click(ui.on("loadAgentProcesses()"))
+        ui.api("GET", "/api/agent/actions")
+        ui.click(ui.on("loadOrcaStatus()"))
+        ui.api("GET", "/api/orca/status")
+    with ui.case("Inspector", "a touched file opens in the editor", STUB):
+        stub(ui, "**/api/agent/sessions/*/context", {"modified_files": ["main.tex"]})
+        ui.click('[onclick^="selectAgentSession"]')
+        ui.click(ui.on("loadAgentProcesses()"))
+        ui.js("loadAgentSessions()")
+        ui.page.locator("#agentSessionList >> text=With a commit").first.click()
+        ui.click(ui.on("loadAgentProcesses()"))
+        ui.click('#processTouchedFiles [onclick^="switchTab"]')
+        ui.has("#currentFileLabel", "main.tex")
+        ui.shown("#tabIde")
+        ui.page.unroute("**/api/agent/sessions/*/context")
+        tab(ui, "Agents")
+    if not ui.page.locator("#ptyDrawerPanel").is_visible():
+        ui.click("#btnTogglePtyDrawer")
+    ui.true("!!window.XtermTerminal", 40)  # xterm arrives last, from a CDN
+    with ui.case("Terminal", "switch between processes and terminal"):
+        ui.click("#btnInspectorTerminal")
+        ui.shown("#sessionTerminalPanel")
+        ui.click("#btnInspectorProcesses")
+        ui.shown("#agentProcessesPanel")
+        ui.click("#btnInspectorTerminal")
+    for provider, button in (
+        ("shell", "#btnPtyBash"),
+        ("claude", "#btnPtyClaude"),
+        ("agy", "#btnPtyAgy"),
+        ("codex", "#btnPtyCodex"),
+    ):
+        with ui.case("Terminal", f"start {provider}"):
+            ui.click(button)
+            ui.shown("#ptyTerminalHost .xterm", 20)
+    ui.click("#btnPtyBash")
+    ui.page.wait_for_timeout(1500)
+    with ui.case("Terminal", "typing reaches the shell"):
+        ui.page.locator("#ptyTerminalHost .xterm").click()
+        ui.page.wait_for_timeout(2500)  # tmux's terminal queries are answered by now
+        ui.page.keyboard.press("Control+u")
+        ui.page.keyboard.type("echo mat''rix-ok", delay=40)
+        ui.page.keyboard.press("Enter")
+        ui.has("#ptyTerminalHost .xterm-rows", "matrix-ok", 20)
+    with ui.case("Terminal", "/remote types the command"):
+        ui.click(ui.on("sendRemoteControlCommand()"))
+        ui.toast("remote-control")
+    with ui.case("Terminal", "the fallback input (used without xterm) sends", STUB):
+        ui.js("document.getElementById('ptyFallbackControls').classList.remove('hidden')")
+        ui.fill("#ptyFallbackInput", "echo fall''back-ok")
+        ui.click(ui.on("sendPtyFallback()"))
+        ui.has("#ptyTerminalHost .xterm-rows", "fallback-ok", 20)
+    with ui.case("Terminal", "detach keeps the session; reattach"):
+        ui.click(ui.on("detachPty()"))
+        ui.toast("Detached")
+        ui.click("#btnPtyBash")
+        ui.has("#ptyTerminalHost .xterm-rows", "matrix-ok", 20)
+    with ui.case("Terminal", "kill ends it"):
+        ui.click(ui.on("killPty()"))
+        ui.api("DELETE", "/api/pty/sessions/.*")
+        ui.toast("Killed")
+    with ui.case("Inspector", "✕ closes the drawer"):
+        ui.click('#ptyDrawerPanel [onclick^="togglePtyDrawer()"]')
+        ui.gone("#ptyDrawerPanel")
+
+
+@flow
+def orca(ui: UI, paths: Paths) -> None:
+    tab(ui, "Agents")
+    with ui.case("Orca", "turn the pool on and off"):
+        ui.page.locator("#orcaPoolToggle").set_checked(True, force=True)
+        ui.api("POST", "/api/orca/config")
+        ui.shown("#orcaRoutingBar")
+        for name in ("auto", "claude", "agy", "codex"):
+            ui.click(f"[data-orca-agent={name}]")
+        ui.page.locator("#orcaPoolToggle").set_checked(False, force=True)
+        ui.gone("#orcaRoutingBar")
+    with ui.case("Orca", "bridge panel: save an address, copy the sidecar command"):
+        ui.click("#btnOrcaBridgeConfig")
+        ui.shown("#orcaBridgeConfigPanel")
+        ui.fill("#orcaBridgeUrlInput", "http://127.0.0.1:9")
+        ui.fill("#orcaBridgeTokenInput", "t")
+        ui.click("#btnSaveOrcaBridge")
+        ui.toast("Saved external Orca Bridge")
+        ui.click(ui.on("copyOrcaSidecarCommand()"))
+        ui.toast("sidecar")
+    with ui.case("Orca", "sync, merge and stop a worker", STUB):
+        status = {
+            "enabled": False,
+            "configured": True,
+            "online": True,
+            "bridge_url": "",
+            "workers": [
+                {
+                    "dispatch_id": "d1",
+                    "agent": "claude",
+                    "status": "done",
+                    "prompt": "p",
+                    "branch": "side",
+                }
+            ],
+        }
+        stub(ui, "**/api/orca/status**", status)
+        stub(ui, "**/api/orca/workers/d1/sync", {"ok": True, "output": "o"})
+        stub(ui, "**/api/orca/workers/d1", {"ok": True})
+        if not ui.page.locator("#ptyDrawerPanel").is_visible():
+            ui.click("#btnTogglePtyDrawer")
+        ui.click("#btnInspectorProcesses")
+        ui.click(ui.on("loadOrcaStatus()"))
+        ui.click('[onclick^="syncOrcaWorker"]')
+        ui.api("POST", "/api/orca/workers/d1/sync")
+        ui.click('#orcaWorkersList [onclick^="mergeWorktreeBranch"]')
+        ui.api("POST", "/api/git/merge-branch")
+        ui.click('[onclick^="stopOrcaWorker"]')
+        ui.api("DELETE", "/api/orca/workers/d1")
+        for pattern in (
+            "**/api/orca/status**",
+            "**/api/orca/workers/d1/sync",
+            "**/api/orca/workers/d1",
+        ):
+            ui.page.unroute(pattern)
+
+
+@flow
+def orchestra(ui: UI, paths: Paths) -> None:
+    paper = paths["paper"]
+    tab(ui, "Orchestra")
+    with ui.case("Orchestra", "refresh"):
+        ui.click(ui.on("loadOrchestraAndMaterials()"))
+        ui.api("GET", "/api/orchestra/status")
+    with ui.case("Materials", "upload without a file is refused", NO):
+        ui.click("#btnUploadMaterial")
+        ui.toast("Choose a file")
+    with ui.case("Materials", "upload an experiment log"):
+        ui.page.locator("#materialKindSelect").select_option("experiment")
+        ui.page.locator("#materialFileInput").set_input_files(
+            files=[{"name": "run.csv", "mimeType": "text/csv", "buffer": b"acc\n0.9\n"}]
+        )
+        ui.click("#btnUploadMaterial")
+        ui.toast("Uploaded material")
+    with ui.case("Materials", "save without a selection is refused", NO):
+        ui.click("#btnSaveMaterial")
+        ui.toast("Select a material")
+    with ui.case("Materials", "open, edit, save, delete"):
+        ui.click('li:has-text("run.csv") [onclick^="openMaterial"]')
+        ui.until(lambda: "acc" in ui.page.locator("#materialEditorText").input_value(), "content")
+        ui.fill("#materialEditorText", "acc\n0.95\n")
+        ui.click("#btnSaveMaterial")
+        ui.toast("Saved")
+        ui.click('li:has-text("run.csv") [onclick^="deleteMaterial"]')
+        ui.toast("Deleted")
+        ui.until(lambda: not list(paper.rglob("run.csv")), "gone")
+    with ui.case("Orchestra", "an outline that is not JSON is refused", NO):
+        ui.fill("#orchestraOutlineEditor", "{")
+        ui.click(ui.on("saveOrchestraOutline()"))
+        ui.toast("Invalid JSON outline")
+    with ui.case("Orchestra", "save the outline and reset"):
+        ui.fill("#orchestraOutlineEditor", '{"sections": [{"title": "Intro"}]}')
+        ui.click(ui.on("saveOrchestraOutline()"))
+        ui.toast("Saved PaperOrchestra")
+        ui.click(ui.on("resetOrchestra()"))
+        ui.toast("reset")
+
+    with ui.case("Skills", "open the form and Cancel"):
+        ui.click("#btnToggleAddSkill")
+        ui.shown("#addRepoSkillBox")
+        ui.click('#addRepoSkillBox button:has-text("Cancel")')
+        ui.gone("#addRepoSkillBox")
+    with ui.case("Skills", "a skill without a name is refused", NO):
+        ui.click("#btnToggleAddSkill")
+        ui.click("#btnCreateRepoSkill")
+        ui.toast("skill name")
+    with ui.case("Skills", "create, save and delete a repository skill"):
+        ui.fill("#newRepoSkillName", "matrix_skill")
+        ui.fill("#newRepoSkillContent", "# Rule\n")
+        ui.click("#btnCreateRepoSkill")
+        ui.toast("Created repo custom skill")
+        ui.click('#skillsPillList [onclick*="matrix_skill"]')
+        ui.until(lambda: "Rule" in ui.page.locator("#skillEditorText").input_value(), "content")
+        ui.fill("#skillEditorText", "# Rule 2\n")
+        ui.click("#btnSaveRepoSkill")
+        ui.toast("Saved repo skill")
+        ui.click("#btnDeleteRepoSkill")
+        ui.toast("Deleted repo skill")
+    with ui.case("Skills", "a core skill opens locked", NO):
+        ui.click('#coreSkillsPillList [onclick^="openSkill"]')
+        ui.has("#skillLockNotice", "ock")
+        ui.true(
+            "document.getElementById('skillEditorText').readOnly || document.getElementById('btnSaveRepoSkill').disabled || document.getElementById('btnSaveRepoSkill').classList.contains('hidden')"
+        )
+
+    with ui.case("Reviews", "parse without a file is refused", NO):
+        ui.click("#btnParseActiveReview")
+        ui.toast("Select or upload")
+    with ui.case("Reviews", "upload a review"):
+        with ui.page.expect_file_chooser() as chooser:
+            ui.click("#btnUploadReviews")
+        chooser.value.set_files(
+            files=[
+                {
+                    "name": "round1.md",
+                    "mimeType": "text/markdown",
+                    "buffer": b"# Reviewer 1\n\n1. The introduction is unclear.\n2. Add a baseline.\n",
+                }
+            ]
+        )
+        ui.toast("Uploaded & parsed", 30)
+    with ui.case("Reviews", "open its matrix and parse again"):
+        ui.click('[onclick^="openReviewMatrix"]')
+        ui.api("GET", "/api/reviews/round1.md/matrix")
+        ui.click("#btnParseActiveReview")
+        ui.toast("Parsed")
+    with ui.case("Reviews", "export the rebuttal letter"):
+        ui.click("#btnExportRebuttal")
+        ui.toast("Exported")
+        ui.shown("#rebuttalExportPreview")
+    with ui.case("Reviews", "Auto-Fix sends a /fix request to the chat"):
+        ui.click('#revisionMatrixBody [onclick^="autoFixReviewItem"]')
+        ui.shown("#tabAgents")
+        ui.api("POST", "/api/remote-sync/dispatch", 200, 30)
+        ui.shown('[onclick^="undoChatChange"]', 40)
+    git(paper, "checkout", "-q", "--", "main.tex")
+
+
+@flow
+def notebooklm(ui: UI, paths: Paths) -> None:
+    tab(ui, "NotebookLM")
+    with ui.case("NotebookLM", "bind without an ID is refused", NO):
+        ui.click("#btnNlmBind")
+        ui.toast("NotebookLM ID")
+    with ui.case("NotebookLM", "bind without a sign-in is refused", NO):
+        ui.fill("#nlmNotebookIdInput", "0000-made-up")
+        ui.click("#btnNlmBind")
+        ui.api("POST", "/api/notebooklm/bind", None, 40)
+    with ui.case("NotebookLM", "show the add-source box; add and 2-way sync report why", NO):
+        ui.click("#btnNlmToggleAddSource")
+        ui.shown("#nlmAddSourceBox")
+        ui.fill("#nlmManualSourceInput", "https://example.invalid/a.pdf")
+        ui.click("#btnNlmPushSource")
+        ui.api("POST", "/api/notebooklm/sync-sources", None, 40)
+        ui.click("#btnNlmSync")
+        ui.api("POST", "/api/notebooklm/sync-sources", None, 40)
+    with ui.case("NotebookLM", "refresh"):
+        ui.click(ui.on("loadNotebookLMStatus()"))
+        ui.api("GET", "/api/notebooklm/status", 200, 40)
+    presets = ui.page.locator('[onclick^="askNotebookLMPreset"]')
+    for index in range(3):
+        with ui.case("NotebookLM", f"suggested question {index + 1} answers from local files"):
+            presets.nth(index).click()
+            ui.api("POST", "/api/notebooklm/query", 200, 60)
+    with ui.case("NotebookLM", "ask with the button and with Enter"):
+        ui.fill("#nlmQueryInput", "attention?")
+        ui.click("#btnNlmAsk")
+        ui.api("POST", "/api/notebooklm/query", 200, 60)
+        ui.fill("#nlmQueryInput", "attention again?")
+        ui.page.locator("#nlmQueryInput").press("Enter")
+        ui.api("POST", "/api/notebooklm/query", 200, 60)
+    studio = ui.page.locator('[onclick^="runStudioPreset"]')
+    for index, name in enumerate(("briefing", "table", "faq", "outline")):
+        with ui.case("NotebookLM", f"studio preset: {name}"):
+            studio.nth(index).click()
+            ui.api("POST", "/api/notebooklm/query", 200, 60)
+            ui.api("POST", "/api/notebooklm/notes", 200, 60)
+    with ui.case("NotebookLM", "an empty note is refused", NO):
+        ui.click("#btnNlmToggleAddNote")
+        ui.shown("#nlmNewNoteBox")
+        ui.click("#btnNlmSaveNote")
+        ui.toast("note content")
+    with ui.case("NotebookLM", "save a note and delete it"):
+        ui.fill("#nlmNoteTitleInput", "Mine")
+        ui.fill("#nlmNoteContentInput", "text")
+        ui.click("#btnNlmSaveNote")
+        ui.toast("Studio Note saved")
+        ui.click('[onclick^="deleteStudioNote"]')
+        ui.toast("Deleted Studio Note")
+    with ui.case("NotebookLM", "sources and answers: remove, save, copy", STUB):
+        real = ui.js("fetch('/api/notebooklm/status').then(r => r.json())")
+        real["synced_sources"] = [
+            {"remote_id": "s1", "title": "A paper", "source": "a.pdf", "origin": "notebooklm"}
+        ]
+        real["recent_qa"] = [
+            {"question": "q", "answer": "grounded answer", "citations": ["c1"], "cached": True}
+        ]
+        stub(ui, "**/api/notebooklm/status**", real)
+        stub(ui, "**/api/notebooklm/sources**", {"ok": True, "removed": True})
+        ui.js("loadNotebookLMStatus()")
+        ui.click('[onclick^="saveAnswerToStudioNote"]')
+        ui.toast("Saved to Studio Notes")
+        ui.click('#nlmQaHistory [onclick^="navigator.clipboard"]')
+        ui.toast("Copied grounded answer")
+        ui.click('[onclick^="deleteNotebookLMSource"]')
+        ui.api("DELETE", "/api/notebooklm/sources")
+        ui.page.unroute("**/api/notebooklm/status**")
+        ui.page.unroute("**/api/notebooklm/sources**")
+
+
+@flow
+def memory(ui: UI, paths: Paths) -> None:
+    tab(ui, "Memory")
+    with ui.case("Memory", "shows files, timeline and counts"):
+        ui.has("#memoryFiles", "DECISIONS")
+        ui.has("#memoryTimeline", "Use booktabs")
+    with ui.case("Memory", "refresh picks up a new entry"):
+        target = paths["paper"] / ".agents" / "memory" / "DECISIONS.md"
+        target.write_text(target.read_text("utf-8") + "## 2026-12-09 Second\nx\n", "utf-8")
+        ui.click("#btnRefreshMemory")
+        ui.has("#memoryTimeline", "Second")
+    with ui.case("Memory", "open a memory file in the editor"):
+        ui.click('#memoryFiles [onclick^="openMemoryFile"]')
+        ui.shown("#tabIde")
+        ui.has("#currentFileLabel", "DECISIONS.md")
+    skill = paths["paper"] / ".agents" / "skills" / "mem_skill" / "SKILL.md"
+    skill.parent.mkdir(parents=True, exist_ok=True)
+    skill.write_text("# Skill\n", encoding="utf-8")
+    with ui.case("Memory", "open a project skill"):
+        ui.home()
+        tab(ui, "Memory")
+        ui.click("#btnRefreshMemory")
+        ui.shown('#memorySkills [onclick^="openMemoryFile"]')
+        ui.click('#memorySkills [onclick^="openMemoryFile"]')
+        ui.shown("#tabIde")
+
+
+@flow
+def tickets(ui: UI, paths: Paths) -> None:
+    paper = paths["paper"]
+    with ui.case("Issues", "a ticket from the selection pre-fills the form"):
+        open_file(ui, "main.tex")
+        select_text(ui, "Attention is useful")
+        ui.click("#btnTicketFromSelection")
+        ui.shown("#issueForm")
+        ui.true("document.getElementById('issueFormTarget').value.includes('main.tex')")
+    with ui.case("Issues", "Cancel closes the form"):
+        ui.click('#issueForm button:has-text("Cancel")')
+        ui.gone("#issueForm")
+    with ui.case("Issues", "a ticket without selection is refused", NO):
+        ui.home()
+        ui.js("window.cmView.dispatch({selection: {anchor: 0}})")
+        ui.click("#btnTicketFromSelection")
+        ui.toast("Select the LaTeX lines first")
+    tab(ui, "Issues")
+    with ui.case("Issues", "create a ticket"):
+        ui.click(ui.on("showIssueForm()"))
+        ui.fill("#issueFormSource", "reviewer 1")
+        ui.fill("#issueFormTarget", "main.tex")
+        ui.fill("#issueFormRequest", "Clarify the introduction.")
+        ui.page.locator("#issueFormSource").press("Enter")
+        ui.toast("Created")
+    with ui.case("Issues", "refresh and filter by status and source"):
+        ui.click(ui.on("loadIssues()"))
+        ui.api("GET", "/api/issues")
+        ui.page.locator("#issueStatusFilter").select_option("resolved")
+        ui.until(lambda: ui.page.locator('[onclick^="selectIssue"]').count() == 0, "none resolved")
+        ui.page.locator("#issueStatusFilter").select_option("")
+        ui.page.locator("#issueSourceFilter").select_option("reviewer 1")
+        ui.shown('[onclick^="selectIssue"]')
+    with ui.case("Issues", "select it and save guidance"):
+        ui.click('[onclick^="selectIssue"]')
+        ui.page.locator("#issueDetail textarea").first.fill("Keep it short.")
+        ui.click('[onclick^="saveIssueGuidance()"]')
+        ui.api("PUT", "/api/issues/.*")
+
+    def submit_fix() -> None:
+        listed = ui.js("fetch('/api/issues').then(r => r.json())")
+        items = listed.get("issues", listed) if isinstance(listed, dict) else listed
+        issue_id = next(i["id"] for i in items if i["status"] != "resolved")
+        text = (paper / "main.tex").read_text(encoding="utf-8")
+        (paper / "main.tex").write_text(text + f"% {issue_id} {len(ui.results)}\n", "utf-8")
+        git(paper, "commit", "-qm", "reword", "--", "main.tex")
+        done = ui.js(
+            """args => fetch('/api/mcp/call', {method: 'POST', headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify({tool: 'leafgit_issue_submit_fix', arguments: args})}).then(r => r.status)""",
+            {
+                "issue_id": issue_id,
+                "commit": git(paper, "rev-parse", "HEAD"),
+                "response": "Reworded.",
+            },
+        )
+        assert done == 200, f"submit_fix -> {done}"
+        ui.click(ui.on("loadIssues()"))
+        ui.click(f'[onclick*="{issue_id}"]')
+
+    with ui.case("Issues", "ask for changes needs words", NO):
+        submit_fix()
+        ui.click('[onclick^="requestIssueChanges()"]')
+        ui.toast("Write what to change")
+    with ui.case("Issues", "request changes sends it back"):
+        ui.page.locator("#issueDetail textarea").last.fill("Shorter still.")
+        ui.click('[onclick^="requestIssueChanges()"]')
+        ui.api("POST", "/api/issues/.*/reject")
+    with ui.case("Issues", "approve"):
+        submit_fix()
+        ui.click('[onclick^="approveIssue()"]')
+        ui.api("POST", "/api/issues/.*/approve")

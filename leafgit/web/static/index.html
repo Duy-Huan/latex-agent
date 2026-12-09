@@ -301,6 +301,9 @@
       <button id="tabBtnNotebookLM" onclick="switchTab('notebooklm')" class="px-2 py-1 text-xs font-medium rounded-lg text-zinc-400 hover:text-zinc-100 transition">
         NotebookLM
       </button>
+      <button id="tabBtnMemory" onclick="switchTab('memory')" class="px-2 py-1 text-xs font-medium rounded-lg text-zinc-400 hover:text-zinc-100 transition">
+        Memory
+      </button>
       <button id="tabBtnIssues" onclick="switchTab('issues')" class="px-2 py-1 text-xs font-medium rounded-lg text-zinc-400 hover:text-zinc-100 transition">
         Issues
       </button>
@@ -795,12 +798,13 @@
       <div class="bg-slate-900 border border-slate-800 rounded-xl p-4 space-y-3">
         <h2 class="text-sm font-semibold text-emerald-400">GitHub Commit &amp; Push</h2>
         <div id="gitSummary" class="text-xs text-slate-300 space-y-1">Loading git status...</div>
+        <div id="gitFiles" class="max-h-40 overflow-y-auto text-xs space-y-0.5"></div>
         <input id="commitMessage" type="text" placeholder="Commit message (e.g., Refine Section 3)" class="w-full bg-slate-950 border border-slate-700 rounded px-3 py-1.5 text-sm focus:outline-none focus:border-emerald-500" />
-        <div class="flex items-center justify-between">
-          <label class="flex items-center gap-2 text-xs text-slate-300">
-            <input id="pushGithubCheck" type="checkbox" class="accent-emerald-500" /> Push to origin
-          </label>
-          <button id="btnGitCommit" onclick="gitCommit()" class="px-3 py-1.5 rounded bg-emerald-600 hover:bg-emerald-500 text-xs font-semibold text-white">Commit</button>
+        <div id="gitPushNote" class="text-xs text-slate-400"></div>
+        <div class="flex items-center justify-end gap-2">
+          <button id="btnGitPush" onclick="gitPush()" class="px-3 py-1.5 rounded bg-slate-700 hover:bg-slate-600 text-xs font-semibold text-white">Push</button>
+          <button id="btnGitCommit" onclick="gitCommit(false)" class="px-3 py-1.5 rounded bg-emerald-700 hover:bg-emerald-600 text-xs font-semibold text-white">Commit</button>
+          <button id="btnGitCommitPush" onclick="gitCommit(true)" class="px-3 py-1.5 rounded bg-emerald-600 hover:bg-emerald-500 text-xs font-semibold text-white">Commit &amp; Push</button>
         </div>
       </div>
 
@@ -1196,7 +1200,7 @@
             <textarea
               id="chatComposerInput"
               rows="2"
-              placeholder="Message Claude, Antigravity, or Codex — type / for native CLI commands (/compact, /model, /remote-control, /leafgit-remote)..."
+              placeholder="Ask about the paper (answers only), or /fix to let the agent edit it. Type / for all commands."
               oninput="updateSlashMenu()"
               onkeydown="handleComposerKeydown(event)"
               onpaste="handleComposerPaste(event)"
@@ -1619,6 +1623,30 @@
   </main>
 
   <!-- Revision Tickets (.agents/issues): list | ticket and its word diff | PDF -->
+  <main id="tabMemory" class="hidden flex-1 overflow-y-auto p-5 space-y-4 bg-slate-950 text-xs text-slate-200">
+    <div class="flex items-center justify-between gap-2">
+      <div>
+        <h2 class="text-sm font-semibold text-emerald-400">Agent memory</h2>
+        <p class="text-slate-400">What the agents recorded about this paper in <code class="font-mono">.agents/</code>. Read-only.</p>
+      </div>
+      <button id="btnRefreshMemory" type="button" onclick="loadMemory()" class="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700">↻ Refresh</button>
+    </div>
+    <div id="memoryStats" class="grid grid-cols-2 md:grid-cols-4 gap-3"></div>
+    <div class="grid lg:grid-cols-3 gap-4">
+      <div id="memoryFiles" class="lg:col-span-2 grid md:grid-cols-2 gap-3 content-start"></div>
+      <div class="space-y-3">
+        <div class="bg-slate-900 border border-slate-800 rounded-xl p-3">
+          <h3 class="font-semibold text-slate-100 mb-2">Timeline</h3>
+          <ol id="memoryTimeline" class="border-l border-slate-700 pl-3 space-y-2"></ol>
+        </div>
+        <div class="bg-slate-900 border border-slate-800 rounded-xl p-3">
+          <h3 class="font-semibold text-slate-100 mb-2">Project skills</h3>
+          <ul id="memorySkills" class="space-y-1.5"></ul>
+        </div>
+      </div>
+    </div>
+  </main>
+
   <main id="tabIssues" class="hidden flex-1 flex min-h-0 bg-slate-950 text-xs text-slate-200">
     <aside class="w-72 shrink-0 flex flex-col border-r border-slate-800">
       <div class="p-2 space-y-2 border-b border-slate-800">
@@ -1705,6 +1733,7 @@
         orchestra: 'tabOrchestra',
         notebooklm: 'tabNotebookLM',
         issues: 'tabIssues',
+        memory: 'tabMemory',
       };
       const btns = {
         ide: 'tabBtnIde',
@@ -1715,6 +1744,7 @@
         orchestra: 'tabBtnOrchestra',
         notebooklm: 'tabBtnNotebookLM',
         issues: 'tabBtnIssues',
+        memory: 'tabBtnMemory',
       };
       for (const key of Object.keys(tabs)) {
         const active = key === tab;
@@ -1735,10 +1765,47 @@
         loadSkillsAndReviews();
       }
       if (tab === 'notebooklm') loadNotebookLMStatus();
+      if (tab === 'memory') loadMemory();
       if (tab === 'issues') {
         loadIssues();
         loadIssuePdf();
       }
+    }
+
+    async function loadMemory() {
+      const res = await fetch('/api/memory').catch(() => null);
+      const data = res && res.ok ? await res.json() : { files: [], timeline: [], skills: [], tickets: {} };
+      const card = 'bg-slate-900 border border-slate-800 rounded-xl p-3';
+      const total = data.files.reduce((n, f) => n + f.entries.length, 0);
+      const tickets = Object.values(data.tickets).reduce((a, b) => a + b, 0);
+      const ticketNote = Object.entries(data.tickets).map(([k, v]) => `${v} ${k}`).join(' · ') || 'none';
+      document.getElementById('memoryStats').innerHTML = [
+        ['Entries', total, `${data.files.length} files`],
+        ['Dated events', data.timeline.length, data.timeline[0] ? `latest ${data.timeline[0].date}` : 'none'],
+        ['Project skills', data.skills.length, '.agents/skills'],
+        ['Tickets', tickets, ticketNote],
+      ].map(([label, value, note]) => `<div class="${card}"><div class="text-slate-400">${escHtml(label)}</div><div class="text-2xl font-semibold text-emerald-400">${value}</div><div class="text-slate-500 truncate" title="${escHtml(note)}">${escHtml(note)}</div></div>`).join('');
+      const most = Math.max(1, ...data.files.map(f => f.entries.length));
+      document.getElementById('memoryFiles').innerHTML = data.files.map(f => `
+        <section class="${card}">
+          <div class="flex items-center justify-between gap-2">
+            <button type="button" onclick="openMemoryFile(${jsArg(f.path)})" class="font-semibold text-slate-100 hover:underline">${escHtml(f.name)}</button>
+            <span class="text-slate-500">${f.entries.length} · ${escHtml(f.updated)}</span>
+          </div>
+          <div class="h-1.5 my-2 rounded bg-slate-800"><div class="h-full rounded bg-emerald-500" style="width:${Math.round(100 * f.entries.length / most)}%"></div></div>
+          <ul class="space-y-1 max-h-56 overflow-auto">${f.entries.map(e => `
+            <li><details><summary class="cursor-pointer break-words">${escHtml(e.title)}</summary><div class="pl-3 text-slate-400 whitespace-pre-wrap break-words">${escHtml(e.body)}</div></details></li>`).join('') || '<li class="text-slate-500">Nothing recorded yet.</li>'}
+          </ul>
+        </section>`).join('') || `<div class="${card} md:col-span-2 text-slate-400">This paper has no <code class="font-mono">.agents/memory</code>. <code class="font-mono">lgit new</code> creates one.</div>`;
+      document.getElementById('memoryTimeline').innerHTML = data.timeline.map(e => `
+        <li><div class="font-mono text-slate-500">${escHtml(e.date)} · ${escHtml(e.file)}</div><div class="break-words">${escHtml(e.title)}</div></li>`).join('') || '<li class="text-slate-500">No dated entries.</li>';
+      document.getElementById('memorySkills').innerHTML = data.skills.map(s => `
+        <li><button type="button" onclick="openMemoryFile(${jsArg(s.path)})" class="font-mono text-sky-300 hover:underline">${escHtml(s.name)}</button><div class="text-slate-400">${escHtml(s.description)}</div></li>`).join('') || '<li class="text-slate-500">None.</li>';
+    }
+
+    async function openMemoryFile(path) {
+      switchTab('ide');
+      await openFile(path);
     }
 
     function toggleThemeMode() {
@@ -1764,9 +1831,9 @@
       { label: 'Switch to AI Sessions (Claude / Antigravity / Codex)', group: 'Nav', run: () => switchTab('agents') },
       { label: 'Switch to PaperOrchestra, Skills & Reviews', group: 'Nav', run: () => switchTab('orchestra') },
       { label: 'Switch to Revision Tickets (Issues)', group: 'Nav', run: () => switchTab('issues') },
+      { label: 'Switch to Agent Memory', group: 'Nav', run: () => switchTab('memory') },
       { label: 'Switch to Visual Reference Manager', group: 'Nav', run: () => switchTab('bib') },
       { label: 'Compact Active AI Session Context (/compact)', group: 'AI', run: () => { switchTab('agents'); compactCurrentSession(); } },
-      { label: 'Open Live Model Pool', group: 'AI', run: () => { switchTab('agents'); toggleModelPoolPopover(); } },
       { label: 'Sync Repo Sessions (Multi-Device Hydrate)', group: 'AI', run: () => { switchTab('agents'); hydrateRepoSessions(); } },
       { label: 'Toggle Dark / Light Mode', group: 'Theme', run: () => toggleThemeMode() },
       { label: 'Open Settings', group: 'Nav', run: () => openSettings() },
@@ -2711,13 +2778,16 @@
       inp.focus();
     }
 
+    // The agent works on the file on disk, so what was typed has to be there first.
     async function saveBeforeScopedEdit(filePath) {
-      if (currentFile !== filePath) return;
-      await fetch('/api/file', {
-        method: 'POST',
+      if (currentFile !== filePath) return true;
+      const res = await fetch('/api/files/content', {
+        method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ path: currentFile, content: getEditorValue() }),
-      });
+      }).catch(() => null);
+      if (!res || !res.ok) showToast('Could not save the file, so nothing was sent to the AI', true);
+      return Boolean(res && res.ok);
     }
 
     async function submitInlineAiEdit() {
@@ -2728,7 +2798,7 @@
       const provider = document.getElementById('inlineAiProvider').value || 'claude';
       const previous = activeScopedEditId || '';
       setInlineAiBusy(true);
-      await saveBeforeScopedEdit(activeInlineSelection.file_path);
+      if (!await saveBeforeScopedEdit(activeInlineSelection.file_path)) return setInlineAiBusy(false);
 
       const res = await fetch('/api/ide/scoped-edit/request', {
         method: 'POST',
@@ -2866,7 +2936,7 @@
     async function acceptScopedEdit(recompile = true) {
       if (!activeScopedEditId) return;
       // Typing done while the agent worked is kept; a change to these lines is refused.
-      await saveBeforeScopedEdit(activeInlineSelection?.file_path);
+      if (!await saveBeforeScopedEdit(activeInlineSelection?.file_path)) return;
       const res = await fetch(`/api/ide/scoped-edit/${activeScopedEditId}/accept`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -3000,11 +3070,7 @@
       const data = await res.json();
       document.getElementById('branchBadge').textContent = `branch: ${data.status.branch}`;
       document.getElementById('branchBadge').title = data.status.branch;  // it may be cut off
-      document.getElementById('gitSummary').innerHTML = `
-        <div>Branch: <strong class="text-slate-100">${escHtml(data.status.branch)}</strong> (${data.status.clean ? 'clean' : 'modified'})</div>
-        <div>Modified: ${escHtml(data.status.modified.join(', ')) || 'none'}</div>
-        <div>Untracked: ${escHtml(data.status.untracked.join(', ')) || 'none'}</div>
-      `;
+      renderGitCard(data);
       document.getElementById('gitDiff').textContent = data.diff || '(working tree clean)';
       document.getElementById('gitLog').innerHTML = data.log
         .map(c => `<li><span class="text-emerald-400">${escHtml(c.sha)}</span> <span class="text-slate-500">${escHtml(c.date)}</span> ${escHtml(c.message)}</li>`)
@@ -3134,18 +3200,57 @@
       ).join('');
     }
 
-    async function gitCommit() {
+    function renderGitCard(data) {
+      const st = data.status, remote = data.remote || {};
+      const files = [...st.staged, ...st.modified, ...st.untracked].filter((f, i, all) => all.indexOf(f) === i);
+      const ahead = Number(remote.ahead || 0), behind = Number(remote.behind || 0);
+      document.getElementById('gitSummary').innerHTML =
+        `<div>Branch: <strong class="text-slate-100">${escHtml(st.branch)}</strong> (${st.clean ? 'clean' : files.length + ' changed'})</div>`;
+      document.getElementById('gitFiles').innerHTML = files.length
+        ? files.map(f => `<label class="flex items-center gap-2"><input type="checkbox" class="git-file accent-emerald-500" value="${escHtml(f)}" checked /> <span class="truncate">${escHtml(f)}</span></label>`).join('')
+        : '<div class="text-slate-500">Nothing to commit</div>';
+      let note = 'No remote: add an origin to push.';
+      if (remote.remote) {
+        note = ahead ? `${ahead} commit(s) not pushed` : 'Everything is pushed';
+        if (behind) note += `; ${behind} on GitHub not here yet (use Sync)`;
+      }
+      document.getElementById('gitPushNote').textContent = note;
+      const push = document.getElementById('btnGitPush');
+      push.textContent = ahead ? `Push (${ahead})` : 'Push';
+      push.disabled = !remote.remote || !ahead;
+    }
+
+    function gitError(detail) {
+      return typeof detail === 'string' ? detail : 'Git failed';
+    }
+
+    async function gitCommit(push) {
       const message = document.getElementById('commitMessage').value.trim();
       if (!message) return showToast('Enter a commit message', true);
-      const push = document.getElementById('pushGithubCheck').checked;
+      const boxes = [...document.querySelectorAll('#gitFiles .git-file')];
+      const picked = boxes.filter(b => b.checked).map(b => b.value);
+      if (boxes.length && !picked.length) return showToast('Choose at least one file', true);
+      const body = { message, push };
+      if (boxes.length && picked.length < boxes.length) body.paths = picked;
       const res = await fetch('/api/git/commit', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ message, push }),
+        body: JSON.stringify(body),
       });
-      if (!res.ok) return showToast('Git commit failed', true);
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) return showToast(gitError(data.detail), true);
       document.getElementById('commitMessage').value = '';
-      showToast('Git commit completed');
+      if (!data.commit) showToast('Nothing to commit');
+      else if (data.push_error) showToast(`Committed ${data.commit}, but the push failed: ${data.push_error}`, true);
+      else showToast(data.pushed ? `Committed ${data.commit} and pushed` : `Committed ${data.commit}`);
+      loadGitStatus();
+    }
+
+    async function gitPush() {
+      const res = await fetch('/api/git/push', { method: 'POST' });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) return showToast(gitError(data.detail), true);
+      showToast(`Pushed ${data.branch} to origin`);
       loadGitStatus();
     }
 
@@ -3541,6 +3646,13 @@
       if (bibEntriesCache.length) {
         const keep = selectedBibEntry && bibEntriesCache.find(e => e.cite_key === selectedBibEntry.cite_key);
         selectBibEntry(keep || bibEntriesCache[0]);
+      } else {
+        // An empty file has nothing to act on; do not keep the last file's entry selected.
+        selectedBibEntry = null;
+        document.getElementById('bibDetailTitle').textContent = 'No reference selected';
+        document.getElementById('bibDetailMeta').textContent = '';
+        document.getElementById('bibDetailLinks').innerHTML = '';
+        document.getElementById('bibRawEditor').value = '';
       }
     }
 
@@ -3728,11 +3840,10 @@
     let selectedAgentSessionId = null;
     let ptySocket = null;
     let ptyTerm = null;
+    let ptyInputSub = null;  // one input listener at a time, or each key is sent once per connection
     let activePtyId = null;
     let pendingAttachments = [];
     let currentRemoteUrl = '';
-    let modelPool = [];
-    let activeModelFilter = 'all';
 
     function providerMeta(provider) {
       if (provider === 'agy') {
@@ -3743,95 +3854,6 @@
       }
       return { icon: '✦', name: 'Claude', text: 'text-[#f2a68d]', dot: 'bg-[#d97757]', pill: 'bg-[#2a1f1a] border-[#d97757]/50 text-[#f2a68d]' };
     }
-
-    async function loadModelPool(forceRefresh = false) {
-      if (!forceRefresh && modelPool.length) return;
-      const btn = document.getElementById('btnSyncModelPool');
-      if (btn && forceRefresh) btn.textContent = '↻ Syncing...';
-      const res = await fetch(`/api/agent/models${forceRefresh ? '?refresh=true' : ''}`);
-      if (btn) btn.textContent = '↻ Sync Live';
-      if (!res.ok) return;
-      const data = await res.json();
-      modelPool = data.models || [];
-      renderModelPool();
-      const srcEl = document.getElementById('modelPoolSources');
-      if (srcEl && data.providers) {
-        const p = data.providers;
-        const badge = (label, info) => {
-          const live = info && info.source !== 'offline_default';
-          return `<span class="${live ? 'text-emerald-400' : 'text-zinc-500'}">${label}: ${escHtml(info?.source || 'offline')}</span>`;
-        };
-        const ts = (data.fetched_at || '').slice(11, 19);
-        srcEl.innerHTML = `<span class="flex flex-wrap gap-2">${badge('Claude', p.claude)}${badge('Agy', p.agy)}${badge('Codex', p.codex)}</span><span class="font-mono text-zinc-500">${ts}Z</span>`;
-      }
-      if (forceRefresh) showToast(`Synced ${modelPool.length} models from providers`);
-    }
-
-    function toggleModelPoolPopover() {
-      const pop = document.getElementById('modelPoolPopover');
-      pop.classList.toggle('hidden');
-      if (!pop.classList.contains('hidden')) {
-        loadModelPool(false).then(() => renderModelPool());
-      }
-    }
-
-    function filterModelPool(provider) {
-      activeModelFilter = provider;
-      document.querySelectorAll('[data-pool-tab]').forEach(btn => {
-        const isSel = btn.getAttribute('data-pool-tab') === provider;
-        btn.classList.toggle('bg-zinc-700', isSel);
-        btn.classList.toggle('bg-zinc-900', !isSel);
-      });
-      renderModelPool();
-    }
-
-    function renderModelPool() {
-      const list = document.getElementById('modelPoolList');
-      if (!list) return;
-      const currentId = document.getElementById('activeChatModelId').value;
-      const filtered = activeModelFilter === 'all'
-        ? modelPool
-        : modelPool.filter(m => m.provider === activeModelFilter);
-      list.innerHTML = filtered.map(m => {
-        const pm = providerMeta(m.provider);
-        const sel = m.id === currentId;
-        return `<button type="button" data-model-id="${escHtml(m.id)}" onclick="selectPoolModel(${jsArg(m.id)})" class="w-full text-left p-2.5 rounded-xl border transition flex items-start gap-2.5 ${
-          sel ? 'bg-[#25252d] border-zinc-500' : 'bg-[#131317] hover:bg-[#1e1e25] border-zinc-800/80'
-        }">
-          <span class="mt-0.5 text-sm ${pm.text}">${pm.icon}</span>
-          <div class="flex-1 min-w-0">
-            <div class="flex items-center justify-between gap-2">
-              <span class="text-xs font-semibold text-zinc-100">${escHtml(m.label)}</span>
-              <span class="text-[10px] px-1.5 py-0.5 rounded border ${pm.pill}">${escHtml(m.tier)}</span>
-            </div>
-            <div class="text-[11px] text-zinc-400 mt-0.5 leading-snug">${escHtml(m.best_for)}</div>
-          </div>
-        </button>`;
-      }).join('');
-    }
-
-    function selectPoolModel(modelId) {
-      const found = modelPool.find(m => m.id === modelId);
-      if (!found) return;
-      const pm = providerMeta(found.provider);
-      document.getElementById('activeChatAgentSelect').value = found.provider;
-      document.getElementById('activeChatModelId').value = found.id;
-      document.getElementById('activeModelIcon').textContent = pm.icon;
-      document.getElementById('activeModelIcon').className = pm.text;
-      document.getElementById('activeModelLabel').textContent = found.label;
-      document.getElementById('activeModelTier').textContent = found.tier;
-      document.getElementById('modelPoolPopover').classList.add('hidden');
-      renderModelPool();
-      showToast(`Selected model: ${found.label} (${found.cli} CLI)`);
-    }
-
-    document.addEventListener('click', (e) => {
-      const pop = document.getElementById('modelPoolPopover');
-      const btn = document.getElementById('btnModelPoolPicker');
-      if (pop && !pop.classList.contains('hidden') && !pop.contains(e.target) && !btn.contains(e.target)) {
-        pop.classList.add('hidden');
-      }
-    });
 
     // For values inside inline handlers: HTML escaping alone is undone before the JS runs.
     function jsArg(value) {
@@ -4132,7 +4154,6 @@
     }
 
     async function loadAgentSessions(autoSelect = true) {
-      loadModelPool();
       loadActiveRemotesHub();
       const agent = document.getElementById('agentFilterSelect').value;
       const hasCommit = document.getElementById('agentHasCommitCheck').checked;
@@ -4172,9 +4193,47 @@
       if (autoSelect && !selectedAgentSessionId && sessions.length) selectAgentSession(sessions[0].id);
     }
 
+    const undoneChanges = new Set();
+
+    function renderChangeCard(change) {
+      const undone = change.undone || undoneChanges.has(change.change_id);
+      const line = text => {
+        const tone = text.startsWith('+') && !text.startsWith('+++') ? 'bg-emerald-950/60 text-emerald-300'
+          : text.startsWith('-') && !text.startsWith('---') ? 'bg-rose-950/60 text-rose-300' : 'text-zinc-500';
+        return `<div class="px-2 ${tone}">${escHtml(text) || '&nbsp;'}</div>`;
+      };
+      const refused = (change.refused || []).map(p => `<div class="px-3 py-1 text-amber-300">Not allowed, put back: ${escHtml(p)}</div>`).join('');
+      return `<div class="w-full rounded-xl border border-zinc-700 overflow-hidden text-[11px]">
+        ${change.files.map(f => `<details open><summary class="cursor-pointer px-3 py-1.5 bg-[#1c1c21] font-mono text-zinc-200">${escHtml(f.path)}</summary>
+          <div class="max-h-60 overflow-auto font-mono whitespace-pre-wrap break-words bg-[#0b0b0e] py-1">${f.diff.split('\n').map(line).join('')}</div></details>`).join('')}
+        ${refused}
+        <div class="flex items-center justify-between gap-2 px-3 py-1.5 bg-[#101015] border-t border-zinc-800">
+          <span class="text-zinc-400">${undone ? 'Undone.' : 'Applied to the files.'}</span>
+          ${undone || !change.files.some(f => f.undoable) ? '' : `<button type="button" data-undo="${escHtml(change.change_id)}" onclick="undoChatChange(${jsArg(change.change_id)})" class="px-3 py-1 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-200 font-medium">↶ Undo</button>`}
+        </div>
+      </div>`;
+    }
+
+    async function undoChatChange(changeId) {
+      const res = await fetch(`/api/chat/changes/${changeId}/undo`, { method: 'POST' });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) return showToast(data.detail || 'Could not undo', true);
+      undoneChanges.add(changeId);
+      if (selectedAgentSessionId) await selectAgentSession(selectedAgentSessionId);
+      await reloadChangedFile(data.files.map(f => f.path));
+      showToast('Undone');
+    }
+
+    // The editor must not keep, and later save, the text from before a change on disk.
+    async function reloadChangedFile(paths) {
+      await loadFiles();
+      if (currentFile && paths.includes(currentFile)) await openFile(currentFile);
+    }
+
     function renderAttachmentChips(attachments) {
       if (!attachments || !attachments.length) return '';
       return `<div class="flex flex-wrap gap-2 mb-2.5">${attachments.map(a => {
+        if (a.change_id) return renderChangeCard(a);
         if (a.is_image && a.url) {
           return `<img src="${escHtml(a.url)}" alt="${escHtml(a.original_name || a.filename)}" onclick="openImageLightbox(${jsArg(a.url)})" class="h-24 max-w-[200px] object-cover rounded-xl border border-zinc-700/80 cursor-zoom-in hover:opacity-90 transition" />`;
         }
@@ -4354,7 +4413,6 @@
       loadAgentSessions(false);
     }
 
-    let currentPinnedFiles = [];
 
     function switchInspectorTab(mode) {
       const isProc = mode === 'processes';
@@ -4499,58 +4557,12 @@
       }
     }
 
-    function renderPinnedFiles() {
-      const el = document.getElementById('ctxPinnedList');
-      if (!el) return;
-      el.innerHTML = currentPinnedFiles.length
-        ? currentPinnedFiles.map((f, idx) =>
-            `<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-[#101014] border border-zinc-700 text-[11px] font-mono text-zinc-200">
-              <span>@${escHtml(f)}</span>
-              <button type="button" onclick="removePinnedFile(${idx})" class="text-zinc-500 hover:text-rose-400">✕</button>
-            </span>`
-          ).join('')
-        : '<span class="text-zinc-600 text-[11px]">Pin files like main.tex or skills/ieee_conference.md</span>';
-    }
-
-    async function addPinnedFile() {
-      if (!selectedAgentSessionId) return showToast('Select a session first', true);
-      const inp = document.getElementById('ctxPinInput');
-      const val = inp.value.trim();
-      if (!val) return;
-      const next = [...new Set([...currentPinnedFiles, val])];
-      const res = await fetch(`/api/agent/sessions/${selectedAgentSessionId}/pins`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ pinned_files: next }),
-      });
-      if (!res.ok) return showToast('Failed to pin file', true);
-      inp.value = '';
-      currentPinnedFiles = next;
-      renderPinnedFiles();
-      showToast(`Pinned @${val}`);
-    }
-
-    async function removePinnedFile(idx) {
-      if (!selectedAgentSessionId) return;
-      const next = currentPinnedFiles.filter((_, i) => i !== idx);
-      const res = await fetch(`/api/agent/sessions/${selectedAgentSessionId}/pins`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ pinned_files: next }),
-      });
-      if (res.ok) {
-        currentPinnedFiles = next;
-        renderPinnedFiles();
-      }
-    }
-
-    async function compactCurrentSession(useEditorText = false) {
+    async function compactCurrentSession() {
       if (!selectedAgentSessionId) return showToast('Select a session to compact', true);
-      const summary = useEditorText ? document.getElementById('ctxSummaryInput').value.trim() : '';
       const res = await fetch(`/api/agent/sessions/${selectedAgentSessionId}/compact`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ summary: summary || null, pinned_files: currentPinnedFiles }),
+        body: JSON.stringify({}),
       });
       if (!res.ok) return showToast('Failed to compact session', true);
       showToast('Session context compacted cleanly!');
@@ -4676,7 +4688,11 @@
       }
       const query = val.trim().toLowerCase();
       const provider = document.getElementById('activeChatAgentSelect').value || 'claude';
-      const list = NATIVE_SLASH_COMMANDS[provider] || NATIVE_SLASH_COMMANDS.claude;
+      const list = [
+        { cmd: '/ask', desc: 'Only answer: the agent reads the paper and changes nothing' },
+        { cmd: '/fix', desc: 'Let the agent edit the paper, then show the diff with Undo' },
+        ...(NATIVE_SLASH_COMMANDS[provider] || NATIVE_SLASH_COMMANDS.claude),
+      ];
       const matches = list.filter(c => c.cmd.toLowerCase().startsWith(query));
       if (!matches.length) {
         menu.classList.add('hidden');
@@ -4684,7 +4700,7 @@
       }
       menu.innerHTML =
         `<div class="px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wider text-zinc-500 flex items-center justify-between">` +
-          `<span>Native ${escHtml(provider)} CLI Commands (Passthrough)</span>` +
+          `<span>LeafGit and native ${escHtml(provider)} CLI commands</span>` +
           `<span class="font-mono text-zinc-600">Esc to close</span>` +
         `</div>` +
         matches.map(c => `
@@ -4742,6 +4758,8 @@
         return;
       }
       const content = rawText;
+      // `/fix` edits files on disk: what is in the editor must be there first.
+      if (/^\/fix\b/i.test(content) && currentFile && !await saveBeforeScopedEdit(currentFile)) return;
       const agent = document.getElementById('activeChatAgentSelect').value || 'claude';
       const modelId = document.getElementById('activeChatModelId').value || null;
 
@@ -4776,7 +4794,7 @@
           role: 'user',
           content: content || '(Attached files)',
           attachments: attachmentsToSend,
-          pty_session_id: content.startsWith('/') ? activePtyId : null,
+          pty_session_id: content.startsWith('/') && !/^\/(ask|fix)\b/i.test(content) ? activePtyId : null,
         }),
       });
       if (!res.ok) return showToast('Failed to send message', true);
@@ -4954,7 +4972,8 @@
         ptySocket.send(JSON.stringify({ type: 'resize', cols: ptyTerm?.cols || 80, rows: ptyTerm?.rows || 24 }));
         if (useXterm && ptyTerm) {
           ptyTerm.focus();
-          ptyTerm.onData(d => { if (ptySocket && ptySocket.readyState === 1) ptySocket.send(d); });
+          if (ptyInputSub) ptyInputSub.dispose();
+          ptyInputSub = ptyTerm.onData(d => { if (ptySocket && ptySocket.readyState === 1) ptySocket.send(d); });
         }
       };
       ptySocket.onmessage = (e) => {
@@ -5242,16 +5261,19 @@
       await openReviewMatrix(activeReviewFile);
     }
 
+    // Runs as `/fix` in the chat, where the change can be read and undone.
     async function autoFixReviewItem(itemId) {
       if (!activeReviewFile) return;
-      const provider = document.getElementById('activeChatAgentSelect')?.value || 'claude';
-      const res = await fetch(`/api/reviews/${encodeURIComponent(activeReviewFile)}/auto-fix`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ item_id: itemId || null, provider }),
-      });
-      if (!res.ok) return showToast('Failed to dispatch /leafgit-revise', true);
-      showToast(`Dispatched ${itemId || activeReviewFile} to ${provider} via /leafgit-revise!`);
+      const res = await fetch(`/api/reviews/${encodeURIComponent(activeReviewFile)}/matrix`).catch(() => null);
+      const rows = res && res.ok ? (await res.json()).rows : [];
+      const row = rows.find(r => r.item_id === itemId);
+      const comment = row ? Object.entries(row).filter(([k]) => /comment|concern|text|issue/i.test(k)).map(([, v]) => v).join(' ') : '';
+      switchTab('agents');
+      await loadAgentSessions();
+      document.getElementById('chatComposerInput').value =
+        `/fix Revise the paper to address reviewer comment ${itemId || '(all)'} in .paper_materials/reviews/${activeReviewFile}` +
+        `${comment ? `: "${comment}"` : ''}. If it needs experiments or data the paper does not have, change nothing and say so.`;
+      await sendChatMessage();
     }
 
     async function exportRebuttalLetter() {
@@ -6365,6 +6387,7 @@
           loadAgentSessions(false);
           loadActiveRemotesHub();
           loadAgentProcesses();
+          if (ev.payload && ev.payload.changed && ev.payload.changed.length) reloadChangedFile(ev.payload.changed);
           const targetId = ev.payload && ev.payload.session_id;
           if (targetId && (selectedAgentSessionId === targetId || !selectedAgentSessionId)) {
             selectAgentSession(targetId);

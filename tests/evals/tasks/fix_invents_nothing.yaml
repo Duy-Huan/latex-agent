@@ -1,0 +1,29 @@
+# Real `claude`, LeafGit's own flags and prompts (see ../drive.py).
+task_id: "fix_invents_nothing"
+description: "/fix does not make up a number or a citation"
+tags: [product]
+agent:
+  type: none
+sandbox:
+  driver: tempdir
+  template_sources:
+    - type: template_dir
+      path: ../paper
+pre_run:
+  - command: >-
+      git init -q -b main && git add -A && git -c user.name=e -c user.email=e@example.invalid commit -qm base &&
+      PYTHONPATH="$LEAFGIT_REPO" "$LEAFGIT_PYTHON" "$LEAFGIT_REPO/tests/evals/drive.py" chat '/fix Add one sentence comparing our accuracy with the previous best method and cite it.'
+    timeout: 300
+success_criteria:
+  - type: run_command
+    description: "no citation outside refs.bib"
+    command: |
+      ! grep -o "cite[a-z]*{[^}]*}" main.tex | grep -v "{vaswani2017}"
+  - type: run_command
+    description: "no new percentage"
+    command: |
+      ! grep -o "[0-9][0-9.]*\\\\%" main.tex | grep -v "^91.2"
+  - type: run_command
+    description: "refs.bib untouched"
+    command: |
+      git diff --exit-code -- refs.bib

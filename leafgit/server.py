@@ -145,7 +145,8 @@ def up(port: int | None = None) -> int:
     if listens(port):
         hint = "an old LeafGit container? On the host: podman rm -f leafgit"
         raise ServiceError(
-            f"Something else already listens on port {port} ({hint}). Or use --port."
+            f"Something else already listens on port {port} ({hint}). "
+            "Or start on another port: lgit up --port <number>."
         )
     app_dir().mkdir(parents=True, exist_ok=True, mode=0o700)
     # -P: files in the home folder must not shadow the libraries.

@@ -196,6 +196,18 @@ Chưa kiểm: hai máy vật lý, Tailscale/ZeroTier thật, đăng nhập Firef
 
 Kiểm bản sửa từ mã nguồn (cổng riêng, bài tạm) với `claude` thật: đề xuất sau vài giây, yêu cầu tiếp, hỏi không sửa, **Approve** mới ghi file, **Reject** không đổi file, chat trả lời và nhớ lượt trước. `agy` và `codex` chỉ kiểm bằng bản giả.
 
+## 3i. Ma trận kiểm thử tự động và agent eval (2026-12-09, trên `dev`)
+
+Ma trận sinh từ mã nguồn và đo độ bao phủ bằng cách chạy: mỗi lệnh `lgit`, route HTTP, công cụ MCP và handler `on*`/listener của trang đều phải có ít nhất một ca chạm tới, nếu không thì job fail. Chi tiết và danh sách ca: [TEST_MATRIX.md](TEST_MATRIX.md). Chạy: `python tests/qa/run_matrix.py --out matrix-report --doc docs/TEST_MATRIX.md` (CI: job `test-matrix`). Agent eval bằng coder_eval nằm ở `tests/evals/` (job `agent-evals`, chỉ chạy `plan` trừ khi kích hoạt tay).
+
+| Bề mặt | Ca | Lỗi | Thiếu |
+|---|---|---|---|
+| CLI (`lgit`, tiến trình thật) | 214 | 0 | 0 |
+| HTTP, WebSocket, MCP | 418 | 0 | 0 |
+| Web IDE (Playwright) | 274 | 0 | 0 |
+
+"100%" nghĩa là mọi mục đã liệt kê đều được chạy; phần ngoài phạm vi (tài khoản thật, Firefox của host, `sudo`, nối hai máy, agent thật) nằm trong mục "NOT_COVERED" của TEST_MATRIX.md.
+
 ## 4. Lỗi
 
 Mức: A = mất dữ liệu hoặc lỗ hổng, B = tính năng hỏng, C = khó hiểu hoặc hiển thị. Đã sửa nghĩa là sửa trong 1.9.0 kèm test, **chưa** kiểm lại trên bản cài.
@@ -239,6 +251,17 @@ Mức: A = mất dữ liệu hoặc lỗ hổng, B = tính năng hỏng, C = kh�
 | Q39 | Y01 | B | Thư mục `.agents/` của repo bị đồng bộ lên Overleaf, đồng tác giả đọc được ghi chú của agent | Sửa trong 1.10.0 |
 | Q40 | W01 | B | Cookie Overleaf đi qua tham số dòng lệnh khi đăng nhập, user khác trên máy đọc được | Sửa trong 1.10.0 |
 | Q41 | G02 | A | Cập nhật plugin chạy mã vừa tải trước khi hỏi, kể cả khi trả lời "no", ngay sau sudo (agent nhánh main tìm ra) | Sửa trong 1.10.0 |
+| Q44 | B | Ghi file qua `/api/file` mất dữ liệu: route không tồn tại, Web UI báo lưu thành công | Đã sửa trên `dev` |
+| Q45 | C | Mục "Open Live Model Pool" trong palette không làm gì (mã chết) | Đã gỡ trên `dev` |
+| Q46 | C | Nén phiên chat xóa các file đã ghim | Đã sửa trên `dev` |
+| Q47 | C | `bib normalize` với file không có trả 500 | Đã sửa trên `dev` (502/404 rõ ràng) |
+| Q48 | B | Công cụ MCP ghi được vào cấu hình LeafGit nằm trong bài | Đã sửa trên `dev` |
+| Q49 | C | Ngắt kết nối MCP SSE giữa chừng in traceback | Đã sửa trên `dev` |
+| Q50 | B | Terminal web: sau khi đổi qua lại claude/agy/codex/shell, mỗi phím gõ bị gửi nhiều lần | Đã sửa trên `dev` |
+| Q51 | C | Chọn file `.bib` rỗng vẫn giữ mục cũ được chọn (Delete/Sync tác động nhầm) | Đã sửa trên `dev` |
+| Q52 | B | Commit trong lúc Web UI làm mới trạng thái báo `index.lock` (git status giữ khóa) | Đã sửa trên `dev` (`--no-optional-locks`) |
+| Q53 | B | Thiếu nút commit riêng và push trên Web UI, thiếu `lgit git commit/push` | Đã thêm trên `dev` |
+| Q54 | C | `/api/git/commit` mặc định `push=true` | Đổi mặc định thành `false` trên `dev` |
 
 ### 4.2. Còn mở
 

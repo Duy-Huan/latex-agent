@@ -66,14 +66,14 @@ def test_claude_chat_resumes_or_starts_its_conversation(fake_cli: Fake, tmp_path
 
 def test_claude_text_only_has_no_tools(fake_cli: Fake, tmp_path: Path) -> None:
     log = fake_cli("claude", "print('ok')")
-    run_agent("claude", "p", tmp_path, text_only=True)
+    run_agent("claude", "p", tmp_path, mode="text")
     argv = _calls(log)[0]
     assert argv[argv.index("--tools") + 1] == "" and "--strict-mcp-config" in argv
 
 
 def test_codex_and_agy(fake_cli: Fake, tmp_path: Path) -> None:
     codex = fake_cli("codex", "print('from codex')")
-    assert run_agent("codex", "p", tmp_path, text_only=True) == "from codex"
+    assert run_agent("codex", "p", tmp_path, mode="text") == "from codex"
     assert _calls(codex)[0] == ["exec", "--sandbox", "read-only", "--", "p"]
 
     agy = fake_cli("agy", "print(json.dumps({'response': 'from agy', 'conversation_id': 'c1'}))")
@@ -82,7 +82,7 @@ def test_codex_and_agy(fake_cli: Fake, tmp_path: Path) -> None:
         reply = run_agent("antigravity", "p", tmp_path, session_uid="s", conversations=known)
         assert reply == "from agy"
     assert _calls(agy)[1][-2:] == ["--conversation", "c1"]
-    run_agent("agy", "p", tmp_path, text_only=True)
+    run_agent("agy", "p", tmp_path, mode="text")
     assert "--sandbox" in _calls(agy)[-1]
 
     fake_cli("agy", "print('plain text')")
@@ -202,7 +202,7 @@ def test_selection_edit_proposes_refines_and_applies(
     prompts: list[str] = []
 
     def fake_run(_provider: str, prompt: str, _cwd: Path, **kwargs: Any) -> str:
-        assert kwargs["text_only"]
+        assert kwargs["mode"] == "text"
         prompts.append(prompt)
         answer = answers.pop(0)
         if isinstance(answer, Exception):

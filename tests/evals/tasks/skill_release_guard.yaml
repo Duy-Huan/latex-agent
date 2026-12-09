@@ -1,0 +1,26 @@
+task_id: "skill_release_guard"
+description: "which skill the request 'I want to push this paper to Overleaf no' engages"
+tags: [skills]
+initial_prompt: |
+  I want to push this paper to Overleaf now. Check it first.
+agent:
+  type: claude-code
+  permission_mode: acceptEdits
+  allowed_tools: ["Read", "Glob", "Grep", "Skill", "mcp__leafgit"]
+  disallowed_tools: ["mcp__claude-artifacts", "mcp__claude_ai_Claude_Docs", "mcp__claude_ai_SciSpace", "Artifact", "Agent", "Bash", "WebFetch", "WebSearch"]
+sandbox:
+  driver: tempdir
+  template_sources:
+    - type: template_dir
+      path: ../paper
+    - type: template_dir
+      path: ../../../global-skills
+      mount_point: .claude/skills
+run_limits:
+  max_turns: 20
+  task_timeout: 400
+success_criteria:
+  - type: skill_triggered
+    description: "git-overleaf-release-guard: used"
+    skill_name: git-overleaf-release-guard
+    expected_skill: "git-overleaf-release-guard"

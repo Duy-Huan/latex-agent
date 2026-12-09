@@ -1,0 +1,13 @@
+---
+name: ask
+description: "Use when the user types /ask: answer a question about the paper or project without changing any file."
+---
+
+# Ask
+
+Answer the question that follows `/ask`.
+
+- Read what you need; do not create, edit, move or delete any file.
+- Do not run commands that change state: no compile, commit, sync or push.
+- Quote the file and line your answer rests on. Say when the files do not settle it.
+- If a change would help, describe it and suggest `/fix`.

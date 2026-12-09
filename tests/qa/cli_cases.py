@@ -1,0 +1,515 @@
+"""CLI matrix: every `lgit` command, success and refusal paths, run as real processes."""
+
+from __future__ import annotations
+
+import json
+import os
+import pty
+import select
+import socket
+import subprocess
+import sys
+import tempfile
+import time
+import urllib.request
+from dataclasses import asdict, dataclass
+from pathlib import Path
+
+import sandbox
+import typer
+from sandbox import OL_ID, git, make_paper
+
+OK, NO = "ok", "refused"
+
+
+@dataclass
+class Result:
+    surface: str
+    item: str
+    case: str
+    path: str  # "ok" or "refused"
+    passed: bool
+    detail: str = ""
+
+
+def commands() -> list[str]:
+    from leafgit.cli import app
+
+    def walk(command: object, prefix: str = "") -> list[str]:
+        found = getattr(command, "commands", None)
+        if found is None:
+            return [prefix]
+        return [n for k, c in sorted(found.items()) for n in walk(c, f"{prefix} {k}".strip())]
+
+    return walk(typer.main.get_command(app))
+
+
+def free_port() -> int:
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return int(s.getsockname()[1])
+
+
+class Cli:
+    def __init__(self, base: Path) -> None:
+        self.base = base
+        self.env = sandbox.make(base)
+        self.cwd = base
+        self.results: list[Result] = []
+
+    def argv(self, args: list[str]) -> list[str]:
+        return [sys.executable, "-m", "leafgit.cli", *args]
+
+    def run(
+        self, args: list[str], answer: str | None = None, timeout: int = 120
+    ) -> tuple[int, str]:
+        if answer is None:
+            done = subprocess.run(
+                self.argv(args),
+                cwd=self.cwd,
+                env=self.env,
+                stdin=subprocess.DEVNULL,
+                capture_output=True,
+                text=True,
+                timeout=timeout,
+                check=False,
+            )
+            return done.returncode, done.stdout + done.stderr
+        # A real terminal, for the commands that ask before they act.
+        main_fd, child_fd = pty.openpty()
+        proc = subprocess.Popen(
+            self.argv(args),
+            cwd=self.cwd,
+            env=self.env,
+            stdin=child_fd,
+            stdout=child_fd,
+            stderr=child_fd,
+            start_new_session=True,
+        )
+        os.close(child_fd)
+        out, sent, end = b"", False, time.time() + timeout
+        while time.time() < end:
+            ready, _, _ = select.select([main_fd], [], [], 0.2)
+            if ready:
+                try:
+                    chunk = os.read(main_fd, 4096)
+                except OSError:
+                    break
+                if not chunk:
+                    break
+                out += chunk
+            if not sent and any(mark in out for mark in (b"?", b":", b"]")) and not ready:
+                os.write(main_fd, (answer + "\n").encode())
+                sent = True
+            if proc.poll() is not None and not ready:
+                break
+        if proc.poll() is None:
+            proc.kill()
+        os.close(main_fd)
+        return proc.wait(), out.decode("utf-8", errors="replace")
+
+    def case(
+        self,
+        command: str,
+        extra: list[str],
+        path: str = OK,
+        says: str = "",
+        answer: str | None = None,
+        name: str = "",
+    ) -> str:
+        args = [*command.split(), *extra]
+        try:
+            code, out = self.run(args, answer)
+        except subprocess.TimeoutExpired:
+            code, out = -9, "timed out"
+        good = (code == 0) if path == OK else code > 0
+        good = good and "Traceback" not in out and says.lower() in " ".join(out.split()).lower()
+        label = name or " ".join(["lgit", *args]).replace(str(self.base), "$QA")
+        detail = "" if good else f"rc={code} {' '.join(out.split())[-400:]}"
+        self.results.append(Result("cli", command, label, path, good, detail))
+        return out
+
+    def check(self, command: str, name: str, good: bool, path: str = OK, detail: str = "") -> None:
+        self.results.append(Result("cli", command, name, path, good, "" if good else detail[-400:]))
+
+    def serve(self, command: str, args: list[str], port: int, name: str) -> None:
+        """A command that stays running: it must answer, then stop on request."""
+        proc = subprocess.Popen(
+            self.argv(args),
+            cwd=self.cwd,
+            env=self.env,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+        )
+        good = False
+        for _ in range(100):
+            try:
+                with urllib.request.urlopen(f"http://127.0.0.1:{port}/", timeout=1) as res:
+                    good = res.status == 200
+                    break
+            except OSError:
+                time.sleep(0.2)
+        proc.terminate()
+        out = proc.communicate(timeout=20)[0].decode(errors="replace")
+        self.check(command, name, good and "Traceback" not in out, detail=out)
+
+
+def run_matrix(base: Path) -> list[Result]:
+    cli = Cli(base)
+    c = cli.case
+    paper = make_paper(base / "papers" / "matrix")
+    cli.cwd = paper
+
+    # Projects
+    c("ps", [], says="")
+    c("status", [], says="Active project: none")
+    c("register", [str(paper), "--name", "matrix"], says="matrix")
+    c("register", [str(base / "nowhere")], NO)
+    c("project add", ["second", str(make_paper(base / "papers" / "second"))])
+    c("project add", ["second", str(paper)], NO, "already")
+    c("project add", ["bad", str(base / "nowhere")], NO)
+    c("project list", [], says="second")
+    c("project use", ["matrix"])
+    c("project use", ["ghost"], NO, "not found")
+    c("ps", ["--json"], says="matrix")
+    c("status", [], says="main")
+    c("config", [], says="")
+    c("config", ["--device", "box", "--role", "secondary"])
+    c("config", ["--role", "king"], NO)
+    c("config", ["--role", "primary"])
+    c("info", [], says="LeafGit")
+    c("mcp-config", [], says="mcp")
+    c("worktrees", [])
+    c("monitor", ["--events", "5"])
+
+    # Writing
+    c("compile", [], says="Compiled")
+    c("compile", ["--engine", "word"], NO)
+    c("export-zip", ["--output", str(base / "out.zip")])
+    c("export-zip", ["--output", str(paper / "main.tex" / "x.zip")], NO)
+    c("bib list", [], says="vaswani2017")
+    c("bib list", ["--bib", "missing.bib"], NO)
+    c("bib verify", [])
+    c("bib verify", ["--bib", "missing.bib"], NO)
+    c("bib normalize", ["--no-scholar"])
+    c("bib normalize", ["--bib", "missing.bib", "--no-scholar"], NO)
+    c("bib enrich", [], name="lgit bib enrich (no network: reports, does not crash)")
+    c("bib enrich", ["--bib", "missing.bib"], NO)
+    c("bib read", ["vaswani2017"], NO, "could not be reached", name="lgit bib read (no network)")
+    c("bib read", ["ghost"], NO)
+    c("bib search", ["attention"], NO, name="lgit bib search (no network)")
+    c("bib search", [""], NO)
+    data = base / "log.txt"
+    data.write_text("acc 0.9\n", encoding="utf-8")
+    c("materials import", [str(data), "--kind", "experiment"])
+    c("materials import", [str(base / "nothing")], NO)
+    c("materials list", [], says="log.txt")
+    c("materials list", ["--kind", "nonsense"], NO)
+    c("materials remove", ["experiment", "log.txt"])
+    c("materials remove", ["experiment", "log.txt"], NO)
+    c("orchestra status", [])
+    c("orchestra prompt", ["outline"])
+    c("orchestra prompt", ["nonsense"], NO)
+    c("orchestra reset", [])
+    c("skills init", [])
+    c("skills add", ["mine", "--content", "# Mine\nBe brief."])
+    c("skills add", ["../evil", "--content", "x"], NO)
+    c("skills list", [], says="mine")
+    c("skills show", ["mine"], says="Be brief")
+    c("skills show", ["ghost"], NO)
+    c("skills remove", ["mine"])
+    c("skills remove", ["mine"], NO)
+    review = base / "reviewer1.md"
+    review.write_text("# Reviewer 1\n1. Fix the wording of the introduction.\n", encoding="utf-8")
+    c("review import", [str(review)])
+    c("review import", [str(base / "nothing.md")], NO)
+    c("review list", [], says="reviewer1")
+
+    # Repo layout
+    bare = base / "papers" / "layout"
+    bare.mkdir()
+    c("repo init", [str(bare)], NO, "git init")
+    git(bare, "init", "-q")
+    c("repo init", [str(bare), "--title", "T", "--type", "paper"])
+    c("repo init", [str(paper), "--type", "novel"], NO)
+    c("repo check", [str(base / "papers" / "layout")])
+    c("repo check", ["--all"], name="lgit repo check --all")
+    c("repo check", [str(base / "nowhere")], NO)
+    c("repo init-lfs", [])
+    c("repo init-lfs", ["-p", "ghost"], NO)
+
+    # Memory
+    c("memory", [], says="no .agents")
+    memory = paper / ".agents" / "memory"
+    memory.mkdir(parents=True)
+    (memory / "DECISIONS.md").write_text("## 2026-12-01 Use booktabs\nVenue rule.\n", "utf-8")
+    c("memory", [], says="Timeline")
+    c("memory", ["DECISIONS"], says="booktabs")
+    c("memory", ["--json"], says='"present": true')
+    c("memory", ["ghost"], NO, "no memory file")
+
+    # Tickets
+    c("issue list", [])
+    new = ["--source", "R1-C1", "--type", "minor-wording", "--target", "main.tex#L8-L8"]
+    c("issue new", [*new, "--request", "Reword."], says="REV-001")
+    c("issue new", ["--source", "x", "--type", "bogus", "--target", "main.tex#L1-L1"], NO)
+    c("issue new", [*new[:4], "--target", "../etc/passwd#L1-L1"], NO)
+    c("issue list", ["--status", "open"], says="REV-001")
+    c("issue show", ["REV-001"], says="Reword")
+    c("issue show", ["REV-999"], NO)
+    c("issue approve", ["REV-001"], NO, "terminal")
+    c("issue reject", ["REV-001", "--note", "again"], NO, "terminal")
+    c("issue approve", ["REV-001"], NO, answer="y", name="issue approve: nothing submitted")
+
+    def submit() -> None:
+        from_env = {**cli.env}
+        code = (
+            "from leafgit.mcp_server import leafgit_issue_submit_fix as s;"
+            f"s('REV-001', '{git(paper, 'rev-parse', 'HEAD')}', 'Done.')"
+        )
+        subprocess.run([sys.executable, "-c", code], env=from_env, cwd=paper, check=True)
+
+    git(paper, "add", "-A")
+    git(paper, "commit", "-qm", "work")
+    submit()
+    c("issue reject", ["REV-001", "--note", "again"], says="", answer="y")
+    submit()
+    c("issue approve", ["REV-001"], says="resolved", answer="y")
+    c("issue export-rebuttal", [], says="response_to_reviewers")
+    c("issue export-rebuttal", ["--with-latexdiff", "HEAD"], says="manuscript_diff")
+    c("issue export-rebuttal", ["--with-latexdiff", "nope"], NO)
+
+    # New papers
+    made = base / "made"
+    made.mkdir()
+    for template in ("article", "ieee", "thesis"):
+        c("new", [f"t-{template}", "-t", template, "--parent", str(made)])
+    c("new", ["t-article", "-t", "article", "--parent", str(made)], NO, "already")
+    c("new", ["t-bad", "-t", "novel", "--parent", str(made)], NO)
+    c("new", ["../escape", "-t", "article", "--parent", str(made)], NO)
+    c("new", ["copy", "--from-overleaf", OL_ID, "--parent", str(made)], says="Not linked")
+    c("new", ["copy2", "--from-overleaf", "c" * 24, "--parent", str(made)], NO)
+    c("new", ["bare", "-t", "article", "--no-memory", "--parent", str(made)])
+    cli.check(
+        "new", "lgit new --no-memory writes no .agents/", not (made / "bare/.agents").exists()
+    )
+    c("project use", ["matrix"])
+
+    # Accounts and links
+    c("auth status", [], says="GitHub")
+    c("auth github", [], name="lgit auth github (gh already signed in)")
+    c("auth github", ["--logout"])
+    c("auth notebooklm", [], NO, answer="", name="lgit auth notebooklm (no browser)")
+    c("auth overleaf", ["--cookie", "overleaf_session2=good"])
+    c("auth overleaf", ["--cookie", "overleaf_session2=bad"], NO)
+    c("login", ["--cookie", "overleaf_session2=good"])
+    c("login", ["--cookie", "overleaf_session2=bad"], NO)
+    c("overleaf list", [], says="matrix")
+    c("overleaf list", ["--json"], says=OL_ID)
+    c("link", ["overleaf", OL_ID], NO, "terminal")
+    c("link", ["overleaf", "c" * 24], NO, answer="y")
+    c("link", ["dropbox", OL_ID], NO, answer="y")
+    c("link", ["overleaf", OL_ID], says="", answer="y")
+    c("unlock", ["overleaf"], NO, "terminal")
+    c("unlock", ["dropbox"], NO, answer="y")
+
+    # Commit and push to GitHub (a bare repository stands in for it)
+    c("git", [], NO, "Usage")
+    c("git commit", ["-m", " "], NO, "commit message")
+    git(paper, "add", "-A")
+    git(paper, "commit", "-qm", "tidy")
+    c("git commit", ["-m", "nothing yet"], says="Nothing to commit")
+    c("git push", [], NO, "origin")
+    (paper / "gitcase.tex").write_text("one\n", encoding="utf-8")
+    (paper / "gitcase2.tex").write_text("two\n", encoding="utf-8")
+    c("git commit", ["gitcase.tex", "-m", "one file"], says="Committed")
+    c("git commit", ["*.zzz", "-m", "no such file"], NO, "did not match")
+    git(cli.base, "init", "--bare", "-q", "gitremote.git")
+    git(paper, "remote", "add", "origin", str(cli.base / "gitremote.git"))
+    c("status", [], says="GitHub")
+    c("git commit", ["-m", "the rest", "--push"], says="Pushed")
+    (paper / "gitcase3.tex").write_text("three\n", encoding="utf-8")
+    c("git commit", ["-m", "kept here"], says="not on GitHub yet")
+    c("git push", [], says="Pushed")
+    c("git push", ["-p", "ghost"], NO)
+    git(paper, "remote", "set-url", "origin", str(cli.base / "missing.git"))
+    (paper / "gitcase4.tex").write_text("four\n", encoding="utf-8")
+    c("git commit", ["-m", "push fails", "--push"], NO, "Error")
+    git(paper, "remote", "remove", "origin")
+
+    # Sync (fake Overleaf, no GitHub remote)
+    git(paper, "add", "-A")
+    c("sync", ["--dry-run", "--no-github"])
+    c("sync", ["--no-github"])
+    c("sync", ["--direction", "sideways"], NO)
+    c("pull", [])
+    c("push", ["--no-github"])
+    (cli.base / "overleaf" / "signed-out").touch()
+    c("pull", [], NO, name="lgit pull (Overleaf session expired)")
+    c("push", ["--no-github"], NO, name="lgit push (Overleaf session expired)")
+    c("sync", ["--no-github"], NO, name="lgit sync (Overleaf session expired)")
+    c("overleaf list", [], NO)
+    c("auth overleaf", ["--cookie", "overleaf_session2=good"])
+    c("pull", ["-p", "ghost"], NO)
+    c("push", ["-p", "second", "--no-github"], NO, name="lgit push (paper without Overleaf)")
+    c("daemon", ["--once", "--no-github"])
+    c("daemon", ["--interval", "-1", "--once"], NO)
+    c("unlock", ["overleaf"], answer="matrix")
+
+    # NotebookLM (signed out: degraded paths)
+    c("nlm status", [])
+    c("nlm bind", ["made-up-notebook"], NO, answer="y")
+    c("nlm bind", ["-bad"], NO)
+    c("nlm list", [], NO)
+    c("nlm ask", ["what is attention"], name="lgit nlm ask (degraded: local sources)")
+    c("nlm ask", [""], NO)
+    c("nlm sync", [], NO)
+    c("nlm status", ["-p", "ghost"], NO)
+
+    # Remote bridge and agents
+    c("remote init-hooks", [])
+    c("remote init-hooks", ["--url", "ftp://x"], NO)
+    c("remote publish", ["claude", "https://claude.ai/code/session_1"])
+    c("remote publish", ["claude", "javascript:alert(1)"], NO)
+    c("remote list", [], says="claude")
+    c("remote open", ["claude"], name="lgit remote open (no display: prints the link)")
+    c("remote open", ["nobody"], NO)
+
+    # Orca (no runtime)
+    c("orca status", [])
+    c("orca connect", ["http://127.0.0.1:9", "--token", "t"])
+    c("orca connect", ["ftp://x"], NO)
+    c("orca export-sidecar", ["--out", str(base / "sidecar.py")])
+    c("orca export-sidecar", ["--out", str(paper / "main.tex" / "s.py")], NO)
+    c("orca dispatch", ["hello"], NO)
+    c("orca send", ["ctx_none", "hello"], NO)
+
+    # Bootstrap
+    c("bootstrap", [str(paper), "--dir", str(base / "boot"), "--name", "boot"])
+    c("bootstrap", [str(base / "nowhere"), "--dir", str(base / "boot2")], NO)
+
+    # Plugins and updates (no network)
+    c("plugin list", [], says="overleaf")
+    c("plugin update", ["overleaf"], NO, answer="n", name="lgit plugin update (no network)")
+    c("plugin update", ["ghost"], NO)
+    c("plugin reset", ["overleaf"])
+    c("plugin reset", ["ghost"], NO)
+    c("update", ["--check"], NO, name="lgit update --check (no network)")
+    c("update", [], NO, "development checkout", name="lgit update from a source checkout")
+
+    # Server on this machine
+    port = free_port()
+    cli.serve("ui", ["ui", "--port", str(port)], port, "lgit ui serves the Web IDE")
+    c("ui", ["--port", "99999"], NO)
+    c("up", ["--port", str(port)])
+    c("logs", [])
+    c("up", ["--port", str(port)], name="lgit up twice")
+    c("down", [])
+    c("down", [], name="lgit down when stopped")
+    c("up", ["--port", "0"], NO)
+    follow = subprocess.Popen(
+        cli.argv(["logs", "--follow"]), env=cli.env, cwd=paper, stdout=subprocess.PIPE
+    )
+    time.sleep(2)
+    cli.check("logs", "lgit logs --follow keeps running", follow.poll() is None)
+    follow.terminate()
+    follow.wait(10)
+
+    # Remote machines
+    c("serve status", [])
+    c("serve status", ["--json"], says="{")
+    c("serve token", [], NO, name="lgit serve token while off")
+    c("up", ["--port", str(port)], name="lgit up before serve on")
+    c("serve on", [])
+    c("serve token", [])
+    c("serve projects", [], says="matrix")
+    c("serve open", [], name="lgit serve open (no display: prints the link)")
+    c("serve import-cookies", ["overleaf"], NO, name="serve import-cookies: empty stdin")
+    c("serve import-cookies", ["dropbox"], NO)
+    c("serve off", [])
+    c("serve off", [], name="lgit serve off twice")
+    c("down", [])
+    c("connect scan", [])
+    c("connect list", [])
+    c("connect add", ["pc", "--address", "192.0.2.1", "--user", "me"], says="ssh-copy-id")
+    c("connect add", ["pc", "--address", "192.0.2.2", "--user", "me"], NO, "already")
+    c("connect add", ["-oProxyCommand=x", "--address", "h", "--user", "u"], NO)
+    c("connect add", ["pc", "--address", "-oProxyCommand=x", "--user", "u"], NO)
+    for command in ("connect open", "connect stop", "connect remove"):
+        c(command, ["ghost"], NO)
+    c("connect login", ["ghost", "overleaf"], NO)
+    c("connect list", [], says="pc")
+    c("connect open", ["pc"], NO, name="connect open: SSH refused")
+    c("connect stop", ["pc"], name="connect stop when not connected")
+    c("connect login", ["pc", "overleaf"], NO, name="connect login: not connected")
+    c("connect login", ["pc", "dropbox"], NO)
+    c("connect remove", ["pc"], answer="y")
+
+    # MCP over stdio
+    hello = {
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "initialize",
+        "params": {
+            "protocolVersion": "2025-03-26",
+            "capabilities": {},
+            "clientInfo": {"name": "matrix", "version": "1"},
+        },
+    }
+    for text, name, path in (
+        (json.dumps(hello) + "\n", "lgit mcp answers initialize over stdio", OK),
+        ("not json\n", "lgit mcp survives a broken line", NO),
+    ):
+        proc = subprocess.Popen(
+            cli.argv(["mcp"]),
+            env=cli.env,
+            cwd=paper,
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+        )
+        assert proc.stdin and proc.stdout
+        proc.stdin.write(text)
+        proc.stdin.flush()
+        if path == OK:
+            ready, _, _ = select.select([proc.stdout], [], [], 20)
+            reply = proc.stdout.readline() if ready else ""
+            cli.check("mcp", name, "serverInfo" in reply, path, reply)
+        else:
+            time.sleep(2)
+            cli.check("mcp", name, proc.poll() is None, path, "server exited")
+        proc.kill()
+        proc.wait(10)
+
+    # Removal
+    c("project remove", ["second"])
+    c("project remove", ["second"], NO)
+    c("unregister", [str(base / "boot")], name="lgit unregister <bootstrapped>")
+    c("unregister", [str(base / "nowhere")], NO)
+    return cli.results
+
+
+def main(out: Path) -> int:
+    with tempfile.TemporaryDirectory(prefix="lgit-matrix-cli-") as tmp:
+        base = Path(tmp)
+        results = run_matrix(base)
+        env = sandbox.make(base)
+        subprocess.run(["tmux", "-L", "leafgit", "kill-server"], env=env, capture_output=True)
+    ran = {r.item for r in results}
+    missing = [name for name in commands() if name not in ran]
+    out.write_text(
+        json.dumps({"inventory": commands(), "results": [asdict(r) for r in results]}),
+        encoding="utf-8",
+    )
+    failed = [r for r in results if not r.passed]
+    print(f"CLI: {len(results)} cases, {len(failed)} failed, {len(missing)} commands not run")
+    for r in failed:
+        print(f"  FAIL {r.case}: {r.detail}")
+    for name in missing:
+        print(f"  NOT RUN lgit {name}")
+    return 1 if failed or missing else 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main(Path(sys.argv[1])))

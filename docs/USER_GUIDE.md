@@ -142,7 +142,7 @@ Khi có macro chưa khai báo hoặc lỗi cú pháp LaTeX, hệ thống phân t
 
 ### Tab 2: Giám sát Git & Đồng bộ Overleaf (`2. Git & Sync`)
 
-Hiển thị **Git Diff** trực quan, cây lịch sử commit (**GitTree**), trạng thái đồng bộ 3 chiều (**3-Way Sync** không ghi đè mất dữ liệu), đối chiếu **Worktree Parity** giữa Local Git và Overleaf, cùng luồng sự kiện WebSocket thời gian thực (`Event Log`). Bạn có thể gõ commit message và nhấn **Commit** ngay trên Web UI.
+Hiển thị **Git Diff** trực quan, cây lịch sử commit (**GitTree**), trạng thái đồng bộ 3 chiều (**3-Way Sync** không ghi đè mất dữ liệu), đối chiếu **Worktree Parity** giữa Local Git và Overleaf, cùng luồng sự kiện WebSocket thời gian thực (`Event Log`). Thẻ **GitHub Commit & Push** liệt kê các file đã đổi (mỗi file một ô chọn, mặc định chọn hết): gõ commit message rồi nhấn **Commit** (chỉ commit), **Commit & Push** (commit rồi đẩy lên GitHub) hoặc **Push (N)** (đẩy N commit chưa lên GitHub). Nút Push tắt khi không có `origin` hoặc không còn gì để đẩy. Commit thành công mà push lỗi thì commit vẫn giữ và thông báo nêu lý do. Push không bao giờ `--force` và không động đến Overleaf (dùng **Sync** cho Overleaf).
 
 ![Tab 2: Giám sát Git Diff, GitTree và WebSocket Event Log](screenshots/leafgit_git_sync.png)
 
@@ -296,6 +296,8 @@ Trên Web UI: mở **⚙ Settings → Active paper**, mục **Links of the activ
 |---|---|
 | `lgit compile [-p <project>] [-e pdflatex\|xelatex\|lualatex\|latexmk]` | Biên dịch dự án LaTeX cục bộ bằng TeX Live. |
 | `lgit pull [-p <project>] [--no-backup]` | Tự động backup Git cục bộ rồi kéo bản mới nhất từ Overleaf (giữ nguyên `others/`, `.paper_materials/`, `skills/`, `AGENT.md`, `AGENTS.md`, `CLAUDE.md` và tệp bị `.gitignore`). |
+| `lgit git commit [file...] -m "<msg>" [--push] [-p <project>]` | Chỉ commit trên máy (không gửi gì lên Overleaf). Có `file...` thì chỉ commit các file đó, phần còn lại giữ nguyên. `--push` đẩy luôn nhánh lên GitHub. Báo còn bao nhiêu commit chưa lên GitHub. |
+| `lgit git push [-p <project>]` | Đẩy nhánh hiện tại lên `origin` (`push -u`, không bao giờ `--force`, không hỏi mật khẩu). Từ chối khi HEAD tách rời hoặc chưa có `origin`; mật khẩu trong URL bị che khỏi thông báo lỗi. `lgit status` cho biết số commit cần đẩy/kéo. |
 | `lgit push [-p <project>] [-m "<msg>"] [--no-github] [--force]` | Commit thay đổi cục bộ, đẩy lên GitHub và đẩy file LaTeX (kèm hình PDF được `\includegraphics`) lên Overleaf; bỏ qua tệp bị `.gitignore`, `others/`, `.paper_materials/`, `skills/`, `AGENT.md`, `AGENTS.md`, `CLAUDE.md`. File đã bị sửa/xóa trên Overleaf được giữ nguyên và báo lại (nên chạy `lgit sync`; `--force` để ghi đè). File văn bản > 2 MB bị bỏ qua và báo tên. |
 | `lgit sync [-p <project>] [-d 3way\|pull\|push\|both] [-m "<msg>"] [--dry-run] [--no-github]` | Đồng bộ 2 chiều an toàn bằng thuật toán **3-way Git merge** giữa GitHub và Overleaf. |
 | `lgit export-zip [-o <file.zip>] [-p <project>]` | Đóng gói nguồn và hình thành zip để tải tay lên Overleaf (không gồm `others/`, ghi chú agent, file bị Git bỏ qua, file ẩn). Mặc định lưu ở `~/Downloads`. |
@@ -353,7 +355,7 @@ Trên Web UI: mở **⚙ Settings → Active paper**, mục **Links of the activ
 
 ### Bộ skill viết bài toàn cục (`global-skills/`)
 
-6 skill dùng chung cho mọi dự án, cài một lần trên máy chạy agent (từ mã nguồn LeafGit):
+8 skill dùng chung cho mọi dự án (6 skill viết bài cùng `/ask` và `/fix`), cài một lần trên máy chạy agent (từ mã nguồn LeafGit):
 
 ```bash
 global-skills/install-global-skills.sh          # chép vào ~/.agents/global-skills và tạo symlink cho từng agent
@@ -438,6 +440,24 @@ Mỗi nhận xét là một file `.agents/issues/REV-xxx.md`. Giữ nguyên ba t
 - Thư rebuttal chỉ lấy phản hồi của ticket `resolved`; văn bản được escape nên công thức LaTeX trong phản hồi in ra nguyên chữ.
 - Tab **Issues**: lọc, cảnh báo đỏ khi conflict, bôi đen dòng LaTeX rồi bấm **+ Ticket**, xem diff cạnh PDF, **Approve** / **Request Changes**.
 - Đây là rào quy trình, không phải rào bảo mật: agent có terminal vẫn sửa được file.
+
+### 3.10b. Hỏi hay sửa trong chat: `/ask` và `/fix`
+
+Trong chat (tab **Sessions**) và trong terminal của agent, hai lệnh giúp bạn kiểm soát điều AI được làm:
+
+- `/ask <câu hỏi>`: AI chỉ trả lời, không sửa file nào.
+- `/fix <yêu cầu>`: AI được sửa file; thay đổi hiện thành diff để **Approve** hoặc **Reject**.
+
+Không gõ lệnh nào thì chat chỉ trả lời. Hai skill này nằm trong bộ skill toàn cục (mục 3.7).
+
+### 3.10c. Bộ nhớ của agent (`.agents/`): `lgit memory` và tab Memory
+
+`lgit memory [tên] [--json] [-p <project>]` liệt kê các file nhớ (ví dụ `DECISIONS`), dòng thời gian các mục có ngày, skill của bài và số ticket. Tab **Memory** trên Web UI hiển thị cùng nội dung có biểu đồ đếm; bấm một file hoặc skill để mở trong IDE. Nhấn **Refresh** sau khi agent ghi thêm.
+
+### 3.10d. Kiểm thử tự động (ma trận và agent eval)
+
+- `python tests/qa/run_matrix.py --out matrix-report --doc docs/TEST_MATRIX.md` chạy CLI, HTTP/MCP và Playwright trong sandbox (tài khoản giả, không mạng). Job sẽ fail nếu có lệnh, route, công cụ MCP hay handler của trang chưa có ca. Kết quả: [TEST_MATRIX.md](TEST_MATRIX.md).
+- `tests/evals/` dùng UiPath `coder_eval` (bản ghim) để chấm agent thật trên một bài mẫu; `coder_eval plan` không tốn token, `run` cần `ANTHROPIC_API_KEY`. CI chỉ chạy `plan` trừ khi kích hoạt tay.
 
 ### 3.11. Bôi đen rồi nhờ AI sửa
 

@@ -8,6 +8,8 @@ SKILLS=(
     latex-figure-craft
     critical-peer-reviewer
     git-overleaf-release-guard
+    ask
+    fix
 )
 
 usage() {

@@ -1,0 +1,225 @@
+"""An isolated machine for the test matrix: own HOME, fake accounts and tools, no network."""
+
+from __future__ import annotations
+
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parents[2]
+OL_ID = "a" * 24  # the fake Overleaf project
+OTHER_ID = "b" * 24
+
+MAIN_TEX = r"""\documentclass{article}
+\usepackage{hyperref}
+\title{Matrix paper}
+\begin{document}
+\maketitle
+\section{Introduction}
+Attention is useful~\cite{vaswani2017}.
+We study it here.
+\bibliographystyle{plain}
+\bibliography{refs}
+\end{document}
+"""
+
+BIB = """@article{vaswani2017,
+  title={Attention Is All You Need},
+  author={Vaswani, Ashish},
+  journal={NeurIPS},
+  year={2017}
+}
+"""
+
+FAKE_OVERLEAF = """
+import json, os, sys, zipfile, hashlib
+from pathlib import Path
+root = Path(os.environ["QA_OVERLEAF"])
+args = sys.argv[1:]
+cmd = args[0] if args else ""
+if (root / "signed-out").exists() and cmd != "login":
+    sys.exit("Session expired. Please run: overleaf login")
+def opt(name):
+    return args[args.index(name) + 1] if name in args else None
+def eid(path):
+    return hashlib.sha1(path.encode()).hexdigest()[:24]
+if cmd == "projects":
+    print(json.dumps([{"_id": "a" * 24, "id": "a" * 24, "name": "matrix"},
+                      {"_id": "b" * 24, "id": "b" * 24, "name": "other"}]))
+    sys.exit(0)
+if cmd == "login":
+    cookie = sys.stdin.read()
+    if "good" not in cookie:
+        sys.exit("401 Unauthorized: bad cookie")
+    (root / "signed-out").unlink(missing_ok=True)
+    print("Logged in")
+    sys.exit(0)
+proj = root / args[1]
+if not proj.is_dir():
+    sys.exit("Project not found")
+files = {p.relative_to(proj).as_posix(): p for p in sorted(proj.rglob("*")) if p.is_file()}
+dirs = [p.relative_to(proj).as_posix() for p in sorted(proj.rglob("*")) if p.is_dir()]
+def folder(fid):
+    return next((d for d in dirs if eid(d) == fid), "")
+if cmd == "tree":
+    entries = [{"path": d, "type": "folder", "id": eid(d)} for d in dirs]
+    entries += [{"path": f, "type": "doc" if f.endswith((".tex", ".bib")) else "file",
+                 "id": eid(f)} for f in files]
+    print(json.dumps({"rootFolderId": "root", "entries": entries}))
+elif cmd == "files":
+    print(json.dumps({"entities": [{"path": "/" + f, "type": "doc"} for f in files]}))
+elif cmd == "zip":
+    with zipfile.ZipFile(opt("-o"), "w") as z:
+        for name, p in files.items():
+            z.write(p, name)
+elif cmd == "upload":
+    src = Path(args[2])
+    (proj / folder(opt("--parent")) / src.name).write_bytes(src.read_bytes())
+    print(json.dumps({"success": True}))
+elif cmd == "create-doc":
+    (proj / folder(opt("--parent")) / args[2]).write_text("")
+elif cmd == "edit":
+    target = proj / args[2]
+    expect = opt("--expect-file")
+    if expect and target.read_bytes() != Path(expect).read_bytes():
+        sys.exit("CHANGED_ON_OVERLEAF")
+    target.write_bytes(sys.stdin.buffer.read())
+elif cmd == "create-folder":
+    path = proj / folder(opt("--parent")) / args[2]
+    path.mkdir()
+    print(json.dumps({"_id": eid(path.relative_to(proj).as_posix())}))
+elif cmd in ("delete-doc", "delete-file"):
+    for name, p in files.items():
+        if eid(name) == args[2]:
+            p.unlink()
+else:
+    sys.exit("Unknown command: " + cmd)
+"""
+
+FAKE_AGENT = """
+import sys, json, os
+from pathlib import Path
+prompt = sys.argv[sys.argv.index("-p") + 1] if Path(sys.argv[0]).name == "agy" else sys.argv[-1]
+asked = prompt.split("Instruction from the author:")[-1]  # not the earlier turns
+if "boom" in asked:
+    sys.exit("fake agent failure")
+if "<selected" in prompt:
+    selected = prompt.split("<selected", 1)[1].split(">\\n", 1)[1].split("\\n</selected>")[0]
+    reply = ("<note>Only an answer</note>" if "question" in asked else
+             "<replacement>\\n" + selected + " Revised.\\n</replacement><note>Revised</note>")
+elif "asks for a change" in prompt:
+    Path("main.tex").write_text(Path("main.tex").read_text() + "% fixed by fake agent\\n")
+    reply = "I changed main.tex."
+else:
+    reply = "Reply from the fake agent."
+if Path(sys.argv[0]).name == "agy":
+    reply = json.dumps({"response": reply, "conversation_id": "c1"})
+print(reply)
+"""
+
+# Everything that would leave the sandbox answers with a refusal.
+REFUSING = {
+    "ssh": "Permission denied (publickey).",
+    "ssh-keyscan": "no route to host",
+    "scp": "no route to host",
+    "sudo": "sudo: a password is required",
+    "dnf": "dnf: not available in the matrix",
+    "flatpak-spawn": "no host in the matrix",
+    "flatpak": "no host in the matrix",
+    "firefox": "no display",
+    "zenity": "cannot open display",
+    "xdg-open": "no display",
+    "notebooklm": "AUTH_REQUIRED: run notebooklm login",
+    "orca": "orca: not running",
+    "orca-ide": "orca: not running",
+    "tailscale": "tailscale is stopped",
+    "zerotier-cli": "zerotier is stopped",
+    "podman": "no podman",
+    "toolbox": "no toolbox",
+    "systemctl": "no systemd",
+    "loginctl": "no systemd",
+}
+
+FAKE_GH = """
+import sys
+args = sys.argv[1:]
+if args[:2] == ["auth", "status"]:
+    print("github.com\\n  ✓ Logged in to github.com account matrix (keyring)")
+elif args[:2] == ["api", "user"]:
+    print("matrix" if "--jq" in args else '{"login": "matrix", "id": 1, "name": "Matrix"}')
+elif args[:2] == ["auth", "token"]:
+    print("gho_fake")
+elif args[:2] in (["auth", "login"], ["auth", "setup-git"]):
+    print("ok")
+elif args[:2] == ["auth", "logout"]:
+    print("Logged out")
+else:
+    sys.exit("gh: not available in the matrix")
+"""
+
+
+def _script(path: Path, body: str) -> None:
+    path.write_text(f"#!{sys.executable}\n{body}", encoding="utf-8")
+    path.chmod(0o755)
+
+
+def git(cwd: Path, *args: str) -> str:
+    done = subprocess.run(["git", *args], cwd=cwd, check=True, capture_output=True, text=True)
+    return done.stdout.strip()
+
+
+def make_paper(path: Path, files: dict[str, str] | None = None) -> Path:
+    path.mkdir(parents=True)
+    for name, text in (files or {"main.tex": MAIN_TEX, "refs.bib": BIB}).items():
+        (path / name).parent.mkdir(parents=True, exist_ok=True)
+        (path / name).write_text(text, encoding="utf-8")
+    (path / ".gitignore").write_text(
+        "*.aux\n*.log\n*.pdf\n*.bbl\n*.blg\n*.out\n*.fls\n*.fdb_latexmk\n*.synctex.gz\n.leafgit/\n",
+        encoding="utf-8",
+    )
+    git(path, "init", "-q", "-b", "main")
+    git(path, "add", "-A")
+    git(path, "commit", "-qm", "init")
+    return path
+
+
+def make(base: Path) -> dict[str, str]:
+    """Create the sandbox under `base` and return the environment that stays inside it."""
+    home, fake, overleaf = base / "home", base / "fakebin", base / "overleaf"
+    for directory in (home, fake, overleaf / OL_ID, overleaf / OTHER_ID, base / "tmux"):
+        directory.mkdir(parents=True, exist_ok=True)
+    (overleaf / OL_ID / "main.tex").write_text(MAIN_TEX, encoding="utf-8")
+    (overleaf / OL_ID / "refs.bib").write_text(BIB, encoding="utf-8")
+    (overleaf / OTHER_ID / "main.tex").write_text(MAIN_TEX, encoding="utf-8")
+    _script(fake / "overleaf", FAKE_OVERLEAF)
+    _script(fake / "gh", FAKE_GH)
+    for name in ("claude", "agy", "codex"):
+        _script(fake / name, FAKE_AGENT)
+    for name, message in REFUSING.items():
+        _script(fake / name, f"import sys\nsys.exit({message!r})\n")
+    (home / ".gitconfig").write_text(
+        "[user]\n\tname = Matrix\n\temail = matrix@example.invalid\n"
+        "[init]\n\tdefaultBranch = main\n",
+        encoding="utf-8",
+    )
+    dead = "http://127.0.0.1:9"
+    return {
+        "HOME": str(home),
+        "PATH": f"{fake}{os.pathsep}/usr/bin{os.pathsep}/bin",
+        "PYTHONPATH": str(REPO),
+        "LEAFGIT_CONFIG_DIR": str(base / "config"),
+        "LEAFGIT_APP_DIR": str(base / "app"),
+        "TMUX_TMPDIR": str(base / "tmux"),
+        "QA_OVERLEAF": str(overleaf),
+        "GIT_CONFIG_NOSYSTEM": "1",
+        "LANG": "C.UTF-8",
+        "TERM": "xterm-256color",
+        "COLUMNS": "200",
+        "HTTP_PROXY": dead,
+        "HTTPS_PROXY": dead,
+        "http_proxy": dead,
+        "https_proxy": dead,
+        "NO_PROXY": "127.0.0.1,localhost",
+        "no_proxy": "127.0.0.1,localhost",
+    }

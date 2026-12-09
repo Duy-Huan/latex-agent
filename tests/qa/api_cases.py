@@ -1,0 +1,811 @@
+"""Web matrix without a browser: every route, WebSocket and MCP tool, success and refusal."""
+
+from __future__ import annotations
+
+import contextlib
+import json
+import subprocess
+import sys
+import tempfile
+import time
+from collections.abc import Iterator
+from dataclasses import asdict
+from pathlib import Path
+from typing import Any
+
+import httpx
+import sandbox
+from cli_cases import NO, OK, Result, free_port
+from sandbox import OL_ID, git, make_paper
+from websockets.sync.client import connect as ws_connect
+
+REFUSALS = (400, 401, 403, 404, 405, 409, 413, 422, 502, 503, 504)
+
+
+@contextlib.contextmanager
+def web(base: Path, env: dict[str, str]) -> Iterator[tuple[str, Path]]:
+    port, hits = free_port(), base / "hits.jsonl"
+    log = (base / "web.log").open("w")
+    proc = subprocess.Popen(
+        [sys.executable, str(Path(__file__).with_name("qa_server.py")), str(port), str(hits)],
+        env=env,
+        cwd=base,
+        stdout=log,
+        stderr=subprocess.STDOUT,
+    )
+    url = f"http://127.0.0.1:{port}"
+    try:
+        for _ in range(150):
+            try:
+                httpx.get(url, timeout=1, trust_env=False)
+                break
+            except httpx.HTTPError:
+                time.sleep(0.2)
+        yield url, hits
+    finally:
+        proc.terminate()
+        proc.wait(20)
+        subprocess.run(["tmux", "-L", "leafgit", "kill-server"], env=env, capture_output=True)
+
+
+class Api:
+    def __init__(self, url: str, base: Path, env: dict[str, str]) -> None:
+        self.base, self.env, self.url = base, env, url
+        self.http = httpx.Client(base_url=url, timeout=90, trust_env=False)
+        self.results: list[Result] = []
+
+    def call(
+        self,
+        method: str,
+        path: str,
+        want: str = OK,
+        status: int | None = None,
+        name: str = "",
+        **kwargs: Any,
+    ) -> Any:
+        try:
+            res = self.http.request(method, path, **kwargs)
+        except httpx.HTTPError as exc:
+            self.results.append(
+                Result("route", f"{method} {path}", name or path, want, False, repr(exc))
+            )
+            return {}
+        route = res.headers.get("x-qa-route", f"{method} {path}")
+        if status is not None:
+            good = res.status_code == status
+        elif want == OK:
+            good = res.status_code < 400
+        else:
+            good = res.status_code in REFUSALS
+        label = name or f"{method} {path.split('?')[0]} -> {res.status_code}"
+        detail = "" if good else f"{res.status_code} {res.text[:300]}"
+        self.results.append(Result("route", route, label, want, good, detail))
+        try:
+            return res.json()
+        except ValueError:
+            return res.text
+
+    def tool(self, tool_name: str, want: str = OK, says: str = "", **arguments: Any) -> Any:
+        name = tool_name
+        res = self.http.post("/api/mcp/call", json={"tool": name, "arguments": arguments})
+        if want == OK:
+            good = res.status_code == 200
+        else:
+            good = res.status_code in REFUSALS or (res.status_code == 200 and bool(says))
+        good = good and says.lower() in res.text.lower()
+        detail = "" if good else f"{res.status_code} {res.text[:300]}"
+        shown = ", ".join(f"{k}={str(v)[:20]!r}" for k, v in arguments.items())
+        self.results.append(Result("mcp-tool", name, f"{name}({shown})", want, good, detail))
+        try:
+            return res.json().get("result", {})
+        except ValueError:
+            return {}
+
+    def check(self, item: str, name: str, good: bool, want: str = OK, detail: str = "") -> None:
+        self.results.append(Result("route", item, name, want, good, "" if good else detail[:300]))
+
+
+def setup_paper(base: Path) -> Path:
+    paper = make_paper(base / "papers" / "matrix")
+    (paper / "figure.txt").write_text("figure\n", encoding="utf-8")
+    git(paper, "add", "-A")
+    git(paper, "commit", "-qm", "figure")
+    git(paper, "branch", "side")
+    memory = paper / ".agents" / "memory"
+    memory.mkdir(parents=True)
+    (memory / "DECISIONS.md").write_text("## 2026-12-01 Use booktabs\nVenue rule.\n", "utf-8")
+    return paper
+
+
+def cases(api: Api, paper: Path) -> None:
+    g, tool, base = api.call, api.tool, api.base
+    # Pages and projects
+    g("GET", "/")
+    g("GET", "/api/projects")
+    g("GET", "/api/git/status", NO, name="no active project yet")
+    g("POST", "/api/projects", json={"name": "matrix", "local_path": str(paper)})
+    g("POST", "/api/projects", NO, json={"name": "matrix", "local_path": str(paper)})
+    g("POST", "/api/projects", NO, json={"name": "x", "local_path": str(base / "nowhere")})
+    other = make_paper(base / "papers" / "other")
+    g("POST", "/api/projects", json={"name": "other", "local_path": str(other)})
+    g("POST", "/api/projects/matrix/activate")
+    g("POST", "/api/projects/ghost/activate", NO)
+    g("GET", "/api/templates")
+    new = {"name": "from-api", "parent": str(base / "papers"), "template": "article"}
+    g("POST", "/api/projects/new", json=new)
+    g("POST", "/api/projects/new", NO, json=new)
+    g("POST", "/api/projects/new", NO, json={**new, "name": "x2", "template": "novel"})
+    g("POST", "/api/projects/matrix/activate")
+    g("DELETE", "/api/projects/from-api")
+    g("DELETE", "/api/projects/ghost", NO)
+    g("GET", "/api/system/info")
+    g("GET", "/api/system/node")
+    g("POST", "/api/system/node", json={"device_name": "box", "node_role": "primary"})
+    g("POST", "/api/system/node", NO, json={"node_role": "king"})
+    g("GET", "/api/system/update")
+    g("POST", "/api/system/update/check", name="update check without network")
+    g("GET", "/api/host/status")
+    g("GET", "/api/host/folders")
+    g("GET", f"/api/host/folders?path={base / 'nowhere'}", NO)
+    g("GET", "/api/host/open-project")
+    g("POST", "/api/host/open-project", json={"path": str(other), "name": "opened"})
+    g("POST", "/api/host/open-project", NO, json={"path": str(base / "nowhere")})
+
+    # Files
+    g("GET", "/api/files")
+    g("POST", "/api/files", json={"path": "sections/a.tex", "kind": "file"})
+    g("POST", "/api/files", NO, json={"path": "../escape.tex", "kind": "file"})
+    g("POST", "/api/files", NO, json={"path": ".git/hooks/pre-commit", "kind": "file"})
+    g("PUT", "/api/files/content", json={"path": "sections/a.tex", "content": "hello\n"})
+    g("PUT", "/api/files/content", NO, json={"path": "../x", "content": ""})
+    g("GET", "/api/files/content?path=sections/a.tex")
+    g("GET", "/api/files/content?path=../../etc/passwd", NO)
+    g("PATCH", "/api/files", json={"path": "sections/a.tex", "new_path": "sections/b.tex"})
+    g("PATCH", "/api/files", NO, json={"path": "ghost.tex", "new_path": "c.tex"})
+    g("POST", "/api/files/upload?folder=images", files={"file": ("p.png", b"\x89PNG", "image/png")})
+    g("POST", "/api/files/upload?folder=../..", NO, files={"file": ("p", b"x", "text/plain")})
+    g("GET", "/api/files/download?path=images/p.png")
+    g("GET", "/api/files/download?path=ghost", NO)
+    g("DELETE", "/api/files?path=sections/b.tex")
+    g("DELETE", "/api/files?path=ghost", NO)
+    g("POST", "/api/search/grep", json={"query": "Attention"})
+    g("POST", "/api/search/grep", NO, json={"query": "(", "regex": True})
+    g("POST", "/api/search/replace", json={"query": "study", "replacement": "examine"})
+    g("POST", "/api/search/replace", NO, json={"query": "", "replacement": "x"})
+
+    # Compile and Git
+    g("GET", "/api/pdf", NO, name="no PDF before the first compile")
+    g("POST", "/api/compile", json={})
+    g("POST", "/api/compile", NO, json={"engine": "word"})
+    g("GET", "/api/pdf")
+    g("GET", "/api/export-zip")
+    g("GET", "/api/git/status")
+    g("GET", "/api/git/tree")
+    g("GET", "/api/ide/diff?path=main.tex")
+    diff = g("GET", "/api/ide/diff?path=main.tex")
+    hunks = diff.get("hunks") or [{}]
+    hunk = str(hunks[0].get("hunk_id") or hunks[0].get("id") or "none")
+    g("GET", "/api/ide/diff?path=../x", NO)
+    g("POST", "/api/ide/diff/revert-hunk", json={"path": "main.tex", "hunk_id": hunk})
+    g("POST", "/api/ide/diff/revert-hunk", NO, json={"path": "main.tex", "hunk_id": "none"})
+    g("POST", "/api/git/commit", json={"message": "matrix", "push": False})
+    g("POST", "/api/git/commit", NO, json={"message": ""})
+    g("POST", "/api/git/commit", NO, json={"message": "x", "paths": []})
+    g("POST", "/api/git/push", NO, name="push without an origin")
+    git(paper.parent, "init", "--bare", "-q", "apiremote.git")
+    git(paper, "remote", "add", "origin", str(paper.parent / "apiremote.git"))
+    g("POST", "/api/git/commit", json={"message": "and push", "push": True})
+    g("POST", "/api/git/push", name="push with nothing new")
+    git(paper, "remote", "remove", "origin")
+    sha = git(paper, "rev-parse", "HEAD")
+    g("GET", f"/api/git/commit/{sha}/diff")
+    g("GET", "/api/git/commit/zzzz/diff", NO)
+    g("GET", "/api/git/worktrees")
+    g("GET", "/api/git/file-freshness?path=main.tex")
+    g("GET", "/api/git/file-freshness?path=../x", name="outside path: compared as text only")
+    g("GET", "/api/git/worktree-diff?branch=side")
+    g("GET", "/api/git/worktree-diff?branch=--evil", NO)
+    g("POST", "/api/git/merge-branch", json={"branch": "side"})
+    g("POST", "/api/git/merge-branch", NO, json={"branch": "ghost"})
+
+    # Accounts, links, Overleaf and sync
+    g("GET", "/api/auth/status")
+    g("POST", "/api/auth/test")
+    g("POST", "/api/auth/overleaf", json={"cookie": "overleaf_session2=good"})
+    g("POST", "/api/auth/overleaf", NO, json={"cookie": "overleaf_session2=bad"})
+    g("POST", "/api/overleaf/login", json={"cookie": "overleaf_session2=good"})
+    g("POST", "/api/overleaf/login", NO, json={"cookie": "overleaf_session2=bad"})
+    g("POST", "/api/auth/browser-login", NO, json={"provider": "dropbox"})
+    g("POST", "/api/auth/browser-login", NO, json={"provider": "overleaf"}, name="no desktop")
+    g("GET", "/api/auth/browser-login/overleaf")
+    g("GET", "/api/auth/browser-login/dropbox", NO)
+    g("DELETE", "/api/auth/github")
+    g("GET", "/api/links/overleaf")
+    g("GET", "/api/links/dropbox", NO)
+    g("POST", "/api/links/overleaf", NO, json={"remote_id": "c" * 24})
+    g("POST", "/api/links/overleaf", json={"remote_id": OL_ID})
+    g("GET", "/api/overleaf/parity")
+    g("POST", "/api/sync/3way", json={"dry_run": True, "push_github": False})
+    g("POST", "/api/sync/3way", json={"push_github": False})
+    g("POST", "/api/overleaf/pull", json={})
+    g("POST", "/api/overleaf/push")
+    signed_out = base / "overleaf" / "signed-out"
+    signed_out.touch()
+    for path, body in (
+        ("/api/overleaf/pull", {}),
+        ("/api/overleaf/push", None),
+        ("/api/sync/3way", {"push_github": False}),
+    ):
+        said = g("POST", path, NO, json=body, name=f"{path} with an expired session")
+        api.check(
+            f"POST {path}", f"{path}: names the sign-in", "sign" in str(said).lower(), NO, str(said)
+        )
+    g("GET", "/api/overleaf/parity", NO, name="parity with an expired session")
+    signed_out.unlink()
+    g("GET", "/api/daemon/status")
+    g("POST", "/api/daemon/start", json={"interval_seconds": 3600, "push_github": False})
+    g("POST", "/api/daemon/stop")
+    g("POST", "/api/daemon/start", NO, json={"interval_seconds": -1})
+    g("DELETE", "/api/links/overleaf/lock")
+    g("DELETE", "/api/links/dropbox/lock", NO)
+
+    # Bibliography, materials, orchestra, skills, reviews
+    g("GET", "/api/bib")
+    g("GET", "/api/bib?bib_file=../x.bib", NO)
+    g("GET", "/api/bib/verify")
+    g("GET", "/api/bib/verify?bib_file=ghost.bib", name="reports the missing .bib")
+    g("POST", "/api/bib/enrich", name="enrich without network")
+    g("POST", "/api/bib/enrich?bib_file=../x", NO)
+    for key, label, why in (
+        ("vaswani2017", "read without network", "could not be reached"),
+        ("ghost", "read an unknown key", "is not in"),
+    ):
+        said = g("GET", f"/api/bib/{key}/read", name=label)
+        api.check("GET /api/bib/{cite_key}/read", f"{label}: says why", why in str(said), NO)
+    g("POST", "/api/bib/search", NO, json={"query": "attention"}, name="search without network")
+    entry = "@article{doe2020, title={T}, author={Doe}, year={2020}}"
+    g("POST", "/api/bib/add", json={"raw_bibtex": entry})
+    g("POST", "/api/bib/add", NO, json={"raw_bibtex": "not bibtex"})
+    g("POST", "/api/bib/normalize", json={"sync_scholar": False})
+    g("POST", "/api/bib/normalize", NO, json={"bib_file": "../x", "sync_scholar": False})
+    g("DELETE", "/api/bib/doe2020")
+    g("DELETE", "/api/bib/doe2020", NO)
+    g("POST", "/api/materials/text", json={"kind": "idea", "name": "i.md", "content": "idea"})
+    g("POST", "/api/materials/text", NO, json={"kind": "nonsense", "name": "i.md", "content": ""})
+    g(
+        "POST",
+        "/api/materials/upload?kind=experiment",
+        files={"file": ("e.csv", b"a,1", "text/csv")},
+    )
+    g("POST", "/api/materials/upload?kind=nonsense", NO, files={"file": ("e", b"1", "text/csv")})
+    g("GET", "/api/materials")
+    g("GET", "/api/materials?kind=nonsense", NO)
+    g("GET", "/api/materials/content?kind=idea&name=i.md")
+    g("GET", "/api/materials/content?kind=idea&name=../x", NO)
+    g("DELETE", "/api/materials/idea/i.md", NO, name="a wrong name must not delete the idea")
+    g("DELETE", "/api/materials/experiment/e.csv")
+    g("DELETE", "/api/materials/experiment/e.csv", NO)
+    g("GET", "/api/orchestra/status")
+    g(
+        "POST",
+        "/api/orchestra/outline",
+        json={"sections": [{"title": "Intro"}]},
+        name="save outline",
+    )
+    g(
+        "POST",
+        "/api/orchestra/outline",
+        NO,
+        content=b"not json",
+        headers={"content-type": "application/json"},
+    )
+    g("POST", "/api/orchestra/review", json={"verdict": "improvement", "feedback": "ok"})
+    g("POST", "/api/orchestra/review", NO, json={"verdict": "maybe", "feedback": ""})
+    g("POST", "/api/orchestra/reset")
+    g("GET", "/api/skills")
+    g("PUT", "/api/skills/mine", json={"content": "# Mine"})
+    g("PUT", "/api/skills/bad..name", NO, json={"content": "x"})
+    g("GET", "/api/skills/mine")
+    g("GET", "/api/skills/ghost", NO)
+    g("DELETE", "/api/skills/mine")
+    g("DELETE", "/api/skills/mine", NO)
+    review = "# Reviewer 1\n1. Fix the wording of the introduction.\n"
+    g("POST", "/api/reviews", json={"name": "r1.md", "content": review})
+    g("POST", "/api/reviews", NO, json={"name": "../r.md", "content": "x"})
+    g("POST", "/api/reviews/upload", files={"files": ("r2.md", review.encode(), "text/markdown")})
+    g(
+        "POST",
+        "/api/reviews/upload",
+        files={"files": ("r.exe", b"x", "application/x-exe")},
+        name="another extension is stored as .md text",
+    )
+    g("GET", "/api/reviews")
+    parsed = g("POST", "/api/reviews/r1.md/parse")
+    g("POST", "/api/reviews/ghost.md/parse", NO)
+    g("GET", "/api/reviews/r1.md/matrix")
+    g("GET", "/api/reviews/ghost.md/matrix", NO)
+    item_id = str((parsed.get("rows") or [{}])[0].get("item_id", "R1-C1"))
+    g("POST", "/api/reviews/r1.md/auto-fix", json={"item_id": item_id, "provider": "claude"})
+    g("POST", "/api/reviews/ghost.md/auto-fix", NO, json={})
+    g("POST", "/api/reviews/export-rebuttal", json={"review_files": ["r1.md"]})
+    g("POST", "/api/reviews/export-rebuttal", NO, json={"review_files": ["ghost.md"]})
+
+    # Tickets and memory
+    ticket = {
+        "source": "R1-C1",
+        "type": "minor-wording",
+        "target": "main.tex#L8-L8",
+        "request": "Reword.",
+    }
+    g("POST", "/api/issues", json=ticket)
+    g("POST", "/api/issues", NO, json={**ticket, "type": "bogus"})
+    g("GET", "/api/issues")
+    g("GET", "/api/issues?status=nonsense", NO)
+    g("GET", "/api/issues/REV-001")
+    g("GET", "/api/issues/REV-999", NO)
+    g("PUT", "/api/issues/REV-001/guidance", json={"text": "Be brief."})
+    g("PUT", "/api/issues/REV-999/guidance", NO, json={"text": "x"})
+    g("GET", "/api/issues/REV-001/diff", NO, name="diff before a fix")
+    g("POST", "/api/issues/REV-001/approve", NO, name="approve before a fix")
+    git(paper, "add", "-A")
+    git(paper, "commit", "-qm", "work")
+    head = git(paper, "rev-parse", "HEAD")
+    tool("leafgit_issue_submit_fix", issue_id="REV-001", commit=head, response="Done.")
+    g("GET", "/api/issues/REV-001/diff")
+    g("POST", "/api/issues/REV-001/reject", json={"note": "again"})
+    g("POST", "/api/issues/REV-001/reject", NO, json={"note": "x"})
+    tool("leafgit_issue_submit_fix", issue_id="REV-001", commit=head, response="Done.")
+    g("POST", "/api/issues/REV-001/approve")
+    g("GET", "/api/memory")
+
+    # Chat, agents and selection edits
+    g("GET", "/api/agent/models")
+    session = {
+        "agent_name": "claude",
+        "session_title": "m",
+        "user_intent": "",
+        "agent_response_summary": "",
+    }
+    sid = g("POST", "/api/agent/sessions", json=session).get("id", 0)
+    g("POST", "/api/agent/sessions", NO, json={"agent_name": "claude"})
+    g("GET", "/api/agent/sessions")
+    g("POST", "/api/agent/sessions/hydrate")
+    s = f"/api/agent/sessions/{sid}"
+    missing = "/api/agent/sessions/999999"
+    for suffix in ("", "/handoff", "/context"):
+        g("GET", s + suffix)
+        g("GET", missing + suffix, NO)
+    g("POST", s + "/compact", json={"summary": "short"})
+    g("POST", missing + "/compact", NO, json={})
+    g("PUT", s + "/pins", json={"pinned_files": ["main.tex"]})
+    g("PUT", missing + "/pins", NO, json={"pinned_files": []})
+    g("POST", s + "/messages", json={"content": "hello"})
+    g("POST", missing + "/messages", NO, json={"content": "x"})
+    g("PATCH", s + "/remote", json={"remote_url": "https://claude.ai/code/session_1"})
+    g("PATCH", s + "/remote", NO, json={"remote_url": "javascript:alert(1)"})
+    att = g("POST", "/api/agent/attachments", files={"file": ("a.png", b"\x89PNG", "image/png")})
+    g("POST", "/api/agent/attachments", NO)
+    g("GET", f"/api/agent/attachments/{att.get('filename', 'x')}")
+    g("GET", "/api/agent/attachments/ghost", NO)
+    g("GET", "/api/agent/actions")
+    g("GET", "/api/agent/actions?limit=0", NO)
+    g("GET", "/api/agent/remotes")
+    published = {"provider": "claude", "url": "https://claude.ai/code/session_2"}
+    g("POST", "/api/agent/remotes/publish", json=published)
+    g("POST", "/api/agent/remotes/publish", NO, json={"provider": "claude"})
+    g("POST", "/api/remote-sync/event", json={"provider": "claude", "assistant_message": "hi"})
+    g(
+        "POST",
+        "/api/remote-sync/event",
+        NO,
+        content=b"[]",
+        headers={"content-type": "application/json"},
+    )
+    g("POST", "/api/remote-sync/install", json={})
+    g("POST", "/api/remote-sync/install", NO, json={"leafgit_url": "ftp://x"})
+    g("POST", "/api/remote-sync/dispatch", json={"prompt": "queued"})
+    g("GET", "/api/remote-sync/pending")
+
+    def reply_to(prompt: str, label: str, want: str = OK, expect: str = "") -> dict[str, Any]:
+        before = len(api.http.get(s).json()["messages"])
+        g(
+            "POST",
+            "/api/remote-sync/dispatch",
+            name=f"chat {label}: sent",
+            json={"prompt": prompt, "run": True, "session_id": sid},
+        )
+        for _ in range(200):
+            messages = api.http.get(s).json()["messages"]
+            if len(messages) > before:
+                break
+            time.sleep(0.1)
+        last = messages[-1] if messages else {}
+        api.check(
+            "POST /api/remote-sync/dispatch",
+            f"chat {label}",
+            expect.lower() in str(last.get("content", "")).lower(),
+            want,
+            str(last),
+        )
+        return last
+
+    reply_to("/ask what is this?", "/ask answers", expect="fake agent")
+    fixed = reply_to("/fix add a comment", "/fix edits and reports the diff", expect="changed")
+    change = (fixed.get("attachments") or [{}])[0].get("change_id", "none")
+    g("POST", f"/api/chat/changes/{change}/undo")
+    g("POST", f"/api/chat/changes/{change}/undo", NO)
+    g("POST", "/api/chat/changes/zzz/undo", NO)
+    reply_to("/fix", "/fix with nothing to do is refused", NO, "write what you want")
+    reply_to("boom", "a failing agent says why", NO, "fake agent failure")
+    g("POST", "/api/remote-sync/dispatch", NO, json={"prompt": "x", "run": True})
+
+    span = {"file_path": "main.tex", "start_line": 8, "end_line": 8, "instruction": "polish"}
+
+    def propose(label: str, **extra: Any) -> str:
+        res = g(
+            "POST",
+            "/api/ide/scoped-edit/request",
+            name=f"selection edit: {label}",
+            json={**span, "run_agent": True, **extra},
+        )
+        edit = res.get("task", {}).get("edit_id", "none")
+        for _ in range(200):
+            task = api.http.get(f"/api/ide/scoped-edit/{edit}").json().get("task", {})
+            if task.get("status") != "pending" or task.get("explanation") or task.get("error"):
+                break
+            time.sleep(0.1)
+        api.check(
+            "GET /api/ide/scoped-edit/{edit_id}",
+            f"selection edit answered: {label}",
+            bool(task.get("explanation") or task.get("error")),
+            OK,
+            str(task),
+        )
+        return str(edit)
+
+    edit = propose("propose")
+    g("GET", "/api/ide/scoped-edit/ghost", NO)
+    again = propose("follow-up", previous_edit_id=edit, instruction="shorter")
+    g("POST", f"/api/ide/scoped-edit/{edit}/accept", NO, json={"recompile": False})
+    g("POST", f"/api/ide/scoped-edit/{again}/accept", json={"recompile": False})
+    g("POST", f"/api/ide/scoped-edit/{again}/reject", NO)
+    asked = propose("question only", instruction="question: what is this?")
+    g("POST", f"/api/ide/scoped-edit/{asked}/reject")
+    propose("agent failure", instruction="boom")
+    manual = g("POST", "/api/ide/scoped-edit/request", json=span)["task"]["edit_id"]
+    g("POST", "/api/ide/scoped-edit/request", NO, json={**span, "start_line": 999, "end_line": 999})
+    g("POST", f"/api/ide/scoped-edit/{manual}/propose", json={"replacement_latex": "x"})
+    g("POST", "/api/ide/scoped-edit/ghost/propose", NO, json={"replacement_latex": "x"})
+    g("POST", f"/api/ide/scoped-edit/{manual}/reject")
+    g("POST", "/api/ide/scoped-edit/ghost/reject", NO)
+    g("POST", "/api/ide/scoped-edit/ghost/accept", NO, json={})
+    point = {"page": 1, "x_pt": 100, "y_pt": 100, "selected_text": "Attention"}
+    g("POST", "/api/ide/resolve-selection", json=point)
+    g("POST", "/api/ide/resolve-selection", NO, json={"page": "x"})
+
+    # Terminals and events
+    ws = api.url.replace("http", "ws")
+    with ws_connect(f"{ws}/ws/events", origin=api.url, proxy=None) as events:  # type: ignore[arg-type]
+        g("POST", "/api/git/commit", json={"message": "event", "push": False}, name="make an event")
+        try:
+            api.check("WS /ws/events", "events reach a subscriber", bool(events.recv(timeout=10)))
+        except TimeoutError:
+            api.check("WS /ws/events", "events reach a subscriber", False)
+    for path, label in (("/ws/events", "events"), ("/ws/pty?cmd=bash&session_id=bad", "terminal")):
+        try:
+            with ws_connect(ws + path, origin="http://evil.example", proxy=None) as bad:  # type: ignore[arg-type]
+                bad.recv(timeout=5)
+            refused = False
+        except Exception:
+            refused = True
+        api.check(f"WS {path.split('?')[0]}", f"{label}: foreign Origin refused", refused, NO)
+    with ws_connect(f"{ws}/ws/pty?cmd=bash&session_id=qa", origin=api.url, proxy=None) as term:  # type: ignore[arg-type]
+        term.send("echo matrix-$((40+2))\n")
+        seen, end = "", time.time() + 20
+        while "matrix-42" not in seen and time.time() < end:
+            with contextlib.suppress(TimeoutError):
+                data = term.recv(timeout=2)
+                seen += data if isinstance(data, str) else data.decode(errors="replace")
+        api.check("WS /ws/pty", "terminal runs a command", "matrix-42" in seen, detail=seen[-200:])
+    g("GET", "/api/pty/sessions")
+    g("DELETE", "/api/pty/sessions/qa")
+    g("DELETE", "/api/pty/sessions/qa", NO)
+    g("GET", "/api/events")
+    g("GET", "/api/events?limit=-1", NO)
+
+    # NotebookLM (signed out) and Orca (not running)
+    g("GET", "/api/notebooklm/status")
+    g("POST", "/api/notebooklm/bind", NO, json={"notebook_id": "-bad"})
+    g(
+        "POST",
+        "/api/notebooklm/bind",
+        NO,
+        json={"notebook_id": "made-up"},
+        name="bind a notebook the account cannot list",
+    )
+    g("GET", "/api/links/notebooklm", NO, name="list notebooks while signed out")
+    g("POST", "/api/notebooklm/sync-sources", NO, json={})
+    g("DELETE", "/api/notebooklm/sources?source_key=ghost", NO)
+    said = g(
+        "POST",
+        "/api/notebooklm/query",
+        json={"question": "what is attention"},
+        name="degraded answer from local sources",
+    )
+    api.check("POST /api/notebooklm/query", "says it is degraded", "degraded" in str(said), NO)
+    g("POST", "/api/notebooklm/query", NO, json={"question": ""})
+    note = g("POST", "/api/notebooklm/notes", json={"title": "n", "content": "c"})
+    g("POST", "/api/notebooklm/notes", NO, json={"content": ""})
+    note_id = note.get("id") or note.get("note", {}).get("id") or "none"
+    g("DELETE", f"/api/notebooklm/notes/{note_id}")
+    g("DELETE", "/api/notebooklm/notes/ghost", NO)
+    g("GET", "/api/orca/status")
+    g("POST", "/api/orca/config", json={"bridge_url": "http://127.0.0.1:9", "enabled": True})
+    g("POST", "/api/orca/config", NO, json={"bridge_url": "ftp://x"})
+    g("GET", "/api/orca/sidecar")
+    g("POST", "/api/orca/dispatch", NO, json={"prompt": "hi"})
+    g("POST", "/api/orca/fleet", NO, json={"subtasks": []})
+    g("POST", "/api/orca/workers/ctx_x/send", NO, json={"message": "m"})
+    g("POST", "/api/orca/workers/ctx_x/sync", NO)
+    g("DELETE", "/api/orca/workers/ctx_x", NO)
+
+    # Other computers
+    g("GET", "/api/hosts")
+    g("POST", "/api/hosts/scan")
+    host = {"name": "pc", "address": "192.0.2.1", "user": "me"}
+    g("POST", "/api/hosts", json=host)
+    g("POST", "/api/hosts", NO, json={**host, "name": "-oProxyCommand=x"})
+    g("POST", "/api/hosts/pc/connect", NO, name="SSH refuses the connection")
+    g("POST", "/api/hosts/ghost/connect", NO)
+    g("POST", "/api/hosts/pc/disconnect")
+    g("POST", "/api/hosts/ghost/disconnect", NO)
+    g("POST", "/api/hosts/pc/login/overleaf", NO, name="sign-in needs a connection")
+    g("POST", "/api/hosts/pc/login/dropbox", NO)
+    g("GET", "/api/hosts/pc/login/overleaf")
+    g("GET", "/api/hosts/ghost/login/overleaf", NO)
+    g("DELETE", "/api/hosts/pc")
+    g("DELETE", "/api/hosts/ghost", NO)
+
+    # The MCP transports
+    hello = {
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "initialize",
+        "params": {
+            "protocolVersion": "2025-03-26",
+            "capabilities": {},
+            "clientInfo": {"name": "matrix", "version": "1"},
+        },
+    }
+    accept = {"accept": "application/json, text/event-stream"}
+    g("POST", "/mcp", json=hello, headers=accept)
+    g("POST", "/mcp", NO, content=b"nope", headers={**accept, "content-type": "application/json"})
+    with api.http.stream("GET", "/mcp/sse?agent=matrix") as stream:
+        first = next(stream.iter_text(), "")
+        api.check("MCP /mcp/sse", "SSE announces its message endpoint", "endpoint" in first)
+        route = stream.headers.get("x-qa-route", "")
+        api.check(route or "MCP /mcp/sse", "SSE stream opens", stream.status_code == 200)
+    g("GET", "/mcp/sse/nothing", NO)
+    g("GET", "/api/mcp/tools")
+    g("POST", "/api/mcp/call", NO, json={"tool": "ghost", "arguments": {}})
+
+
+def mcp_cases(api: Api, paper: Path) -> None:
+    """Every MCP tool once more than it needs: a call that works and one that is refused."""
+    tool = api.tool
+    tool("list_projects")
+    tool("switch_project", name="matrix")
+    tool("switch_project", NO, name="ghost")
+    tool("list_project_files")
+    tool("list_project_files", NO, project="ghost")
+    tool("read_latex_file", rel_path="main.tex")
+    tool("read_latex_file", NO, rel_path="../../etc/passwd")
+    tool("write_latex_file", rel_path="sections/m.tex", content="x\n")
+    tool("write_latex_file", NO, rel_path=".git/config", content="x")
+    tool("write_latex_file", NO, rel_path=".agents/issues/REV-001.md", content="x")
+    tool("grep_project", query="Attention")
+    tool("grep_project", NO, query="(", regex=True)
+    tool("compile_project")
+    tool("compile_project", NO, engine="word")
+    tool("export_zip")
+    tool("export_zip", NO, project="ghost")
+    tool("check_repo_layout")
+    tool("check_repo_layout", NO, project="ghost")
+    tool("init_repo_layout", title="T", kind="paper")
+    tool("init_repo_layout", NO, kind="novel")
+    tool("git_status_and_diff")
+    tool("git_status_and_diff", NO, project="ghost")
+    tool("git_commit_and_push", message="mcp", push_remote=False)
+    tool("git_commit_and_push", NO, message="")
+    tool("git_worktrees_status")
+    tool("git_worktrees_status", NO, project="ghost")
+    tool("sync_3way", dry_run=True, push_github=False)
+    tool("sync_3way", NO, project="ghost")
+    api.call("POST", "/api/links/overleaf", json={"remote_id": OL_ID}, name="link for MCP sync")
+    tool("sync_pull_overleaf")
+    tool("sync_pull_overleaf", NO, project="ghost")
+    tool("sync_push_overleaf")
+    tool("sync_push_overleaf", NO, project="ghost")
+    tool("check_worktree_parity")
+    tool("check_worktree_parity", NO, project="other")
+    tool("daemon_sync_once", push_github=False)
+    tool("daemon_sync_once", NO, project="ghost")
+    tool("list_references")
+    tool("list_references", NO, bib_file="../x.bib")
+    tool("normalize_references", sync_scholar=False)
+    tool("normalize_references", NO, bib_file="../x.bib", sync_scholar=False)
+    tool("enrich_bib_metadata")
+    tool("enrich_bib_metadata", NO, bib_file="../x.bib")
+    tool("read_cited_paper", NO, cite_key="vaswani2017", says="could not be reached")
+    tool("read_cited_paper", NO, cite_key="ghost", says="is not in")
+    tool("verify_citations")
+    tool("verify_citations", NO, bib_file="ghost.bib", says="bib_missing")
+    tool("list_paper_skills")
+    tool("list_paper_skills", NO, project="ghost")
+    tool("save_paper_skill", skill_name="mcp-skill", content="# S")
+    tool("save_paper_skill", NO, skill_name="../x", content="x")
+    tool("get_paper_skill", skill_name="mcp-skill")
+    tool("get_paper_skill", NO, skill_name="ghost")
+    tool(
+        "create_and_compile_tikz_figure",
+        figure_name="box",
+        tikz_code="\\draw (0,0) rectangle (1,1);",
+    )
+    tool("create_and_compile_tikz_figure", NO, figure_name="../x", tikz_code="x")
+    tool("orchestra_status")
+    tool("orchestra_status", NO, project="ghost")
+    tool("orchestra_get_materials")
+    tool("orchestra_get_materials", NO, kind="nonsense")
+    tool("orchestra_save_outline", outline_json={"sections": [{"title": "I"}]})
+    tool("orchestra_save_outline", NO, outline_json="not json")
+    tool("orchestra_register_figure", path="images/box.pdf", caption="Box")
+    tool("orchestra_register_figure", NO, path="../x.png", caption="x")
+    tool("orchestra_get_stage_prompt", stage="outline")
+    tool("orchestra_get_stage_prompt", NO, stage="nonsense")
+    tool("orchestra_record_review", verdict="improvement", feedback="ok")
+    tool("orchestra_record_review", NO, verdict="maybe", feedback="x")
+    parsed = tool("ingest_and_parse_review", review_file="r1.md")
+    tool("ingest_and_parse_review", NO, review_file="ghost.md")
+    item = str((parsed.get("rows") or [{}])[0].get("item_id", "R1-C1"))
+    tool("update_review_item", review_file="r1.md", item_id=item, status="in_progress")
+    tool("update_review_item", NO, review_file="r1.md", item_id="ghost")
+    made = tool(
+        "create_review_scoped_edit",
+        review_file="r1.md",
+        item_id=item,
+        file_path="main.tex",
+        start_line=1,
+        end_line=1,
+        instruction="x",
+    )
+    tool(
+        "create_review_scoped_edit",
+        NO,
+        review_file="r1.md",
+        item_id=item,
+        file_path="ghost.tex",
+        start_line=1,
+        end_line=1,
+        instruction="x",
+    )
+    edit = made.get("task", {}).get("edit_id") or made.get("edit_id") or "ghost"
+    tool("get_scoped_edit_task", edit_id=edit)
+    tool("get_scoped_edit_task", NO, edit_id="ghost")
+    tool("apply_scoped_edit", edit_id=edit, replacement_latex="\\documentclass{article}")
+    tool("apply_scoped_edit", NO, edit_id="ghost", replacement_latex="x")
+    tool("apply_reviewer_revision", paper_name="matrix", review_file="r1.md")
+    tool("apply_reviewer_revision", NO, paper_name="ghost", review_file="r1.md")
+    tool("export_rebuttal_letter")
+    tool("export_rebuttal_letter", NO, review_files=["ghost.md"])
+    tool(
+        "log_agent_session",
+        agent_name="claude",
+        session_title="t",
+        user_intent="u",
+        agent_response_summary="a",
+    )
+    tool(
+        "log_agent_session",
+        NO,
+        agent_name="claude",
+        session_title="t",
+        user_intent="u",
+        agent_response_summary="a",
+        remote_url="javascript:x",
+    )
+    for name, extra in (
+        ("get_session_handoff", {}),
+        ("get_session_context", {}),
+        ("compact_session_context", {"summary": "s"}),
+        ("update_session_pins", {"pinned_files": ["main.tex"]}),
+    ):
+        tool(name, **extra)
+        # An unknown session: refused, or answered with an empty result that says so.
+        soft = {"get_session_handoff": '"project"', "get_session_context": '"session":null'}
+        tool(name, NO, session_uid="ghost", says=soft.get(name, ""), **extra)
+    bound = tool(
+        "bind_remote_session", provider="claude", remote_url="https://claude.ai/code/session_3"
+    )
+    tool("bind_remote_session", NO, remote_url="javascript:x")
+    uid = bound.get("session_uid", "x")
+    tool("push_remote_turn", session_uid=uid, assistant_message="hi")
+    tool("push_remote_turn", NO, session_uid=uid, project="ghost")
+    tool("poll_pending_prompts")
+    tool("poll_pending_prompts", NO, project="ghost")
+    tool("notebooklm_status")
+    tool("notebooklm_status", NO, project="ghost")
+    tool("notebooklm_sync_sources", NO)
+    tool("notebooklm_sync_sources", NO, project="ghost")
+    tool("notebooklm_delete_source", NO, source_key="ghost")
+    tool("notebooklm_query", question="what is attention", says="degraded")
+    tool("notebooklm_query", NO, question="")
+    tool("orca_pool_status")
+    tool("orca_pool_status", NO, project="ghost")
+    tool("orca_dispatch", NO, prompt="hi")
+    tool("orca_dispatch_fleet", NO, objective="o", subtasks=[])
+    tool("orca_send_followup", NO, dispatch_id="ctx_x", message="m")
+    tool("orca_sync_and_merge", NO, dispatch_id="ctx_x")
+    tool("leafgit_issue_list")
+    tool("leafgit_issue_list", NO, status="nonsense")
+    tool("leafgit_issue_create", source="R2", type="minor-wording", target="main.tex#L1-L1")
+    tool("leafgit_issue_create", NO, source="R2", type="bogus", target="main.tex#L1-L1")
+    tool("leafgit_issue_get", issue_id="REV-001")
+    tool("leafgit_issue_get", NO, issue_id="REV-999")
+    tool("leafgit_issue_submit_fix", NO, issue_id="REV-999", commit="x", response="y")
+
+
+def main(out: Path) -> int:
+    with tempfile.TemporaryDirectory(prefix="lgit-matrix-api-") as tmp:
+        base = Path(tmp)
+        env = sandbox.make(base)
+        paper = setup_paper(base)
+        with web(base, env) as (url, hits):
+            api = Api(url, base, env)
+            for step in (cases, mcp_cases):
+                try:
+                    step(api, paper)
+                except Exception as exc:  # report it as a failed case, keep the rest
+                    import traceback
+
+                    traceback.print_exc()
+                    api.check("matrix", f"{step.__name__} ran to the end", False, detail=repr(exc))
+            routes = json.loads(hits.with_suffix(".inventory").read_text())
+            used = {json.loads(line)["route"] for line in hits.read_text().splitlines()}
+            tool_file = hits.with_suffix(".mcp")
+            tools_used = set(tool_file.read_text().split())
+        log = (base / "web.log").read_text(errors="replace")
+    from leafgit.mcp_server import MCP_TOOL_FUNCTIONS
+
+    tools = sorted(MCP_TOOL_FUNCTIONS)
+    errors = log.count("Traceback (most recent call last)")
+    api.check("server", "no traceback in the server log", errors == 0, detail=log[-3000:])
+    out.write_text(
+        json.dumps(
+            {
+                "routes": routes,
+                "routes_used": sorted(used),
+                "tools": tools,
+                "tools_used": sorted(tools_used),
+                "results": [asdict(r) for r in api.results],
+            }
+        ),
+        encoding="utf-8",
+    )
+    failed = [r for r in api.results if not r.passed]
+    missing = [r for r in routes if r not in used]
+    unused = [t for t in tools if t not in tools_used]
+    print(
+        f"API/MCP: {len(api.results)} cases, {len(failed)} failed, "
+        f"{len(missing)}/{len(routes)} routes not hit, {len(unused)}/{len(tools)} tools not run"
+    )
+    for r in failed:
+        print(f"  FAIL [{r.item}] {r.case}: {r.detail}")
+    for item in [*missing, *unused]:
+        print(f"  NOT RUN {item}")
+    if errors:
+        print(log[-4000:])
+    return 1 if failed or missing or unused else 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main(Path(sys.argv[1])))

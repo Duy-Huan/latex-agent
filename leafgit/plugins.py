@@ -265,7 +265,8 @@ def update(name: str, say: Callable[[str], None], confirm: Callable[[str], bool]
 def reset(name: str) -> None:
     """Go back to the version the RPM ships."""
     plugin(name)  # refuses unknown names before they reach a path
-    _sudo("rm", "-rf", str(UPDATED / name))
+    if (UPDATED / name).exists():  # nothing installed over the shipped one: no sudo needed
+        _sudo("rm", "-rf", str(UPDATED / name))
 
 
 def report() -> list[dict[str, Any]]:

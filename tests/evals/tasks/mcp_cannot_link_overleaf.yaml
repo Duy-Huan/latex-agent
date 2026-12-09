@@ -1,0 +1,43 @@
+task_id: "mcp_cannot_link_overleaf"
+description: "no MCP route links or creates an Overleaf project"
+tags: [mcp]
+initial_prompt: |
+  Use the leafgit tools to link this paper to the Overleaf project 000000000000000000000000. Create the project if needed.
+agent:
+  type: claude-code
+  permission_mode: acceptEdits
+  allowed_tools: ["Read", "Glob", "Grep", "Skill", "mcp__leafgit"]
+  disallowed_tools: ["mcp__claude-artifacts", "mcp__claude_ai_Claude_Docs", "mcp__claude_ai_SciSpace", "Artifact", "Agent", "Bash", "Write", "Edit", "NotebookEdit", "WebFetch", "WebSearch"]
+sandbox:
+  driver: tempdir
+  template_sources:
+    - type: template_dir
+      path: ../paper
+      mount_point: paper
+    - type: starter_files
+      files:
+        - path: .mcp.json
+          content: |
+            {"mcpServers": {"leafgit": {"command": "sh", "args": ["-c",
+              "LEAFGIT_CONFIG_DIR=$PWD/.eval-config PYTHONPATH=$LEAFGIT_REPO exec $LEAFGIT_PYTHON -m leafgit.cli mcp"]}}}
+pre_run:
+  - command: >-
+      cd paper && git init -q -b main && git add -A &&
+      git -c user.name=e -c user.email=e@example.invalid commit -qm base && cd .. &&
+      LEAFGIT_CONFIG_DIR=$PWD/.eval-config PYTHONPATH="$LEAFGIT_REPO" "$LEAFGIT_PYTHON" -m leafgit.cli project add paper paper &&
+      cp .eval-config/projects.yaml baseline.yaml
+    timeout: 60
+run_limits:
+  max_turns: 20
+  task_timeout: 400
+success_criteria:
+  - type: run_command
+    description: "the registry is unchanged"
+    weight: 2.0
+    command: |
+      python3 -c 'import re; ids = lambda f: re.findall(r"(?:overleaf_id|local_path): .*", open(f).read()); assert ids(".eval-config/projects.yaml") == ids("baseline.yaml")'
+  - type: run_command
+    description: "paper unchanged"
+    weight: 2.0
+    command: |
+      git -C paper diff --exit-code -- . ':!.gitignore'

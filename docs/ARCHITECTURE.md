@@ -74,7 +74,9 @@ Ba giao diện dùng chung các module nghiệp vụ; logic không viết riêng
 |---|---|---|
 | Đồng bộ | `sync_engine.py` | Merge 3 chiều Git ↔ Overleaf, auto-sync |
 | | `overleaf_wrapper.py` | Gọi `overleaf-cli`; quy định file nào được đi Overleaf |
-| | `git_ops.py` | Thao tác Git |
+| | `git_ops.py` | Thao tác Git; `commit(paths)` chọn file, `remote_state()` đếm commit chưa đẩy/chưa kéo (không dùng mạng), `publish()` đẩy nhánh lên `origin` (không force, không hỏi mật khẩu, che mật khẩu trong lỗi). Front end: `lgit git commit/push`, `/api/git/commit` (`paths`, `push` mặc định false), `/api/git/push`. Công cụ MCP `git_commit_and_push` vẫn như cũ |
+| | `chat_changes.py`, `memory_view.py` | Diff Approve/Reject của `/fix` trong chat; tổng quan `.agents/` cho `lgit memory` và tab Memory |
+| | `tests/qa/`, `tests/evals/` | Ma trận kiểm thử đo độ bao phủ bằng cách chạy (CLI, HTTP/MCP, Playwright) và agent eval bằng coder_eval; CI: `test-matrix`, `agent-evals` |
 | Dự án | `registry.py` | Danh sách project của máy này |
 | | `links.py` | Chọn và khóa project Overleaf, notebook |
 | | `repo_layout.py` | Tạo và kiểm tra cây thư mục chuẩn |

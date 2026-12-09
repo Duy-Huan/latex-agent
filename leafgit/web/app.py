@@ -36,6 +36,7 @@ from leafgit.registry import (
     ProjectConfig,
     ProjectNotFoundError,
     ProjectRegistry,
+    RegistryError,
 )
 
 STATIC_DIR = Path(__file__).parent / "static"
@@ -70,7 +71,8 @@ class CompileRequest(BaseModel):
 
 class GitCommitRequest(BaseModel):
     message: str
-    push: bool = True
+    push: bool = False
+    paths: list[str] | None = None  # only these files; None commits every change
 
 
 class OverleafPullRequest(BaseModel):
@@ -870,6 +872,7 @@ def create_app(config_dir: Path | None = None, auth_token: str | None = None) ->
         return {
             "project": proj.name,
             "status": gm.status().model_dump(),
+            "remote": gm.remote_state(),
             "diff": gm.diff(),
             "log": gm.log(limit=15),
         }
@@ -890,18 +893,41 @@ def create_app(config_dir: Path | None = None, auth_token: str | None = None) ->
     def git_commit(req: GitCommitRequest) -> dict[str, Any]:
         proj = _active_project()
         gm = GitManager(proj.path)
-        sha = gm.commit(req.message, add_all=True)
+        if not req.message.strip():
+            raise HTTPException(status_code=400, detail="Write a commit message.")
+        if req.paths is not None and not req.paths:
+            raise HTTPException(status_code=400, detail="Choose at least one file.")
+        sha = gm.commit(req.message, add_all=True, paths=req.paths)
+        pushed, push_error = False, ""
         if req.push:
-            gm.push()
+            try:
+                gm.publish()
+                pushed = True
+            except GitError as exc:  # the commit stands; say why it stayed here
+                push_error = str(exc)
         bus.publish_sync(
             SyncEvent(
                 event_type="git_commit",
                 project=proj.name,
                 message=f"Committed {sha or 'clean'}",
-                payload={"commit": sha, "pushed": req.push},
+                payload={"commit": sha, "pushed": pushed},
             )
         )
-        return {"commit": sha, "pushed": req.push}
+        return {"commit": sha, "pushed": pushed, "push_error": push_error}
+
+    @fastapi_app.post("/api/git/push")
+    def git_push() -> dict[str, Any]:
+        proj = _active_project()
+        result = GitManager(proj.path).publish()
+        bus.publish_sync(
+            SyncEvent(
+                event_type="git_push",
+                project=proj.name,
+                message=f"Pushed {result['branch']} to origin",
+                payload=result,
+            )
+        )
+        return result
 
     @fastapi_app.post("/api/overleaf/pull")
     def overleaf_pull(req: OverleafPullRequest) -> dict[str, Any]:
@@ -1290,7 +1316,10 @@ def create_app(config_dir: Path | None = None, auth_token: str | None = None) ->
         from leafgit.reviews_manager import ReviewsManager
 
         proj = _active_project()
-        res = ReviewsManager(proj.path).export_rebuttal_letter(review_files=req.review_files)
+        try:
+            res = ReviewsManager(proj.path).export_rebuttal_letter(review_files=req.review_files)
+        except (ValueError, FileNotFoundError) as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
         return {"project": proj.name, **res}
 
     @fastapi_app.get("/api/reviews/{review_file}/matrix")
@@ -1299,20 +1328,25 @@ def create_app(config_dir: Path | None = None, auth_token: str | None = None) ->
 
         proj = _active_project()
         try:
-            rows = ReviewsManager(proj.path).get_matrix(review_file)
+            manager = ReviewsManager(proj.path)
+            rows = manager.get_matrix(review_file)
+            if not rows and not manager.review_exists(review_file):
+                raise HTTPException(status_code=404, detail=f"No such review: {review_file}")
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
         return {"review_file": review_file, "rows": rows}
 
     @fastapi_app.post("/api/bib/search")
     def bib_search_api(req: BibSearchRequest) -> dict[str, Any]:
-        from leafgit.bib_manager import ScholarBibClient, ScholarRateLimitError
+        from leafgit.bib_manager import ScholarBibClient, ScholarError, ScholarRateLimitError
 
         client = ScholarBibClient(proxy=req.proxy)
         try:
             res = client.search_and_fetch_bibtex(req.query)
         except ScholarRateLimitError as exc:
             raise HTTPException(status_code=429, detail=str(exc)) from exc
+        except ScholarError as exc:  # no network, or Scholar answered with an error
+            raise HTTPException(status_code=502, detail=str(exc)) from exc
         if res is None:
             raise HTTPException(
                 status_code=404, detail="No matching paper found on Google Scholar."
@@ -1341,7 +1375,12 @@ def create_app(config_dir: Path | None = None, auth_token: str | None = None) ->
 
     @fastapi_app.post("/api/bib/normalize")
     def bib_normalize_api(req: BibNormalizeRequest) -> dict[str, Any]:
-        from leafgit.bib_manager import BibManager, ScholarBibClient, ScholarRateLimitError
+        from leafgit.bib_manager import (
+            BibManager,
+            ScholarBibClient,
+            ScholarError,
+            ScholarRateLimitError,
+        )
 
         proj = _active_project()
         target = _safe_path(proj.path, req.bib_file)
@@ -1352,6 +1391,8 @@ def create_app(config_dir: Path | None = None, auth_token: str | None = None) ->
             )
         except ScholarRateLimitError as exc:
             raise HTTPException(status_code=429, detail=str(exc)) from exc
+        except ScholarError as exc:  # no network, or Scholar answered with an error
+            raise HTTPException(status_code=502, detail=str(exc)) from exc
         bus.publish_sync(
             SyncEvent(
                 event_type="bib_updated",
@@ -1435,7 +1476,9 @@ def create_app(config_dir: Path | None = None, auth_token: str | None = None) ->
             result = invoke_mcp_tool(req.tool, req.arguments)
         except KeyError as exc:
             raise HTTPException(status_code=404, detail=str(exc)) from exc
-        except (TypeError, ValueError, FileNotFoundError) as exc:
+        except RegistryError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        except Exception as exc:  # a tool's failure is its answer, not a server error
             raise HTTPException(status_code=400, detail=str(exc)) from exc
         finally:
             current_agent_source.reset(tok)
@@ -1811,29 +1854,45 @@ def create_app(config_dir: Path | None = None, auth_token: str | None = None) ->
         return {"project": proj.name, **result}
 
     async def _chat_turn(proj: ProjectConfig, req: RemoteDispatchRequest, sid: int) -> None:
-        from leafgit.agent_runner import AgentError, run_agent
+        from leafgit import chat_changes
+        from leafgit.agent_runner import AgentError, run_agent, split_command
 
-        # One turn at a time per chat: the CLI continues one conversation.
+        changes: list[dict[str, Any]] = []
+        # One turn at a time per chat (the CLI continues one conversation), and one `/fix` per
+        # paper, so that each knows which changes are its own.
         async with agent_locks.setdefault(req.session_uid or str(sid), asyncio.Lock()):
             try:
-                reply = await asyncio.to_thread(
-                    run_agent,
-                    req.provider,
-                    req.prompt,
-                    proj.path,
-                    session_uid=req.session_uid,
-                    model=req.model_name,
-                    conversations=agy_conversations,
-                )
-            except AgentError as exc:
+                mode, prompt = split_command(req.prompt)
+                fixing = agent_locks.setdefault(f"fix:{proj.path}", asyncio.Lock())
+                async with fixing if mode == "fix" else contextlib.nullcontext():
+                    before = chat_changes.snapshot(proj.path) if mode == "fix" else None
+                    try:
+                        reply = await asyncio.to_thread(
+                            run_agent,
+                            req.provider,
+                            prompt,
+                            proj.path,
+                            session_uid=req.session_uid,
+                            model=req.model_name,
+                            mode=mode,
+                            conversations=agy_conversations,
+                        )
+                    finally:  # a turn that failed half way has still changed files
+                        if before is not None and (done := chat_changes.record(proj.path, before)):
+                            changes.append(done)
+            except (AgentError, ValueError, OSError) as exc:
                 reply = f"⚠️ {exc}"
-        session_store.add_message(sid, "assistant", reply, repo_path=proj.path)
+        session_store.add_message(sid, "assistant", reply, attachments=changes, repo_path=proj.path)
         await bus.publish(
             SyncEvent(
                 event_type="remote_sync_turn",
                 project=proj.name,
                 message=f"[{req.provider}] replied",
-                payload={"session_id": sid, "session_uid": req.session_uid},
+                payload={
+                    "session_id": sid,
+                    "session_uid": req.session_uid,
+                    "changed": [f["path"] for c in changes for f in c["files"]],
+                },
             )
         )
 
@@ -1896,7 +1955,7 @@ def create_app(config_dir: Path | None = None, auth_token: str | None = None) ->
         try:
             context = store.get_task_with_context(edit_id, context_lines=20)
             reply = await asyncio.to_thread(
-                run_agent, context["provider"], edit_prompt(context), proj.path, text_only=True
+                run_agent, context["provider"], edit_prompt(context), proj.path, mode="text"
             )
             replacement, note = parse_edit_reply(reply)
             current = store.get_task(edit_id)
@@ -1923,6 +1982,25 @@ def create_app(config_dir: Path | None = None, auth_token: str | None = None) ->
                 payload=task.model_dump(),
             )
         )
+
+    @fastapi_app.post("/api/chat/changes/{change_id}/undo")
+    def undo_chat_change(change_id: str) -> dict[str, Any]:
+        from leafgit import chat_changes
+
+        proj = _active_project()
+        try:
+            return chat_changes.undo(proj.path, change_id)
+        except KeyError as exc:
+            raise HTTPException(status_code=404, detail=str(exc.args[0])) from exc
+        except ValueError as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+    @fastapi_app.get("/api/memory")
+    def agent_memory() -> dict[str, Any]:
+        from leafgit.memory_view import overview
+
+        proj = _active_project()
+        return {"project": proj.name, **overview(proj.path)}
 
     @fastapi_app.post("/api/ide/scoped-edit/request")
     async def ide_scoped_edit_request(req: ScopedEditCreateRequest) -> dict[str, Any]:

@@ -55,22 +55,75 @@ def _run(argv: list[str], cwd: Path, timeout: int) -> tuple[int, str, str]:
     return proc.returncode, out.strip(), err.strip()
 
 
+# What each CLI may do in a turn: "text" only answers, "ask" also reads the paper, "fix" also
+# edits its files. None of them may run commands or use MCP servers. "" keeps the CLI's own setup.
+_LIMITS: dict[str, dict[str, list[str]]] = {
+    "claude": {
+        "text": ["--tools", "", "--strict-mcp-config", "--no-session-persistence"],
+        "ask": ["--tools", "Read,Grep,Glob", "--strict-mcp-config"],
+        "fix": [
+            "--tools",
+            "Read,Grep,Glob,Edit,Write",
+            "--permission-mode",
+            "acceptEdits",
+            "--strict-mcp-config",
+        ],
+    },
+    "codex": {
+        "text": ["--sandbox", "read-only"],
+        "ask": ["--sandbox", "read-only"],
+        "fix": ["--sandbox", "workspace-write"],
+    },
+    "agy": {
+        "text": ["--sandbox"],
+        "ask": ["--sandbox", "--mode", "plan"],
+        "fix": ["--sandbox", "--mode", "accept-edits"],
+    },
+}
+
+_PROMPTS = {
+    "ask": (
+        "The author of this LaTeX paper asks a question. Answer it. You can read the files "
+        "but not change them; if a change is needed, describe it and suggest /fix.\n\n"
+    ),
+    "fix": (
+        "The author of this LaTeX paper asks for a change. Edit the files to do it. Change only "
+        "what the request needs, never invent numbers or citations, and do not touch "
+        ".agents/issues/. Then say briefly what you changed.\n\n"
+    ),
+}
+
+
+def split_command(message: str) -> tuple[str, str]:
+    """(mode, prompt) of a chat message: `/fix` may edit, `/ask` and plain text may only read."""
+    head, _, rest = message.strip().partition(" ")
+    command, _, first_lines = head.partition("\n")
+    if command.lower() in ("/ask", "/fix"):
+        mode = command.lower()[1:]
+        text = f"{first_lines} {rest}".strip()
+        if not text:
+            raise AgentError(f"Write what you want after /{mode}.")
+        return mode, _PROMPTS[mode] + text
+    if message.startswith("/"):
+        return "ask", message  # the CLI's own command
+    return "ask", _PROMPTS["ask"] + message
+
+
 def _commands(
-    provider: str, prompt: str, session_uid: str, model: str | None, text_only: bool
+    provider: str, prompt: str, session_uid: str, model: str | None, mode: str
 ) -> list[list[str]]:
     """The command to try, and for a chat the one that starts its conversation."""
     pick = ["--model", model] if model and not model.startswith("-") else []
+    limits = _LIMITS[provider].get(mode, [])
     if provider == "codex":
-        sandbox = ["--sandbox", "read-only"] if text_only else []
-        return [["codex", "exec", *sandbox, *pick, "--", prompt]]
+        return [["codex", "exec", *limits, *pick, "--", prompt]]
     if provider == "agy":
-        sandbox = ["--sandbox"] if text_only else []
         # agy takes the prompt only as the value of -p.
-        return [["agy", "-p", prompt, "--output-format", "json", *sandbox, *pick]]
-    base = ["claude", "-p", *pick]
+        return [["agy", "-p", prompt, "--output-format", "json", *limits, *pick]]
+    base = ["claude", "-p", *pick, *limits]
     tail = ["--", prompt]  # everything after "--" is read as prompt text
-    if text_only:  # no tools and no MCP servers: it can only answer
-        return [[*base, "--tools", "", "--strict-mcp-config", "--no-session-persistence", *tail]]
+    if mode == "text":
+        return [[*base, *tail]]
     try:
         sid = str(uuid.UUID(session_uid))  # LeafGit chat ids are UUIDs without dashes
     except ValueError:
@@ -85,7 +138,7 @@ def run_agent(
     *,
     session_uid: str = "",
     model: str | None = None,
-    text_only: bool = False,
+    mode: str = "",
     conversations: dict[str, str] | None = None,
     timeout: int = TIMEOUT,
 ) -> str:
@@ -93,7 +146,7 @@ def run_agent(
     name = _ALIASES.get(provider.strip().lower())
     if name is None:
         raise AgentError(f"Unknown agent: {provider!r}.")
-    commands = _commands(name, prompt, session_uid, model, text_only)
+    commands = _commands(name, prompt, session_uid, model, mode)
     known = (conversations or {}).get(session_uid, "")
     if name == "agy" and known:
         commands = [[*commands[0], "--conversation", known]]

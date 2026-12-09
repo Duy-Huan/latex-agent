@@ -289,6 +289,9 @@ def test_bib_cli_commands(
     assert res_list.exit_code == 0
     assert "smith2025" in res_list.output
 
+    missing = runner.invoke(cli.app, ["bib", "list", "--bib", "empty.bib"])
+    assert missing.exit_code == 1 and "no such file" in missing.output
+    (sample_git_repo / "empty.bib").write_text("", encoding="utf-8")
     res_empty = runner.invoke(cli.app, ["bib", "list", "--bib", "empty.bib"])
     assert res_empty.exit_code == 0
     assert "No references" in res_empty.output

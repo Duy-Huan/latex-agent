@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import os
+import re
 import subprocess
 from pathlib import Path
 
@@ -10,6 +12,14 @@ from pydantic import BaseModel, Field
 
 class GitError(Exception):
     """Raised when a git command fails."""
+
+
+_URL_CREDS = re.compile(r"(https?://)[^/\s@]+@")
+
+
+def _redact(text: str) -> str:
+    """Git echoes remote URLs; a token in one must not reach a page or a log."""
+    return _URL_CREDS.sub(r"\1<redacted>@", text)
 
 
 class GitStatus(BaseModel):
@@ -63,7 +73,9 @@ class GitManager:
     def run_raw(self, args: list[str], cwd: Path | None = None) -> subprocess.CompletedProcess[str]:
         """Run git without raising; undecodable bytes (e.g. latin-1 sources) are replaced."""
         return subprocess.run(
-            ["git", "-C", str(cwd or self.repo_path), *args],
+            # --no-optional-locks: the status the Web UI polls must not take index.lock
+            # from a commit that is running at the same moment.
+            ["git", "--no-optional-locks", "-C", str(cwd or self.repo_path), *args],
             capture_output=True,
             text=True,
             encoding="utf-8",
@@ -123,15 +135,67 @@ class GitManager:
             return None
         return self.commit(f"chore(leafgit): auto-backup ({label})", add_all=True)
 
-    def commit(self, message: str, add_all: bool = True) -> str | None:
-        """Stage and commit changes, returning the commit SHA or None if clean."""
-        if add_all:
+    def commit(
+        self, message: str, add_all: bool = True, paths: list[str] | None = None
+    ) -> str | None:
+        """Stage and commit changes, returning the commit SHA or None if clean.
+
+        With `paths`, only those files go into the commit; the rest stays as it is.
+        """
+        only = ["--", *paths] if paths else []
+        # The names come from a file list: git must not read them as patterns.
+        literal = ["--literal-pathspecs"] if paths else []
+        if paths:
+            self._run([*literal, "add", "-A", *only])
+        elif add_all:
             self._run(["add", "-A"])
-        staged_check = self.run_raw(["diff", "--cached", "--quiet"])
+        staged_check = self.run_raw([*literal, "diff", "--cached", "--quiet", *only])
         if staged_check.returncode == 0:
             return None
-        self._run(["commit", "-m", message])
+        self._run([*literal, "commit", "-m", message, *only])
         return self._run(["rev-parse", "--short", "HEAD"])
+
+    def remote_state(self) -> dict[str, object]:
+        """Where the branch stands against origin. No network: as of the last fetch or push."""
+        branch = self.current_branch()
+        state: dict[str, object] = {"branch": branch, "remote": False, "upstream": ""}
+        state.update(ahead=0, behind=0)
+        if self.run_raw(["remote", "get-url", "origin"]).returncode != 0:
+            return state
+        state["remote"] = True
+        ref = f"refs/remotes/origin/{branch}"
+        if self.run_raw(["rev-parse", "--verify", "--quiet", ref]).returncode == 0:
+            state["upstream"] = f"origin/{branch}"
+            counts = self._run(["rev-list", "--left-right", "--count", f"{ref}...HEAD"])
+            behind, ahead = counts.split()
+            state.update(ahead=int(ahead), behind=int(behind))
+        elif self.run_raw(["rev-parse", "--verify", "--quiet", "HEAD"]).returncode == 0:
+            # A branch origin does not have yet: what no remote branch holds is unpushed.
+            count = self._run(["rev-list", "--count", "HEAD", "--not", "--remotes=origin"])
+            state["ahead"] = int(count)
+        return state
+
+    def publish(self) -> dict[str, object]:
+        """Push the current branch to origin and track it there. Never forced."""
+        state = self.remote_state()
+        branch = str(state["branch"])
+        if branch == "HEAD":
+            raise GitError("HEAD is detached: switch to a branch before pushing.")
+        if not state["remote"]:
+            raise GitError("This repository has no 'origin' remote to push to.")
+        # Without a terminal git must fail, not wait for a password.
+        proc = subprocess.run(
+            ["git", "-C", str(self.repo_path), "push", "-u", "origin", _reject_option(branch)],
+            capture_output=True,
+            text=True,
+            errors="replace",
+            env={**os.environ, "GIT_TERMINAL_PROMPT": "0"},
+            stdin=subprocess.DEVNULL,
+            check=False,
+        )
+        if proc.returncode != 0:
+            raise GitError(_redact(proc.stderr.strip() or "git push failed"))
+        return {"branch": branch, "pushed": int(str(state["ahead"]))}
 
     def push(self, remote: str = "origin", branch: str | None = None, tags: bool = False) -> str:
         """Push commits (and optionally tags) to the remote repository."""
