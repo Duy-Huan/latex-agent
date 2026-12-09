@@ -102,6 +102,9 @@ app.add_typer(remote_app, name="remote")
 repo_app = typer.Typer(help="Paper repository utilities (Git LFS for attachments & logs).")
 app.add_typer(repo_app, name="repo")
 
+latex_app = typer.Typer(help="Outline, problems and word count of a paper.", no_args_is_help=True)
+app.add_typer(latex_app, name="latex")
+
 auth_app = typer.Typer(help="Manage unified GitHub & Overleaf credentials for zero-friction sync.")
 app.add_typer(auth_app, name="auth")
 
@@ -1468,6 +1471,56 @@ def repo_check_cmd(
         failed = failed or any(strict or item.level == "error" for item in found)
     if failed:
         raise typer.Exit(code=1)
+
+
+@latex_app.command("outline")
+def latex_outline_cmd(
+    project: str | None = typer.Option(None, "--project", "-p", help="Target project name."),
+) -> None:
+    """Sections, figures, tables and labels with file:line."""
+    from leafgit import latex_tools
+
+    proj = _get_project(project)
+    for item in latex_tools.outline(proj.path, proj.main_tex):
+        indent = "  " * min(item["level"], 6)
+        label = f"{indent}{item['kind']}: {item['title']}"
+        console.print(f"{label}  [{item['file']}:{item['line']}]", markup=False, soft_wrap=True)
+
+
+@latex_app.command("problems")
+def latex_problems_cmd(
+    project: str | None = typer.Option(None, "--project", "-p", help="Target project name."),
+) -> None:
+    """Errors and warnings of the last compile (exit code 1 when there are errors)."""
+    from leafgit import latex_tools
+
+    proj = _get_project(project)
+    report = latex_tools.problems(proj.path, proj.main_tex)
+    if not report["log_found"]:
+        console.print("No compile log yet: run `lgit compile` first.", markup=False)
+        raise typer.Exit(code=1)
+    for item in report["problems"]:
+        where = f"{item['file'] or '?'}:{item['line'] or '?'}"
+        console.print(
+            f"{item['severity']}: {where}: {item['message']}", markup=False, soft_wrap=True
+        )
+    console.print(f"{report['errors']} error(s), {report['warnings']} warning(s)", markup=False)
+    if report["errors"]:
+        raise typer.Exit(code=1)
+
+
+@latex_app.command("wordcount")
+def latex_wordcount_cmd(
+    project: str | None = typer.Option(None, "--project", "-p", help="Target project name."),
+) -> None:
+    """Words in the prose, per file and in total."""
+    from leafgit import latex_tools
+
+    proj = _get_project(project)
+    report = latex_tools.word_count(proj.path, proj.main_tex)
+    for rel, count in report["files"].items():
+        console.print(f"{count:6d}  {rel}", markup=False)
+    console.print(f"{report['words']:6d}  total", markup=False)
 
 
 @nlm_app.command("status")

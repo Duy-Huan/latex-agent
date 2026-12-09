@@ -414,6 +414,157 @@ def editor_and_pdf(ui: UI, paths: Paths) -> None:
 
 
 @flow
+def latex_workshop(ui: UI, paths: Paths) -> None:
+    original = (paths["paper"] / "main.tex").read_text(encoding="utf-8")
+
+    def edit() -> None:
+        ui.js(
+            """() => { if (window.cmView) window.cmView.dispatch({changes: {from: 0, insert: ' '}});
+            else { const ta = document.getElementById('fallbackEditor'); ta.value += ' ';
+              ta.dispatchEvent(new Event('input', {bubbles: true})); } }"""
+        )
+
+    with ui.case("Outline", "the button lists the sections"):
+        ui.click("#lwOutlineBtn")
+        ui.api("GET", "/api/latex/outline")
+        ui.shown("#lwOutlinePanel")
+        ui.has("#lwOutlineList", "Introduction")
+    with ui.case("Outline", "filters: labels and figures are empty, All shows the section"):
+        ui.click("#lwOutlineFilter-label")
+        ui.has("#lwOutlineList", "Nothing to show")
+        ui.click("#lwOutlineFilter-float")
+        ui.has("#lwOutlineList", "Nothing to show")
+        ui.click("#lwOutlineFilter-all")
+        ui.has("#lwOutlineList", "Introduction")
+        ui.click("#lwOutlineFilter-section")
+    with ui.case("Outline", "reload and click a row jumps to its line"):
+        ui.click(ui.on("lwLoadOutline()"))
+        ui.api("GET", "/api/latex/outline")
+        ui.click("#lwOutlineList button")
+        ui.true("lwCursorLine() === 6")
+    with ui.case("Outline", "the close button hides the panel"):
+        ui.click(ui.on("lwToggleOutline(false)"))
+        ui.gone("#lwOutlinePanel")
+    with ui.case("Words", "the button counts the prose"):
+        ui.click("#lwWordBtn")
+        ui.api("GET", "/api/latex/wordcount")
+        ui.toast("words")
+        ui.true("/Words: [1-9]/.test(document.getElementById('lwWordBtn').textContent)")
+
+    with ui.case("Problems", "a clean compile lists no errors"):
+        ui.click("#btnCompile")
+        ui.has("#compileStatusLabel", "Compiled in", 90)
+        ui.api("GET", "/api/latex/problems")
+        ui.has("#diagnosticsPanel", "Problems")
+        ui.has("#diagnosticsPanel", "Compiled successfully")
+    with ui.case("Problems", "an error is listed and a click jumps to its line", NO):
+        ui.js(
+            "t => window.setEditorValue(t)", original.replace("We study it here.", r"\nosuchmacro")
+        )
+        ui.click("#btnCompile")
+        ui.has("#compileStatusLabel", "Compile failed", 90)
+        ui.api("GET", "/api/latex/problems")
+        ui.has("#diagnosticsPanel", "Undefined control sequence")
+        open_file(ui, "refs.bib")
+        ui.click(".lw-problem-row.text-rose-400")
+        ui.has("#currentFileLabel", "main.tex")
+        ui.true("lwCursorLine() === 8")
+    with ui.case("Problems", "the filters and the reload button"):
+        ui.click("#lwProblemsFilter-warning")
+        ui.true(
+            "document.getElementById('lwProblemsFilter-warning').classList.contains('lw-chip-on')"
+        )
+        ui.click("#lwProblemsFilter-badbox")
+        ui.click("#lwProblemsFilter-error")
+        ui.has("#diagnosticsPanel", "Undefined control sequence")
+        ui.click("#lwProblemsFilter-all")
+        ui.click(ui.on("lwLoadProblems()"))
+        ui.api("GET", "/api/latex/problems")
+    with ui.case("Problems", "no compile log yet says so", STUB):
+        stub(
+            ui,
+            "**/api/latex/problems",
+            {"log_found": False, "problems": [], "errors": 0, "warnings": 0, "badboxes": 0},
+        )
+        ui.click(ui.on("lwLoadProblems()"))
+        ui.has("#diagnosticsPanel", "No compile log yet")
+        ui.page.unroute("**/api/latex/problems")
+    ui.js("t => window.setEditorValue(t)", original)
+    ui.click("#btnCompile")
+    ui.has("#compileStatusLabel", "Compiled in", 90)
+
+    with ui.case("SyncTeX", "the button shows the line in the PDF"):
+        ui.shown("#pdfCanvasContainer canvas", 30)
+        ui.click("#lwSyncBtn")
+        ui.api("POST", "/api/latex/synctex-forward")
+        ui.true(
+            "document.querySelector('.lw-sync-mark') !== null || window.__toasts.some(t => /PDF|synctex/i.test(t))"
+        )
+    with ui.case(
+        "SyncTeX", "Ctrl+Alt+J does the same", listener="key: Ctrl+Alt+J shows the line in the PDF"
+    ):
+        ui.page.keyboard.press("Control+Alt+j")
+        ui.api("POST", "/api/latex/synctex-forward")
+    with ui.case("SyncTeX", "an unavailable synctex is explained", NO):
+        stub(
+            ui,
+            "**/api/latex/synctex-forward",
+            {"available": False, "reason": "synctex is not installed (texlive-synctex)."},
+        )
+        ui.click("#lwSyncBtn")
+        ui.toast("synctex is not installed")
+        ui.page.unroute("**/api/latex/synctex-forward")
+
+    with ui.case("Completion", "commands, environments and keys are offered"):
+        ui.js("() => window.lwSetRefs({labels: [], cites: []})")
+        ui.js("() => lwLoadRefs()")
+        ui.api("GET", "/api/latex/completions")
+        ui.true(
+            r"window.lwCompleteOptions(window.lwCompletionContext('See \\cite{vas')).some(o => o.label === 'vaswani2017')"
+        )
+        ui.true(
+            r"window.lwCompleteOptions(window.lwCompletionContext('\\sec')).some(o => o.label === '\\section')"
+        )
+        ui.true(
+            r"window.lwCompleteOptions(window.lwCompletionContext('\\begin{fig')).some(o => o.label === 'figure')"
+        )
+        ui.true(
+            r"window.lwSetRefs({labels: [{key: 'sec:x', file: 'main.tex', line: 1}], cites: []}) || window.lwCompleteOptions(window.lwCompletionContext('\\ref{sec')).length === 1"
+        )
+        ui.true("window.lwCompletionContext('plain text') === null")
+    if ui.js("() => !!window.cmView"):
+        with ui.case("Completion", "typing \\cite{ opens the key list in the editor", STUB):
+            ui.js("() => lwLoadRefs()")
+            ui.click(".cm-content")
+            ui.page.keyboard.press("Control+End")
+            ui.page.keyboard.type(r"\cite{vas")
+            ui.shown(".cm-tooltip-autocomplete", 10)
+            ui.page.keyboard.press("Escape")
+            ui.js("t => window.setEditorValue(t)", original)
+
+    with ui.case("Auto-compile", "is off by default"):
+        ui.true("!document.getElementById('lwAutoCompile').checked")
+    with ui.case(
+        "Auto-compile",
+        "compiles after the editor changes once turned on",
+        listener="editor: typing schedules auto-compile",
+    ):
+        ui.click("#lwAutoCompile")
+        ui.toast("Auto-compile on")
+        edit()
+        ui.api("POST", "/api/compile", 200, 30)
+        ui.has("#compileStatusLabel", "Compiled in", 90)
+    with ui.case("Auto-compile", "turned off, a change compiles nothing", NO):
+        ui.click("#lwAutoCompile")
+        ui.toast("Auto-compile off")
+        before = len([r for r in ui.responses if r[1] == "/api/compile"])
+        edit()
+        ui.page.wait_for_timeout(3500)
+        assert len([r for r in ui.responses if r[1] == "/api/compile"]) == before
+    ui.js("t => window.setEditorValue(t)", original)
+
+
+@flow
 def ai_popup(ui: UI, paths: Paths) -> None:
     paper = paths["paper"]
     popup = "#inlineAiPopup"

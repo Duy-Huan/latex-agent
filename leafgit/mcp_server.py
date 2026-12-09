@@ -1223,6 +1223,33 @@ def init_repo_layout(
     return {"project": proj.name, "created": created}
 
 
+@mcp.tool()
+def latex_outline(project: str | None = None) -> dict[str, Any]:
+    """Sections, figures, tables and labels of the paper with file and line (read-only)."""
+    from leafgit import latex_tools
+
+    proj = _resolve_project(project)
+    return {"project": proj.name, "outline": latex_tools.outline(proj.path, proj.main_tex)}
+
+
+@mcp.tool()
+def latex_problems(project: str | None = None) -> dict[str, Any]:
+    """Errors, warnings and bad boxes of the last compile, with file and line (read-only)."""
+    from leafgit import latex_tools
+
+    proj = _resolve_project(project)
+    return {"project": proj.name, **latex_tools.problems(proj.path, proj.main_tex)}
+
+
+@mcp.tool()
+def latex_word_count(project: str | None = None) -> dict[str, Any]:
+    """Words in the prose of the paper, per file and in total (read-only)."""
+    from leafgit import latex_tools
+
+    proj = _resolve_project(project)
+    return {"project": proj.name, **latex_tools.word_count(proj.path, proj.main_tex)}
+
+
 def _issue_call(project: str | None, action: Callable[[Any], Any]) -> tuple[str, Any]:
     """Run an action on the project's ticket store; its errors are messages for the agent."""
     issues = importlib.import_module("leafgit.issues")
@@ -1295,6 +1322,9 @@ MCP_TOOL_FUNCTIONS: dict[str, Any] = {
     "leafgit_issue_create": leafgit_issue_create,
     "leafgit_issue_submit_fix": leafgit_issue_submit_fix,
     "check_repo_layout": check_repo_layout,
+    "latex_outline": latex_outline,
+    "latex_problems": latex_problems,
+    "latex_word_count": latex_word_count,
     "init_repo_layout": init_repo_layout,
     "list_projects": list_projects,
     "list_project_files": list_project_files,
