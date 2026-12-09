@@ -220,14 +220,6 @@
     .layout-fly-btn { display: block; width: 100%; text-align: left; padding: 6px 10px; border-radius: 8px; font-size: 12px; color: #d4d4d8; white-space: nowrap; }
     .layout-fly-btn:hover { background: #27272a; color: #fff; }
     .layout-fly-btn.layout-active { background: #f4f4f5; color: #09090b; }
-    html.light #layoutRail { background: #fafafa; border-right-color: #e4e4e7; }
-    html.light .layout-rail-btn { color: #52525b; }
-    html.light .layout-rail-btn:hover { background: #e4e4e7; color: #18181b; }
-    html.light .layout-rail-btn.layout-active { background: #18181b; color: #fff; }
-    html.light .layout-flyout { background: #fff; border-color: #d4d4d8; }
-    html.light .layout-fly-btn { color: #3f3f46; }
-    html.light .layout-fly-btn:hover { background: #f4f4f5; color: #18181b; }
-    html.light .layout-fly-btn.layout-active { background: #18181b; color: #fff; }
     #layoutTree { width: var(--layout-tree-w); min-width: 120px; max-width: 70%; }
     body.layout-tree-hidden #layoutTree, body.layout-tree-hidden #layoutTreeSplitter { display: none; }
     #pdfPane { max-width: calc(100% - 280px); }
@@ -237,8 +229,6 @@
     .layout-mode-btn { padding: 2px 10px; font-size: 11px; font-weight: 500; border-radius: 6px; color: #a1a1aa; }
     .layout-mode-btn:hover { color: #f4f4f5; }
     .layout-mode-btn[aria-pressed="true"] { background: #10b981; color: #fff; }
-    html.light .layout-mode-btn { color: #52525b; }
-    html.light .layout-mode-btn:hover { color: #18181b; }
     body.layout-dragging { user-select: none; cursor: col-resize; }
     body.layout-dragging iframe { pointer-events: none; }
     .split-resizer { width: 5px; cursor: col-resize; background: var(--border-subtle); transition: background 0.15s; }
@@ -284,6 +274,78 @@
     @keyframes nlm-bounce { 0%, 80%, 100% { opacity: .25; transform: translateY(0); } 40% { opacity: 1; transform: translateY(-3px); } }
     @media (prefers-reduced-motion: reduce) { .nlm-dots span { animation: none; opacity: .8; } }
     /* Custom subtle scrollbars */
+    /* layout-skin: calm, minimal, Apple-like. Tokens first, then class-level restyling only (no structure). */
+    :root {
+      --bg-app: #0f0f12; --bg-surface: #16161a; --bg-elevated: #1f1f25;
+      --border-subtle: rgba(255, 255, 255, 0.08); --text-primary: #f5f5f7; --text-muted: #9b9ba5;
+      --accent: #2f9e7e; --accent-hover: #38b190;
+      --radius-sm: 8px; --radius-md: 12px; --radius-lg: 18px;
+      --shadow-pop: 0 14px 44px rgba(0, 0, 0, 0.38), 0 0 0 1px rgba(255, 255, 255, 0.04);
+    }
+    html.light {
+      --bg-app: #f5f5f7; --bg-surface: #ffffff; --bg-elevated: #efeff2;
+      --border-subtle: rgba(0, 0, 0, 0.09); --text-primary: #1d1d1f; --text-muted: #6e6e73;
+      --accent: #1f8a6b; --accent-hover: #187a5d;
+      --shadow-pop: 0 14px 44px rgba(0, 0, 0, 0.14), 0 0 0 1px rgba(0, 0, 0, 0.05);
+    }
+    html, body { font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Inter', system-ui, 'Segoe UI', sans-serif; letter-spacing: -0.006em; }
+    h1, h2, h3, h4 { font-weight: 600; letter-spacing: -0.016em; }
+    button, a, input, select, textarea { transition: background-color .15s ease, color .15s ease, border-color .15s ease, box-shadow .15s ease, opacity .15s ease; }
+    button:focus-visible, a:focus-visible, [role="button"]:focus-visible { outline: 2px solid color-mix(in srgb, var(--accent) 65%, transparent); outline-offset: 2px; }
+    input:not([type="checkbox"]):not([type="radio"]), select, textarea { border-radius: var(--radius-sm); }
+    input:focus, select:focus, textarea:focus { border-color: var(--accent) !important; box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 22%, transparent); outline: none; }
+    [class*="border-zinc-"], [class*="border-slate-"] { border-color: var(--border-subtle) !important; }
+    .rounded { border-radius: var(--radius-sm) !important; }
+    .rounded-lg { border-radius: 10px !important; }
+    .rounded-xl { border-radius: var(--radius-md) !important; }
+    .rounded-2xl { border-radius: var(--radius-lg) !important; }
+    .shadow-sm, .shadow, .shadow-md, .shadow-lg { box-shadow: 0 1px 3px rgba(0, 0, 0, 0.14) !important; }
+    .shadow-xl, .shadow-2xl { box-shadow: var(--shadow-pop) !important; }
+    .bg-black\/70, .bg-black\/60, .bg-black\/50 { background-color: rgba(0, 0, 0, 0.34) !important; backdrop-filter: blur(6px); }
+    /* surfaces that were hard-coded hex values */
+    :is([class~="bg-[#18181c]"], [class~="bg-[#16161b]"], [class~="bg-[#1c1c22]"], [class~="bg-[#121216]"], [class~="bg-[#17171c]"]) { background-color: var(--bg-surface) !important; }
+    :is([class~="bg-[#1b1b21]"], [class~="bg-[#0e0e11]"]) { background-color: var(--bg-elevated) !important; }
+    header { background-color: var(--bg-app) !important; border-bottom-color: var(--border-subtle) !important; }
+    :is([class~="hover:bg-[#24242c]"], [class~="hover:bg-zinc-800"], [class~="hover:bg-slate-700"]):hover { background-color: color-mix(in srgb, var(--text-primary) 8%, transparent) !important; }
+    /* one accent: primary buttons use it, coloured secondary buttons turn neutral */
+    :is([class~="bg-emerald-500"], [class~="bg-emerald-600"], [class~="bg-emerald-700"], [class~="bg-emerald-800"]) { background-color: var(--accent) !important; color: #fff !important; }
+    :is([class~="hover:bg-emerald-500"], [class~="hover:bg-emerald-600"], [class~="hover:bg-emerald-700"]):hover { background-color: var(--accent-hover) !important; }
+    :is([class~="bg-sky-600"], [class~="bg-sky-700"], [class~="bg-sky-800"], [class~="bg-amber-600"], [class~="bg-amber-700"], [class~="bg-amber-800"], [class~="bg-indigo-600"], [class~="bg-indigo-700"], [class~="bg-violet-600"], [class~="bg-violet-700"], [class~="bg-purple-600"], [class~="bg-purple-700"], [class~="bg-teal-600"], [class~="bg-teal-700"], [class~="bg-orange-600"], [class~="bg-orange-700"]),
+    html.light :is([class~="bg-sky-600"], [class~="bg-sky-700"], [class~="bg-sky-800"], [class~="bg-amber-600"], [class~="bg-amber-700"], [class~="bg-amber-800"], [class~="bg-indigo-600"], [class~="bg-indigo-700"], [class~="bg-violet-600"], [class~="bg-violet-700"], [class~="bg-purple-600"], [class~="bg-purple-700"], [class~="bg-teal-600"], [class~="bg-teal-700"], [class~="bg-orange-600"], [class~="bg-orange-700"]) { background-color: var(--bg-elevated) !important; color: var(--text-primary) !important; }
+    #toast { border-radius: 14px; box-shadow: var(--shadow-pop); backdrop-filter: blur(14px); border-color: var(--border-subtle); }
+    /* shell pieces follow the tokens */
+    #layoutRail { background: var(--bg-app); border-right-color: var(--border-subtle); }
+    .layout-rail-btn { border-radius: 12px; color: var(--text-muted); }
+    .layout-rail-btn:hover { background: color-mix(in srgb, var(--text-primary) 8%, transparent); color: var(--text-primary); }
+    .layout-rail-btn.layout-active { background: color-mix(in srgb, var(--accent) 16%, transparent); color: var(--accent); }
+    .layout-flyout { background: var(--bg-surface); border-color: var(--border-subtle); border-radius: 14px; box-shadow: var(--shadow-pop); }
+    .layout-fly-btn { color: var(--text-primary); }
+    .layout-fly-btn:hover { background: color-mix(in srgb, var(--text-primary) 8%, transparent); }
+    .layout-fly-btn.layout-active { background: color-mix(in srgb, var(--accent) 16%, transparent); color: var(--accent); }
+    .layout-mode-btn { color: var(--text-muted); }
+    .layout-mode-btn[aria-pressed="true"] { background: var(--accent); color: #fff; }
+    #layoutMoreMenu { width: 15rem; }
+    #layoutMoreMenu #btnCommandPalette span { display: none; }
+    #layoutMoreMenu > button { width: 100%; justify-content: flex-start; border: 0 !important; background: transparent !important; text-align: left; font-size: 12px; }
+    #layoutMoreMenu > button:hover { background: color-mix(in srgb, var(--text-primary) 8%, transparent) !important; }
+    #layoutMoreMenu > #btnThemeToggle::after, #layoutMoreMenu > #btnCommandPalette::after { content: attr(title); margin-left: 8px; font-family: inherit; }
+    .split-resizer { background: transparent; width: 1px; position: relative; z-index: 5; }
+    .split-resizer::after { content: ""; position: absolute; inset: 0 -3px; }
+    .split-resizer:hover, body.layout-dragging .split-resizer { background: var(--accent); }
+    @media (max-width: 639px) {
+      :root { --layout-rail-w: 40px; }
+      .layout-rail-btn { width: 32px; height: 32px; }
+      header { padding-left: 8px !important; padding-right: 8px !important; gap: 6px !important; }
+      #branchBadge, #wsBadge, #serverBadge, #layoutIdeBar span { display: none !important; }
+      #btnCompile { padding-left: 10px; padding-right: 10px; }
+      header .brand-name, header span.text-zinc-700 { display: none; }
+      #btnProjectPicker { max-width: 4.5rem; }
+      header > div:first-child > div.relative { min-width: 0 !important; max-width: 4.5rem !important; flex-shrink: 1; }
+      header > div:first-child { min-width: 0; flex: 1 1 0; }
+      header > div:last-child { gap: 4px !important; }
+      #editorPane > div:first-child { overflow-x: auto; white-space: nowrap; }
+      #editorPane > div:first-child > div { flex-wrap: nowrap; }
+    }
     ::-webkit-scrollbar { width: 6px; height: 6px; }
     ::-webkit-scrollbar-track { background: transparent; }
     ::-webkit-scrollbar-thumb { background: rgba(161, 161, 170, 0.25); border-radius: 999px; }
@@ -371,13 +433,16 @@
           </a>
         </div>
       </div>
+      <button id="btnOpenSettings" type="button" onclick="openSettings()" class="relative px-2.5 py-1.5 rounded-lg bg-[#1b1b21] hover:bg-[#24242c] border border-zinc-800 text-xs font-medium text-zinc-200 transition" title="Settings">
+        ⚙<span id="settingsDot" class="hidden absolute -top-1 -right-1 w-2 h-2 rounded-full bg-amber-400" title="A new version is available"></span>
+      </button>
+      <div class="layout-more relative">
+        <button id="layoutMoreBtn" type="button" onclick="layoutToggleMore()" class="px-2.5 py-1.5 rounded-lg bg-[#1b1b21] hover:bg-[#24242c] border border-zinc-800 text-xs text-zinc-300 transition" title="Accounts, command palette, theme" aria-label="More" aria-haspopup="true">⋯</button>
+        <div id="layoutMoreMenu" class="hidden absolute right-0 top-10 w-52 bg-[#18181c] border border-zinc-700/90 rounded-xl shadow-2xl p-1.5 z-50 flex flex-col gap-0.5">
       <button id="btnOpenAuthModal" type="button" onclick="openAuthModal()" class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#1b1b21] hover:bg-[#24242c] border border-zinc-800 text-xs font-medium text-zinc-200 transition" title="Configure GitHub & Overleaf Accounts for Auto-Sync">
         <span>🔐</span><span class="hidden md:inline">Accounts</span>
         <span id="authDotGh" class="w-1.5 h-1.5 rounded-full bg-zinc-600" title="GitHub status"></span>
         <span id="authDotOl" class="w-1.5 h-1.5 rounded-full bg-zinc-600" title="Overleaf status"></span>
-      </button>
-      <button id="btnOpenSettings" type="button" onclick="openSettings()" class="relative px-2.5 py-1.5 rounded-lg bg-[#1b1b21] hover:bg-[#24242c] border border-zinc-800 text-xs font-medium text-zinc-200 transition" title="Settings">
-        ⚙<span id="settingsDot" class="hidden absolute -top-1 -right-1 w-2 h-2 rounded-full bg-amber-400" title="A new version is available"></span>
       </button>
       <button id="btnCommandPalette" type="button" onclick="openCommandPalette()" class="hidden sm:flex items-center gap-1 px-2 py-1.5 rounded-lg bg-[#1b1b21] hover:bg-[#24242c] border border-zinc-800 text-[11px] font-mono text-zinc-400 hover:text-zinc-100 transition" title="Command Palette (Ctrl+K)">
         <span>⌘K</span>
@@ -385,6 +450,8 @@
       <button id="btnThemeToggle" type="button" onclick="toggleThemeMode()" class="px-2 py-1.5 rounded-lg bg-[#1b1b21] hover:bg-[#24242c] border border-zinc-800 text-xs text-zinc-300 transition" title="Switch Dark / Light mode">
         ☀
       </button>
+        </div>
+      </div>
     </div>
   </header>
 
@@ -6787,6 +6854,9 @@
       layoutCloseGroups();
       fly.classList.toggle('hidden', !open);
     }
+    function layoutToggleMore() {
+      document.getElementById('layoutMoreMenu').classList.toggle('hidden');
+    }
     function layoutToggleRail() {
       const hidden = document.body.classList.toggle('layout-rail-hidden');
       layoutCloseGroups();
@@ -6837,9 +6907,12 @@
       document.documentElement.style.setProperty('--layout-tree-w', `${layoutTreeWidth}px`);
     }, () => { if (layoutTreeWidth) layoutStore.set('tree_w', String(layoutTreeWidth)); });
 
-    document.addEventListener('click', (e) => { if (!e.target.closest('.layout-group')) layoutCloseGroups(); });
+    document.addEventListener('click', (e) => {
+      if (!e.target.closest('.layout-group')) layoutCloseGroups();
+      if (!e.target.closest('.layout-more') || e.target.closest('#layoutMoreMenu > button')) document.getElementById('layoutMoreMenu').classList.add('hidden');
+    });
     window.addEventListener('keydown', (e) => {
-      if (e.key === 'Escape') layoutCloseGroups();
+      if (e.key === 'Escape') { layoutCloseGroups(); document.getElementById('layoutMoreMenu').classList.add('hidden'); }
       else if ((e.ctrlKey || e.metaKey) && e.key === '\\') { e.preventDefault(); layoutToggleRail(); }
       else if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'b') { e.preventDefault(); layoutToggleTree(); }
     });
@@ -6851,7 +6924,9 @@
       if (width >= 140 && width <= 600) document.documentElement.style.setProperty('--layout-tree-w', `${width}px`);
       const share = parseFloat(layoutStore.get('pdf_share') || '');
       if (share >= 0.2 && share <= 0.8) pdfPane.style.width = `${(share * 100).toFixed(2)}%`;
-      layoutSetMode(layoutStore.get('mode') || 'both');
+      const phone = window.innerWidth < 640; // a phone starts with the editor alone, tree folded
+      if (phone && layoutStore.get('tree_hidden') === null) document.body.classList.add('layout-tree-hidden');
+      layoutSetMode(layoutStore.get('mode') || (phone ? 'latex' : 'both'));
     })();
 
     // Initialize

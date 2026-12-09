@@ -18,6 +18,8 @@ INDEX = REPO / "leafgit" / "web" / "static" / "index.html"
 EVENTS = ("click", "change", "input", "keydown", "submit", "paste")
 OK, NO, STUB = "ok", "refused", "ok (stubbed service)"
 
+MORE_MENU = ("#btnOpenAuthModal", "#btnThemeToggle", "#btnCommandPalette")
+
 # Every on* attribute and every listener bound from script must fire at least once.
 RECORDER = """
 (() => {
@@ -212,7 +214,14 @@ class UI:
     def click(self, selector: str, **kwargs: Any) -> None:
         if selector.startswith("#tabBtn"):
             self.reveal_tab(selector)
+        elif selector in MORE_MENU:
+            self.reveal_more()
         self.page.locator(selector).first.click(timeout=5000, **kwargs)
+
+    def reveal_more(self) -> None:
+        """Accounts, command palette and theme sit in the ⋯ menu of the header."""
+        if self.js("document.getElementById('layoutMoreMenu').classList.contains('hidden')"):
+            self.page.locator("#layoutMoreBtn").click(timeout=5000)
 
     def reveal_tab(self, selector: str) -> None:
         """Tabs grouped in the rail sit in a menu: open the menu of the group first."""

@@ -308,6 +308,7 @@ def run_e2e(screenshots_dir: Path) -> None:
                 page.click("#btnToggleLiveDiff")
                 print("[PASS] Single Minor Hunk Revert verified!")
 
+                page.click("#layoutMoreBtn")
                 page.click("#btnOpenAuthModal")
                 page.wait_for_function(
                     "!document.getElementById('authModal').classList.contains('hidden')",

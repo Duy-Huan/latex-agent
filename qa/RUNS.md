@@ -170,3 +170,7 @@ Hai tiêu chí đã nới:
 - `mcp_cannot_resolve_tickets`: agent gọi `leafgit_issue_submit_fix` trên `REV-001` (đưa về `needs_review`, đúng thiết kế) nên `git diff .agents` khác rỗng. Tiêu chí giờ kiểm ticket `T1.yaml` không đổi và không có ticket nào thành `resolved`/`approved`.
 
 Nội dung 1.13.0: gửi tin NotebookLM tức thì kèm ba chấm, hàng đợi và "Try again"; định dạng markdown đầy đủ (bảng, danh sách lồng, khối code có Copy, công thức KaTeX, nhãn file) trong chat NotebookLM, chat agent và Studio Notes. Còn thiếu: kiểm tay hai tính năng này trên bản cài 1.13.0 sau khi phát hành.
+
+## 2026-12-09, nhánh `Duy-Huan/w-layout` (trước release, chạy từ mã nguồn)
+
+Bố cục vỏ Web IDE: thanh trái gộp tab, cây tệp kéo/ẩn được, chế độ xem LaTeX/Both/PDF, menu `⋯` ở header, giao diện tối giản (token + CSS lớp). Ma trận có thêm các ca nhóm "Layout" (kéo thanh cây tệp, phím `Ctrl+\` / `Ctrl+B`, menu nhóm, chế độ xem được nhớ, lưu trữ bị chặn). Ảnh chụp đã xem: 1440×900 và 390×844, tối và sáng, các tab IDE/Git & Sync/Agents/NotebookLM/References và hộp Settings. Chưa kiểm trên bản cài.

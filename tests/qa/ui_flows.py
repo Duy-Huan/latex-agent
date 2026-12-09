@@ -489,6 +489,15 @@ def editor_and_pdf(ui: UI, paths: Paths) -> None:
         ui.click("#layoutGroup-research")
         ui.page.mouse.click(700, 400)
         ui.gone("#tabBtnBib")
+    with ui.case("Layout", "the more menu holds accounts, palette and theme"):
+        ui.gone("#btnThemeToggle")
+        ui.click("#layoutMoreBtn")
+        ui.shown("#btnOpenAuthModal")
+        ui.page.keyboard.press("Escape")
+        ui.gone("#btnOpenAuthModal")
+        ui.click("#layoutMoreBtn")
+        ui.page.mouse.click(700, 500)
+        ui.gone("#btnThemeToggle")
     with ui.case("Layout", "storage blocked: the layout still works"):
         ui.js(
             """() => { const get = Storage.prototype.getItem, set = Storage.prototype.setItem;
