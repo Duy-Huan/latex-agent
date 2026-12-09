@@ -144,6 +144,21 @@ RPM tải từ GitHub Release v1.10.0 (sha256 `3a650abc…`).
 | NotebookLM sync không trùng, trả lời có trích dẫn; `export-zip` không chứa file riêng | giải nén RPM, tài khoản thật | Đạt |
 | `lgit update` trên toolbox của tác giả (cần mật khẩu sudo) | máy tác giả | **Chưa: tác giả tự chạy** |
 
+## 3f. 1.11.0 trước release (2026-12-09)
+
+RPM do CI build (`dev` 6d8e476), cài trong hai container.
+
+| Kiểm | Kết quả |
+|---|---|
+| Template (kể cả `.agents`) và `latexdiff` có trong bản cài | Đạt |
+| `lgit new` với `article`, `ieee`, `thesis`: biên dịch được; trùng tên bị từ chối | Đạt |
+| Máy chưa cấu hình Git: dừng với hướng dẫn của Git, không để lại thư mục | Đạt |
+| Ticket: tạo, `approve` không có terminal bị từ chối, nộp, duyệt, diff theo từ | Đạt |
+| `export-rebuttal --with-latexdiff`: hai file `.tex` biên dịch được | Đạt |
+| Qua cổng trung chuyển: New Project, Issues, nội dung HTML trong ticket không chạy | Đạt |
+
+Còn mở (mức C): ở trang server rộng 1400 px, tên nhánh bị cắt còn vài chữ và chữ "LeafGit" bị ẩn; tab Issues hiện khung PDF trắng khi chưa biên dịch.
+
 ## 4. Lỗi
 
 Mức: A = mất dữ liệu hoặc lỗ hổng, B = tính năng hỏng, C = khó hiểu hoặc hiển thị. Đã sửa nghĩa là sửa trong 1.9.0 kèm test, **chưa** kiểm lại trên bản cài.
