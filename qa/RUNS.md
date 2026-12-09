@@ -224,3 +224,10 @@ Ma trận với thư viện đã cài (`LEAFGIT_LIB=/usr/lib/leafgit`):
 Giống 3k, các ca lỗi là khác biệt của môi trường: 12 ca CLI cần Overleaf giả (công cụ `overleaf` thật đi kèm ở đầu `PATH`, chưa đăng nhập) và `lgit update`/ca UI "ngoài RPM thì tắt kiểm tra cập nhật" vốn giả định chạy từ mã nguồn. Ca "+ New Project from settings" lỗi một lần trong lượt đầy đủ (hộp Accounts chưa kịp ẩn) nhưng đạt hai lần khi chạy riêng trên bản cài: nghi đua thời gian, theo dõi nếu lặp lại. TikZ (cần `standalone`, `tikz-cd`, `pgfplots`, `pdftoppm`), build vào `build/`, chat agent, layout và LaTeX Workshop đều đạt trên mã đã cài.
 
 Chưa kiểm: extension chạy trong VS Code thật, Firefox/Safari, đăng nhập Overleaf/GitHub/NotebookLM thật.
+
+## 3o. Firefox, điện thoại và truy vết 404 (2026-12-10, từ mã nguồn)
+
+- Firefox (Playwright): trang tải, không có lỗi JavaScript, mở file, biên dịch và đổi ba chế độ xem LaTeX/PDF/Both đều chạy. WebKit (Safari) không có trong máy, chưa kiểm.
+- Điện thoại 390 px: Sync, Orchestra không tràn ngang; Sessions và Issues bị lỗi bố cục (Q58), đã sửa và có ca UI. Thanh trên còn chật: nút Compile gần như che tên dự án (chưa sửa).
+- `DELETE /api/notebooklm/notes/note_47e43fa1`: lần đầu 200 lúc 10:07:22 ngày 2026-12-09 (đúng với `events.jsonl`), các lần sau 404 đúng thiết kế (`delete_note` trả False khi không còn ghi chú). Thử lại trên server cô lập: xóa 200, danh sách `studio_notes` không còn, xóa lần hai 404. Các dòng lặp trong `server.log` là bấm ✕ lặp (hàm `deleteStudioNote` chỉ chạy khi bấm nút); không thấy lỗi của sản phẩm, không tái hiện được danh sách hiển thị ghi chú đã xóa.
+- VS Code thật (VS Code Server bản web): extension kích hoạt, 5 khung có dữ liệu, mở file chỉ-đọc, diff `HEAD ↔ WORKTREE`, đủ lệnh trong Command Palette. Chưa thử lệnh ghi (Commit, Sync now, New issue/PR).

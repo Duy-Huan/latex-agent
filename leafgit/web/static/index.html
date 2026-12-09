@@ -343,6 +343,17 @@
     .split-resizer { background: transparent; width: 1px; position: relative; z-index: 5; }
     .split-resizer::after { content: ""; position: absolute; inset: 0 -3px; }
     .split-resizer:hover, body.layout-dragging .split-resizer { background: var(--accent); }
+    @media (max-width: 767px) {
+      /* Sessions: list, chat and terminal drawer stack instead of squeezing the chat to nothing */
+      #tabAgents { flex-direction: column; overflow-y: auto; }
+      #agentSidebarPanel { width: 100%; max-height: 38vh; border-right: 0; border-bottom: 1px solid rgba(63, 63, 70, 0.8); }
+      #agentChatDropZone { flex: none; min-height: 78vh; }
+      #ptyDrawerPanel { width: 100%; border-left: 0; border-top: 1px solid rgba(63, 63, 70, 0.8); }
+      /* Issues: list, detail and diff stack too */
+      #tabIssues { flex-direction: column; overflow-y: auto; }
+      #tabIssues > aside { width: 100%; max-height: 40vh; border-right: 0; border-bottom: 1px solid rgb(30 41 59); }
+      #tabIssues > section { width: 100%; min-width: 0; flex: none; border-left: 0; }
+    }
     @media (max-width: 639px) {
       :root { --layout-rail-w: 40px; }
       .layout-rail-btn { width: 32px; height: 32px; }
