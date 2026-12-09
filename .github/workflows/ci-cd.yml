@@ -106,7 +106,7 @@ jobs:
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq --no-install-recommends \
-            texlive-latex-base texlive-latex-recommended latexmk tmux
+            texlive-latex-base texlive-latex-recommended latexmk latexdiff tmux
       - name: Install LeafGit & Playwright
         run: |
           python -m pip install --upgrade pip
