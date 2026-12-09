@@ -208,6 +208,20 @@ Ma trận sinh từ mã nguồn và đo độ bao phủ bằng cách chạy: m�
 
 "100%" nghĩa là mọi mục đã liệt kê đều được chạy; phần ngoài phạm vi (tài khoản thật, Firefox của host, `sudo`, nối hai máy, agent thật) nằm trong mục "NOT_COVERED" của TEST_MATRIX.md.
 
+### Phạm vi của "100%" (đo được, không phải lời hứa)
+
+| Lớp | Đo bằng | Kết quả (2026-12-09) |
+|---|---|---|
+| Dòng mã của `leafgit/` | `pytest` (cổng 100%) | 100% (10589 dòng) |
+| Nhánh `if`/vòng lặp của `leafgit/` | `pytest --cov-branch` | 99%: còn 88 nhánh chưa có test (chủ yếu nhánh "bỏ qua vòng lặp" và thoát hàm; nhiều nhất ở `model_pool.py`, `web/app.py`, `bib_manager.py`, `cli.py`). Chưa đưa vào cổng CI |
+| Lệnh CLI, route HTTP/WS, công cụ MCP, handler của trang | `tests/qa/run_matrix.py` | 100% mục được chạm ít nhất một lần, có ca thành công và ca từ chối |
+| Dịch vụ ngoài (Firefox host, `zenity`, `sudo dnf`, `ssh`, `gh`) | `tests/test_desktop.py`, `test_updates.py`, `test_plugins.py`, `test_remote.py`, bản giả trong sandbox | Chạy với bản giả, không chạy thật |
+| Tài khoản thật (GitHub, Overleaf, NotebookLM) | Kiểm tay có chỉ định ở mục 3b, 3c, 3e | Chỉ trên project/notebook thử |
+| Agent thật | `tests/evals/` (đã chạy tay với `claude`: 9/9 bài sản phẩm, 4/4 MCP; kích hoạt skill chưa ổn định) | CI chỉ chạy `plan` |
+| Nối hai máy thật qua SSH | Chưa kiểm | Cần laptop thật |
+
+Không có phép đo nào chứng minh "không sót tổ hợp thao tác nào"; các nhánh chưa phủ ở trên là việc tiếp theo.
+
 ## 4. Lỗi
 
 Mức: A = mất dữ liệu hoặc lỗ hổng, B = tính năng hỏng, C = khó hiểu hoặc hiển thị. Đã sửa nghĩa là sửa trong 1.9.0 kèm test, **chưa** kiểm lại trên bản cài.
