@@ -1712,3 +1712,53 @@ def tickets(ui: UI, paths: Paths) -> None:
         submit_fix()
         ui.click('[onclick^="approveIssue()"]')
         ui.api("POST", "/api/issues/.*/approve")
+
+
+@flow
+def tikz_editor(ui: UI, paths: Paths) -> None:
+    open_file(ui, "main.tex")
+    original = ui.js("window.getEditorValue()")
+    block = "\\begin{tikzpicture}\n\\draw[->] (0,0) -- (2,0);\n\\end{tikzpicture}"
+    ui.js("t => window.setEditorValue(t)", original + "\n" + block + "\n")
+    with ui.case("TikZ", "the editor finds the block and previews it"):
+        ui.click("#btnTikz")
+        ui.shown("#tikzModal")
+        ui.api("POST", "/api/tikz/blocks")
+        ui.has("#tikzBlockSelect", "tikzpicture")
+        ui.api("POST", "/api/tikz/render", 200, 60)
+        ui.has("#tikzStatus", "Preview ✓", 60)
+        ui.shown("#tikzPreview")
+    with ui.case("TikZ", "typing renders again after a pause"):
+        ui.fill("#tikzCode", block.replace("(2,0)", "(3,1)"))
+        ui.api("POST", "/api/tikz/render", 200, 60)
+        ui.has("#tikzStatus", "Preview ✓", 60)
+    with ui.case("TikZ", "a palette snippet is added to the code"):
+        ui.click("#tikzSnippet1")
+        ui.true("document.getElementById('tikzCode').value.includes('circle')")
+    with ui.case("TikZ", "a broken block shows the LaTeX error", NO):
+        ui.fill("#tikzCode", "\\begin{tikzpicture}\\undefinedmacro\\end{tikzpicture}")
+        ui.click(ui.on("tikzRenderNow()"))
+        ui.has("#tikzErrors", "Undefined control sequence", 60)
+        ui.has("#tikzStatus", "failed")
+    with ui.case("TikZ", "a new block starts from a template"):
+        ui.page.locator("#tikzBlockSelect").select_option("new")
+        ui.true("document.getElementById('tikzCode').value.includes('\\\\node')")
+        ui.has("#tikzInsertBtn", "Insert into document")
+        ui.has("#tikzStatus", "Preview ✓", 60)
+    with ui.case("TikZ", "Replace puts the edited block back into the document"):
+        ui.page.locator("#tikzBlockSelect").select_option("0")
+        ui.fill("#tikzCode", block.replace("(2,0)", "(5,5)"))
+        ui.click(ui.on("tikzInsert()"))
+        ui.gone("#tikzModal")
+        ui.true("window.getEditorValue().includes('(5,5)')")
+        ui.toast("TikZ block replaced")
+    with ui.case("TikZ", "an empty block is not inserted", NO):
+        ui.click("#btnTikz")
+        ui.shown("#tikzModal")
+        ui.fill("#tikzCode", "  ")
+        ui.click(ui.on("tikzInsert()"))
+        ui.toast("Nothing to insert")
+    with ui.case("TikZ", "the ✕ button closes the editor"):
+        ui.click(ui.on("tikzClose()"))
+        ui.gone("#tikzModal")
+    ui.js("t => window.setEditorValue(t)", original)

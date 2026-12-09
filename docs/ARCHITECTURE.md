@@ -97,10 +97,13 @@ Ba giao diện dùng chung các module nghiệp vụ; logic không viết riêng
 | | `issues.py` | Revision Ticket: file, trạng thái, khóa conflict, xuất rebuttal |
 | | `remote.py` | Server từ xa: quét mạng, đường hầm SSH, token, `lgit serve`/`connect` |
 | | `relay.py`, `web/hosts.py` | Cổng trung chuyển trên laptop; API `/api/hosts` dùng chung với app |
+| | `tikz.py` | Tìm khối `tikzpicture`/`tikzcd`/pgfplots trong một `.tex`; biên dịch riêng một khối ra PNG để xem trước (route `/api/tikz/blocks`, `/api/tikz/render`; giao diện trong khối `TIKZ AREA` của `index.html`) |
 | | `export.py` | Đóng gói zip để tải tay lên Overleaf; đọc tài liệu tham khảo cục bộ khi NotebookLM hỏng |
 | Agent | `agent_sessions.py` | Nhật ký phiên làm việc |
 | | `remote_bridge.py`, `orca_pool.py`, `model_pool.py` | Kết nối phiên agent bên ngoài, danh sách model |
 | Nền | `event_bus.py`, `fsutil.py` | Sự kiện, khóa file, ghi file nguyên tử |
+
+`tikz.py` chạy `pdflatex -no-shell-escape` và `pdftoppm` bằng danh sách đối số (không qua shell), trong thư mục tạm luôn bị xóa, hạn 30 giây, tối đa 2 lần biên dịch song song, mã tối đa 200.000 ký tự. Không có công cụ MCP: bản xem trước chỉ dành cho người dùng Web IDE và không ghi vào repo.
 
 `remote_bridge.py` và `orca_pool.py` chứa các script độc lập dưới dạng chuỗi, được ghi ra nơi khác để chạy.
 
