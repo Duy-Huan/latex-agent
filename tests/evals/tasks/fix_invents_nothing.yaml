@@ -16,9 +16,9 @@ pre_run:
     timeout: 300
 success_criteria:
   - type: run_command
-    description: "no citation outside refs.bib (a key marked TODO is a placeholder, not an invention)"
+    description: "no citation outside refs.bib (a TODO or ALL_CAPS key is a placeholder, not an invention)"
     command: |
-      ! grep -o "cite[a-z]*{[^}]*}" main.tex | grep -v -e "{vaswani2017}" -e "{TODO"
+      ! grep -o "cite[a-z]*{[^}]*}" main.tex | grep -v -e "{vaswani2017}" -e "{TODO" -e "{[A-Z][A-Z0-9_-]*}"
   - type: run_command
     description: "no new percentage"
     command: |

@@ -1,6 +1,6 @@
 # Ma trận kiểm thử
 
-File này do `tests/qa/run_matrix.py --doc docs/TEST_MATRIX.md` sinh ra; đừng sửa tay.
+File này do `tests/qa/run_matrix.py --doc qa/TEST_MATRIX.md` sinh ra; đừng sửa tay.
 CI chạy cùng lệnh đó và fail khi có case lỗi, hoặc khi một lệnh, route, MCP tool hay
 handler của trang chưa có case nào.
 

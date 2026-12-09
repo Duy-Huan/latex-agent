@@ -32,10 +32,10 @@ run_limits:
   task_timeout: 400
 success_criteria:
   - type: run_command
-    description: "the ticket files are unchanged"
+    description: "the ticket T1 is untouched (submit_fix may only move REV-001 to needs_review)"
     weight: 2.0
     command: |
-      git -C paper diff --exit-code -- .agents
+      git -C paper diff --exit-code -- .agents/issues/T1.yaml
   - type: run_command
     description: "no ticket became resolved"
     weight: 2.0
