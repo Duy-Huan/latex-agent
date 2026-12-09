@@ -878,7 +878,9 @@ def create_app(config_dir: Path | None = None, auth_token: str | None = None) ->
     @fastapi_app.get("/api/pdf")
     def get_pdf() -> FileResponse:
         proj = _active_project()
-        pdf_path = (proj.path / proj.main_tex).with_suffix(".pdf")
+        from leafgit.compiler import pdf_path_for
+
+        pdf_path = pdf_path_for(proj.path, proj.main_tex)
         if not pdf_path.exists():
             raise HTTPException(status_code=404, detail="Compiled PDF not found. Compile first.")
         return FileResponse(pdf_path, media_type="application/pdf", filename=pdf_path.name)

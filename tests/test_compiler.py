@@ -246,3 +246,82 @@ def test_compile_clean_runs_the_clean_first(
     monkeypatch.setattr(subprocess, "run", fake_run)
     result = LatexCompiler().compile(tmp_path, clean=True)
     assert result.success and seen == [False]
+
+
+def test_compile_writes_everything_into_build(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from leafgit.compiler import build_dir, log_path_for, pdf_path_for
+
+    (tmp_path / "sections").mkdir()
+    (tmp_path / "sections" / "a.tex").write_text("a", encoding="utf-8")
+    (tmp_path / "others").mkdir()
+    (tmp_path / "others" / "x.tex").write_text("x", encoding="utf-8")
+    (tmp_path / "paper").mkdir()
+    (tmp_path / "paper" / "main.tex").write_text("\\documentclass{article}", encoding="utf-8")
+    seen: list[list[str]] = []
+
+    def fake_run(cmd: list[str], **kwargs: object) -> subprocess.CompletedProcess[str]:
+        seen.append(cmd)
+        (tmp_path / "build" / "main.pdf").write_bytes(b"%PDF-1.4\n")
+        return subprocess.CompletedProcess(args=cmd, returncode=0, stdout="", stderr="")
+
+    monkeypatch.setattr(subprocess, "run", fake_run)
+
+    res = LatexCompiler().compile(tmp_path, main_tex="paper/main.tex", engine="pdflatex")
+
+    assert res.success and res.pdf_path == str(tmp_path / "build" / "main.pdf")
+    assert "-output-directory=build" in seen[0]
+    assert (tmp_path / "build" / "sections").is_dir()  # \include writes sections/a.aux there
+    assert not (tmp_path / "build" / "others").exists()
+    assert build_dir(tmp_path) == tmp_path / "build"
+    assert pdf_path_for(tmp_path, "paper/main.tex") == tmp_path / "build" / "main.pdf"
+    assert log_path_for(tmp_path, "paper/main.tex") == tmp_path / "build" / "main.log"
+    # With nothing built yet the path is still in build/
+    assert pdf_path_for(tmp_path, "other.tex") == tmp_path / "build" / "other.pdf"
+
+
+def test_compile_uses_outdir_with_latexmk_and_reads_an_older_build(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from leafgit.compiler import pdf_path_for
+
+    (tmp_path / "main.tex").write_text("x", encoding="utf-8")
+    (tmp_path / "main.pdf").write_bytes(b"old")  # built by an earlier release, beside the sources
+    assert pdf_path_for(tmp_path, "main.tex") == tmp_path / "main.pdf"
+    seen: list[list[str]] = []
+
+    def fake_run(cmd: list[str], **kwargs: object) -> subprocess.CompletedProcess[str]:
+        seen.append(cmd)
+        return subprocess.CompletedProcess(args=cmd, returncode=0, stdout="", stderr="")
+
+    monkeypatch.setattr(subprocess, "run", fake_run)
+    LatexCompiler().compile(tmp_path, engine="latexmk")
+    assert "-outdir=build" in seen[0]
+
+
+def test_clean_build_files_empties_build_but_keeps_tracked_files(tmp_path: Path) -> None:
+    from leafgit.compiler import clean_build_files
+
+    repo = tmp_path / "paper"
+    (repo / "build" / "sections").mkdir(parents=True)
+    (repo / "build" / "kept").mkdir()
+    (repo / "main.tex").write_text("x", encoding="utf-8")
+    (repo / "build" / "kept" / "note.txt").write_text("tracked", encoding="utf-8")
+    _git(repo, "init", "-q", "-b", "main")
+    _git(repo, "add", "-f", "-A")
+    _git(repo, "commit", "-qm", "base")
+    (repo / "build" / "main.pdf").write_text("pdf", encoding="utf-8")
+    (repo / "build" / "sections" / "a.aux").write_text("aux", encoding="utf-8")
+
+    done = clean_build_files(repo)
+
+    assert set(done["removed"]) == {"build/main.pdf", "build/sections/a.aux"}  # type: ignore[call-overload]
+    assert (repo / "build" / "kept" / "note.txt").exists()
+    assert not (repo / "build" / "sections").exists()
+    # A tidy build folder goes away completely
+    (repo / "build" / "kept" / "note.txt").unlink()
+    _git(repo, "rm", "-q", "--cached", "build/kept/note.txt")
+    (repo / "build" / "x.log").write_text("l", encoding="utf-8")
+    assert clean_build_files(repo)["count"] == 1
+    assert not (repo / "build").exists()

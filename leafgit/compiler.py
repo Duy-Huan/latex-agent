@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import os
 import re
 import shutil
@@ -158,10 +159,45 @@ BUILD_SUFFIXES = (
     ".lot", ".nav", ".snm", ".vrb", ".xdv", ".dvi", ".synctex.gz", ".synctex", ".idx", ".ind",
     ".ilg", ".glo", ".gls", ".glg", ".acn", ".acr", ".alg", ".lol", ".brf", ".auxlock",
 )  # fmt: skip
+BUILD_DIR = "build"  # every build output goes here, so the sources stay clean
 _CLEAN_SKIP_DIRS = {
     ".git", ".agents", ".claude", ".leafgit", ".paper_materials", "skills", "others",
     "__pycache__", ".venv", "node_modules",
 }  # fmt: skip
+
+
+def build_dir(project_dir: Path) -> Path:
+    """The folder where a compile writes its PDF, log, aux and SyncTeX files."""
+    return project_dir.resolve() / BUILD_DIR
+
+
+def _build_file(project_dir: Path, main_tex: str, suffix: str) -> Path:
+    """`build/<name><suffix>`; an older build beside the sources is used until a new one exists."""
+    root = project_dir.resolve()
+    new = root / BUILD_DIR / (Path(main_tex).stem + suffix)
+    old = (root / main_tex).with_suffix(suffix)
+    return old if not new.exists() and old.exists() else new
+
+
+def pdf_path_for(project_dir: Path, main_tex: str) -> Path:
+    """Where the compiled PDF of `main_tex` is (or will be)."""
+    return _build_file(project_dir, main_tex, ".pdf")
+
+
+def log_path_for(project_dir: Path, main_tex: str) -> Path:
+    """Where the LaTeX log of `main_tex` is (or will be)."""
+    return _build_file(project_dir, main_tex, ".log")
+
+
+def _prepare_build_dir(root: Path) -> None:
+    """Create `build/` with a copy of the source folders: `\\include` writes one .aux per file."""
+    out = root / BUILD_DIR
+    out.mkdir(exist_ok=True)
+    for folder, dirs, names in os.walk(root, followlinks=False):
+        dirs[:] = [d for d in dirs if d not in _CLEAN_SKIP_DIRS and d != BUILD_DIR]
+        base = Path(folder)
+        if base != root and any(name.endswith(".tex") for name in names):
+            (out / base.relative_to(root)).mkdir(parents=True, exist_ok=True)
 
 
 def _tracked_files(root: Path) -> set[str]:
@@ -195,8 +231,21 @@ def clean_build_files(project_dir: Path) -> dict[str, object]:
     figures = referenced_pdfs(root)
     removed: list[str] = []
     freed = 0
+    out = root / BUILD_DIR
+    if out.is_dir() and not out.is_symlink():
+        for path in sorted(out.rglob("*"), reverse=True):  # files before their folders
+            rel = path.relative_to(root).as_posix()
+            if path.is_dir() and not path.is_symlink():
+                with contextlib.suppress(OSError):  # a tracked file keeps its folder
+                    path.rmdir()
+            elif rel not in tracked:
+                freed += path.lstat().st_size
+                path.unlink()
+                removed.append(rel)
+        with contextlib.suppress(OSError):
+            out.rmdir()
     for folder, dirs, names in os.walk(root, followlinks=False):
-        dirs[:] = [d for d in dirs if d not in _CLEAN_SKIP_DIRS]
+        dirs[:] = [d for d in dirs if d not in _CLEAN_SKIP_DIRS and d != BUILD_DIR]
         base = Path(folder)
         for name in names:
             path = base / name
@@ -280,11 +329,9 @@ class LatexCompiler:
                 *self._build_command("latexmk", main_tex)[2:],
             ]
             use_latexmk = True
-        out_dir = Path(main_tex).parent
-        if out_dir != Path("."):
-            # Keep .pdf/.log/.synctex.gz beside a nested main file, where callers look for them.
-            flag = "-outdir" if use_latexmk else "-output-directory"
-            cmd.insert(-1, f"{flag}={out_dir.as_posix()}")
+        _prepare_build_dir(root)
+        flag = "-outdir" if use_latexmk else "-output-directory"
+        cmd.insert(-1, f"{flag}={BUILD_DIR}")
         try:
             proc = subprocess.run(
                 cmd,
@@ -301,7 +348,7 @@ class LatexCompiler:
         except subprocess.TimeoutExpired:
             return _failure(f"Compilation timed out after {timeout}s.")
 
-        log_path = tex_path.with_suffix(".log")
+        log_path = log_path_for(root, main_tex)
         log_content = (
             log_path.read_text(encoding="utf-8", errors="replace") if log_path.exists() else ""
         )
@@ -312,7 +359,7 @@ class LatexCompiler:
         if proc.returncode != 0 and not errors:
             errors, _ = parse_latex_log(combined)
 
-        pdf_candidate = tex_path.with_suffix(".pdf")
+        pdf_candidate = pdf_path_for(root, main_tex)
         success = proc.returncode == 0 and pdf_candidate.exists()
         duration_ms = int((time.monotonic() - start) * 1000)
 

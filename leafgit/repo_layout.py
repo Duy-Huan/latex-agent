@@ -20,6 +20,7 @@ from leafgit.skills_manager import SkillsManager
 # Root-level PDFs only: the figures in images/ are PDFs too and must be committed.
 _BUILD_LINES = (
     ".leafgit/",
+    "/build/",
     "/*.pdf",
     "*.aux",
     "*.bbl",
