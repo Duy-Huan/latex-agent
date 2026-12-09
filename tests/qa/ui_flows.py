@@ -2074,10 +2074,13 @@ def tickets(ui: UI, paths: Paths) -> None:
 
 @flow
 def tikz_editor(ui: UI, paths: Paths) -> None:
-    open_file(ui, "main.tex")
-    original = ui.js("window.getEditorValue()")
+    main = paths["paper"] / "main.tex"
+    original = main.read_text("utf-8")
     block = "\\begin{tikzpicture}\n\\draw[->] (0,0) -- (2,0);\n\\end{tikzpicture}"
-    ui.js("t => window.setEditorValue(t)", original + "\n" + block + "\n")
+    main.write_text(original + "\n" + block + "\n", "utf-8")  # on disk: a reload cannot undo it
+    open_file(ui, "refs.bib")  # leave main.tex first so that opening it reads the new text
+    open_file(ui, "main.tex")
+    ui.true("window.getEditorValue().includes('tikzpicture')")
     with ui.case("TikZ", "the editor finds the block and previews it"):
         ui.click("#btnTikz")
         ui.shown("#tikzModal")
@@ -2119,4 +2122,6 @@ def tikz_editor(ui: UI, paths: Paths) -> None:
     with ui.case("TikZ", "the ✕ button closes the editor"):
         ui.click(ui.on("tikzClose()"))
         ui.gone("#tikzModal")
-    ui.js("t => window.setEditorValue(t)", original)
+    main.write_text(original, "utf-8")
+    open_file(ui, "refs.bib")
+    open_file(ui, "main.tex")
