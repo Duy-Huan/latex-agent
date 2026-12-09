@@ -193,3 +193,6 @@ Ma trận này chưa chạy được trọn vẹn trên bản cài; kiểm các 
 
 Triệu chứng người dùng báo: lúc mới khởi động lên, gõ vào chat NotebookLM thì không thấy gì. Kiểm trên bản cài: CLI (`lgit nlm ask`), API (`/api/notebooklm/query`, khoảng 15 giây khi hỏi lần đầu) và giao diện đều chạy với câu hỏi mới, kể cả ngay sau `lgit down` và `lgit up`. Không tái hiện được lỗi gửi, nhưng sự kiện `events.jsonl` cho thấy người dùng hỏi lại "hi" nhiều lần (`cached=True`). Hỏi lại "hi" trên giao diện cho đúng triệu chứng: bong bóng chờ biến mất, không có tin mới ở cuối (Q56).
 Sửa: `notebooklm_bridge.query` chuyển câu trả lời đệm xuống cuối lịch sử với timestamp mới; giao diện giữ bong bóng đến khi bản ghi cùng timestamp xuất hiện. Test: `tests/test_notebooklm_bridge.py` và ca UI "a question asked again shows its answer where it was typed" (đã xác nhận ca này lỗi khi bỏ bản sửa).
+## 2026-12-09, nhánh `Duy-Huan/w-layout` (trước release, chạy từ mã nguồn)
+
+Bố cục vỏ Web IDE: thanh trái gộp tab, cây tệp kéo/ẩn được, chế độ xem LaTeX/Both/PDF, menu `⋯` ở header, giao diện tối giản (token + CSS lớp). Ma trận có thêm các ca nhóm "Layout" (kéo thanh cây tệp, phím `Ctrl+\` / `Ctrl+B`, menu nhóm, chế độ xem được nhớ, lưu trữ bị chặn). Ảnh chụp đã xem: 1440×900 và 390×844, tối và sáng, các tab IDE/Git & Sync/Agents/NotebookLM/References và hộp Settings. Chưa kiểm trên bản cài.

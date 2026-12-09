@@ -68,6 +68,8 @@ Ba giao diện dùng chung các module nghiệp vụ; logic không viết riêng
 | MCP server | `leafgit/mcp_server.py` | stdio, SSE (`/mcp/sse`), Streamable HTTP (`/mcp`, `/mcp/http`). Tool chạy trong thread, khóa theo project. |
 | Web IDE + API | `leafgit/web/app.py`, `web/static/index.html` | Giao diện một file, không có bước build; WebSocket `/ws/events`, `/ws/pty`. |
 
+Bố cục vỏ (`index.html`, mọi định danh có tiền tố `layout`): thanh trái `#layoutRail` cố định, `body` chừa chỗ bằng `padding-left`; các tab liên quan gộp thành menu (`data-layout-flyout`), nút `#tabBtn*` giữ nguyên id nên `switchTab` không đổi. Trong tab IDE, `#layoutIdeBar` (nút cây tệp + chuyển chế độ `data-layout-mode` = `latex|both|pdf` trên `#tabIde`) nằm trên `#layoutIdeRow` chứa cây tệp (`#layoutTree`, rộng bằng biến CSS `--layout-tree-w`, kéo bằng `#layoutTreeSplitter`), trình soạn thảo và PDF (rộng theo tỉ lệ phần trăm). Trạng thái lưu ở `localStorage` khóa `leafgit_layout_*` (`rail_hidden`, `tree_hidden`, `tree_w`, `pdf_share`, `mode`), mọi truy cập bọc `try/catch`. Phím tắt: `Ctrl+\` rail, `Ctrl+B` cây tệp.
+
 ### 2.3. Các module nghiệp vụ (`leafgit/`)
 
 | Nhóm | Module | Việc làm |
