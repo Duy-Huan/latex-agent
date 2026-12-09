@@ -70,6 +70,16 @@ class CompileRequest(BaseModel):
     clean: bool = False  # delete the files of earlier builds first ("Recompile from scratch")
 
 
+class TikzBlocksRequest(BaseModel):
+    text: str
+
+
+class TikzRenderRequest(BaseModel):
+    code: str
+    text: str = ""  # the document the block sits in: its TikZ library lines are reused
+    dpi: int = 150
+
+
 class GitCommitRequest(BaseModel):
     message: str
     push: bool = False
@@ -857,6 +867,18 @@ def create_app(config_dir: Path | None = None, auth_token: str | None = None) ->
             )
         )
         return {"project": proj.name, **done}
+
+    @fastapi_app.post("/api/tikz/blocks")
+    def tikz_blocks(req: TikzBlocksRequest) -> dict[str, Any]:
+        from leafgit import tikz
+
+        return {"blocks": tikz.find_blocks(req.text)}
+
+    @fastapi_app.post("/api/tikz/render")
+    def tikz_render(req: TikzRenderRequest) -> dict[str, Any]:
+        from leafgit import tikz
+
+        return tikz.render(req.code, tikz.preamble_lines(req.text), req.dpi)
 
     @fastapi_app.get("/api/export-zip")
     def export_zip_api() -> FileResponse:

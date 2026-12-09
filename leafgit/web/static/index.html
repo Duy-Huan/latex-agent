@@ -663,6 +663,9 @@
           <button id="btnToggleFind" onclick="toggleFindBar()" class="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 border border-slate-700 text-[11px] text-slate-200" title="Find / Grep / Replace (Ctrl+F)">
             🔍 Find / Grep
           </button>
+          <button id="btnTikz" onclick="tikzOpen()" class="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 border border-slate-700 text-[11px] text-slate-200" title="Edit TikZ with live preview">
+            📐 TikZ
+          </button>
           <button id="btnOpenInlineAi" onclick="openInlineAiFromEditorSelection()" class="px-2 py-0.5 rounded bg-[#2a1f1a] hover:bg-[#382720] border border-[#d97757]/50 text-[11px] text-[#f2a68d] font-medium transition" title="Edit ONLY the highlighted LaTeX lines with AI (Ctrl+I)">
             ✨ AI Edit Selection
           </button>
@@ -1768,6 +1771,196 @@
       <iframe id="issuePdfFrame" class="w-full h-full border-0" title="Compiled PDF"></iframe>
     </section>
   </main>
+
+  <!-- ===== TIKZ AREA (tikz editor + live preview): self-contained, ids/functions prefixed tikz ===== -->
+  <div id="tikzModal" class="hidden fixed inset-0 z-50 bg-black/70 flex items-center justify-center p-4">
+    <div class="w-full max-w-6xl h-[85vh] bg-slate-900 border border-slate-700 rounded-xl shadow-2xl flex flex-col overflow-hidden">
+      <div class="h-10 px-3 flex items-center justify-between border-b border-slate-800 text-xs text-slate-300 shrink-0">
+        <div class="flex items-center gap-2">
+          <span class="font-semibold text-slate-100">📐 TikZ editor</span>
+          <select id="tikzBlockSelect" onchange="tikzPickBlock(this.value)" class="bg-slate-800 border border-slate-700 rounded px-1.5 py-0.5 text-[11px] text-slate-200"></select>
+        </div>
+        <button id="tikzCloseBtn" onclick="tikzClose()" class="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 border border-slate-700">✕</button>
+      </div>
+      <div class="px-3 py-1.5 border-b border-slate-800 flex flex-wrap gap-1 shrink-0" id="tikzPalette"></div>
+      <div class="flex-1 min-h-0 flex flex-col md:flex-row">
+        <textarea id="tikzCode" oninput="tikzSchedule()" spellcheck="false" class="md:w-1/2 flex-1 bg-slate-950 text-slate-100 font-mono text-xs p-3 resize-none focus:outline-none border-b md:border-b-0 md:border-r border-slate-800"></textarea>
+        <div class="md:w-1/2 flex-1 min-h-0 flex flex-col bg-white">
+          <div id="tikzStatus" class="px-3 py-1 text-[11px] bg-slate-900 text-slate-400 shrink-0">Preview</div>
+          <div class="flex-1 min-h-0 overflow-auto flex items-center justify-center p-3">
+            <img id="tikzPreview" alt="TikZ preview" class="hidden max-w-full max-h-full" />
+          </div>
+          <pre id="tikzErrors" class="hidden max-h-28 overflow-auto bg-rose-950 text-rose-200 text-[11px] p-2 whitespace-pre-wrap shrink-0"></pre>
+        </div>
+      </div>
+      <div class="h-11 px-3 flex items-center justify-end gap-2 border-t border-slate-800 shrink-0">
+        <button id="tikzRenderBtn" onclick="tikzRenderNow()" class="px-3 py-1 rounded bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs text-slate-200">Render now</button>
+        <button id="tikzInsertBtn" onclick="tikzInsert()" class="px-3 py-1 rounded bg-emerald-600 hover:bg-emerald-500 text-xs font-semibold text-white">Insert into document</button>
+      </div>
+    </div>
+  </div>
+  <script>
+    const tikzState = { blocks: [], current: null, timer: null, seq: 0, source: '' };
+    const TIKZ_NEW = '\\begin{tikzpicture}\n  \\node[draw, rounded corners] (a) at (0,0) {A};\n  \\node[draw, rounded corners] (b) at (3,0) {B};\n  \\draw[->] (a) -- (b);\n\\end{tikzpicture}';
+    const TIKZ_SNIPPETS = [
+      ['Rectangle node', '\\node[draw, rectangle, minimum width=2cm, minimum height=1cm] (n1) at (0,0) {Label};'],
+      ['Circle node', '\\node[draw, circle] (c1) at (2,0) {C};'],
+      ['Arrow', '\\draw[->, thick] (0,0) -- (2,0);'],
+      ['Line', '\\draw (0,0) -- (2,1);'],
+      ['Curved arrow', '\\draw[->] (0,0) to[bend left] (2,0);'],
+      ['Rectangle', '\\draw (0,0) rectangle (2,1);'],
+      ['Circle', '\\draw (0,0) circle (1);'],
+      ['Grid', '\\draw[step=0.5, gray!40, very thin] (0,0) grid (3,3);'],
+      ['Axes', '\\draw[->] (0,0) -- (3,0) node[right] {$x$};\n  \\draw[->] (0,0) -- (0,3) node[above] {$y$};'],
+      ['Label', '\\node at (1,1) {text};'],
+      ['tikzcd', '\\begin{tikzcd}\n  A \\arrow[r, "f"] & B\n\\end{tikzcd}'],
+      ['pgfplots', '\\begin{tikzpicture}\n  \\begin{axis}[xlabel=$x$, ylabel=$y$]\n    \\addplot[domain=0:3] {x^2};\n  \\end{axis}\n\\end{tikzpicture}'],
+    ];
+    (function tikzBuildPalette() {
+      const host = document.getElementById('tikzPalette');
+      TIKZ_SNIPPETS.forEach((s, i) => {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.id = `tikzSnippet${i}`;
+        b.textContent = s[0];
+        b.className = 'px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 border border-slate-700 text-[11px] text-slate-200';
+        b.onclick = () => tikzAddSnippet(i);
+        host.appendChild(b);
+      });
+    })();
+
+    function tikzAddSnippet(index) {
+      const ta = document.getElementById('tikzCode');
+      const snippet = TIKZ_SNIPPETS[index][1];
+      const whole = /^\\begin\{(tikzpicture|tikzcd)\}/.test(snippet);
+      let text = ta.value;
+      const at = ta.selectionStart ?? text.length;
+      if (whole && !text.trim()) { ta.value = snippet; tikzSchedule(); return; }
+      // Inside a tikzpicture, a path/node goes before \end{tikzpicture}; whole blocks go after the code.
+      const end = text.lastIndexOf('\\end{tikzpicture}');
+      let insertAt = at;
+      if (!whole && end >= 0 && at > end) insertAt = end;
+      const piece = whole ? '\n' + snippet : '  ' + snippet + '\n';
+      const before = text.slice(0, insertAt);
+      const lead = before.length && !before.endsWith('\n') ? '\n' : '';
+      ta.value = before + lead + piece + text.slice(insertAt);
+      ta.focus();
+      tikzSchedule();
+    }
+
+    async function tikzOpen() {
+      tikzState.source = window.getEditorValue();
+      let blocks = [];
+      try {
+        const res = await fetch('/api/tikz/blocks', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ text: tikzState.source }),
+        });
+        if (res.ok) blocks = (await res.json()).blocks;
+      } catch (_) { /* the editor still works with a new block */ }
+      tikzState.blocks = blocks;
+      const cursor = window.cmView ? window.cmView.state.selection.main.head
+        : (document.getElementById('fallbackEditor').selectionStart || 0);
+      const select = document.getElementById('tikzBlockSelect');
+      select.innerHTML = '';
+      blocks.forEach((b, i) => {
+        const o = document.createElement('option');
+        o.value = String(i);
+        o.textContent = `${b.kind} · line ${b.line}`;
+        select.appendChild(o);
+      });
+      const fresh = document.createElement('option');
+      fresh.value = 'new';
+      fresh.textContent = '+ New block at cursor';
+      select.appendChild(fresh);
+      const at = blocks.findIndex((b) => cursor >= b.start && cursor <= b.end);
+      const pick = at >= 0 ? String(at) : (blocks.length ? '0' : 'new');
+      select.value = pick;
+      tikzState.cursor = cursor;
+      document.getElementById('tikzModal').classList.remove('hidden');
+      tikzPickBlock(pick);
+    }
+
+    function tikzPickBlock(value) {
+      tikzState.current = value === 'new' ? null : tikzState.blocks[Number(value)];
+      document.getElementById('tikzCode').value = tikzState.current ? tikzState.current.code : TIKZ_NEW;
+      document.getElementById('tikzInsertBtn').textContent = tikzState.current ? 'Replace block in document' : 'Insert into document';
+      tikzRenderNow();
+    }
+
+    function tikzClose() {
+      clearTimeout(tikzState.timer);
+      tikzState.seq++;
+      document.getElementById('tikzModal').classList.add('hidden');
+    }
+
+    function tikzSchedule() {
+      clearTimeout(tikzState.timer);
+      document.getElementById('tikzStatus').textContent = 'Waiting for you to stop typing…';
+      tikzState.timer = setTimeout(tikzRenderNow, 700);
+    }
+
+    async function tikzRenderNow() {
+      clearTimeout(tikzState.timer);
+      const mine = ++tikzState.seq;
+      const status = document.getElementById('tikzStatus');
+      const img = document.getElementById('tikzPreview');
+      const errs = document.getElementById('tikzErrors');
+      status.textContent = 'Rendering…';
+      try {
+        const res = await fetch('/api/tikz/render', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ code: document.getElementById('tikzCode').value, text: tikzState.source }),
+        });
+        const data = await res.json();
+        if (mine !== tikzState.seq) return; // a newer render replaced this one
+        if (data.success) {
+          img.src = 'data:image/png;base64,' + data.png;
+          img.classList.remove('hidden');
+          errs.classList.add('hidden');
+          status.textContent = 'Preview ✓';
+        } else {
+          errs.textContent = (data.errors || ['Render failed']).join('\n');
+          errs.classList.remove('hidden');
+          status.textContent = 'Preview failed (last good image kept)';
+        }
+      } catch (e) {
+        if (mine !== tikzState.seq) return;
+        errs.textContent = 'Could not reach the server: ' + e;
+        errs.classList.remove('hidden');
+        status.textContent = 'Preview failed';
+      }
+    }
+
+    function tikzInsert() {
+      const code = document.getElementById('tikzCode').value.trim();
+      if (!code) { showToast('Nothing to insert', true); return; }
+      const text = window.getEditorValue();
+      let from, to;
+      const block = tikzState.current;
+      if (block) {
+        // Replace the block where it is now, even if text above it changed since opening.
+        const at = text.slice(block.start, block.end) === block.code ? block.start : text.indexOf(block.code);
+        if (at < 0) { showToast('The block moved or changed in the editor; reopen the TikZ editor', true); return; }
+        from = at; to = at + block.code.length;
+      } else {
+        from = to = window.cmView ? window.cmView.state.selection.main.head
+          : (document.getElementById('fallbackEditor').selectionStart || 0);
+        from = to = Math.min(from, text.length);
+      }
+      const insert = block ? code : '\n' + code + '\n';
+      if (window.cmView) {
+        window.cmView.dispatch({ changes: { from, to, insert } });
+      } else {
+        const ta = document.getElementById('fallbackEditor');
+        ta.value = text.slice(0, from) + insert + text.slice(to);
+        ta.dispatchEvent(new Event('input', { bubbles: true }));
+      }
+      tikzClose();
+      showToast(block ? 'TikZ block replaced' : 'TikZ block inserted');
+    }
+  </script>
+  <!-- ===== END TIKZ AREA ===== -->
 
   <script>
     let currentFile = null;

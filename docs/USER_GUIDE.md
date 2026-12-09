@@ -138,6 +138,14 @@ Nhấn biểu tượng kính lúp (`Find/Grep`) trên thanh công cụ để tì
 Khi có macro chưa khai báo hoặc lỗi cú pháp LaTeX, hệ thống phân tích log `pdflatex` và báo chính xác dòng lỗi ngay dưới khung editor.
 ![Chẩn đoán lỗi biên dịch LaTeX trực quan](screenshots/leafgit_compile_error.png)
 
+#### 1.4. Trình soạn TikZ có xem trước (`📐 TikZ`)
+Nút `📐 TikZ` trên thanh của editor mở cửa sổ soạn hình TikZ cho file `.tex` đang mở.
+
+- LeafGit tìm các khối `tikzpicture`, `tikzcd` và pgfplots (khối trong dòng chú thích `%` bị bỏ qua). Khối nằm dưới con trỏ được chọn sẵn; chọn mục `+ New block at cursor` để vẽ khối mới từ mẫu.
+- Sửa code ở khung trái; khoảng 0,7 giây sau khi bạn ngừng gõ, khối được biên dịch riêng bằng TeX Live (`pdflatex`, không bật shell-escape, tối đa 30 giây) và ảnh hiện ở khung phải. Lỗi LaTeX hiện ngay dưới ảnh, ảnh tốt gần nhất được giữ lại. Các dòng `\usetikzlibrary` / `\usepgfplotslibrary` của tài liệu được dùng lại cho bản xem trước.
+- Hàng nút phía trên là bộ mẫu: node chữ nhật/tròn, mũi tên, đường cong, lưới, trục, `tikzcd`, pgfplots. Bấm một nút để thêm đoạn mã vào đúng chỗ (trước `\end{tikzpicture}`).
+- `Replace block in document` thay khối cũ tại chỗ (nếu khối đã bị đổi trong editor thì báo và không ghi); `Insert into document` chèn khối mới tại con trỏ. Việc chèn chỉ sửa nội dung editor, bạn vẫn lưu và biên dịch như thường lệ.
+
 ---
 
 ### Tab 2: Giám sát Git & Đồng bộ Overleaf (`2. Git & Sync`)

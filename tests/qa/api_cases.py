@@ -192,6 +192,19 @@ def cases(api: Api, paper: Path) -> None:
     g("POST", "/api/search/replace", json={"query": "study", "replacement": "examine"})
     g("POST", "/api/search/replace", NO, json={"query": "", "replacement": "x"})
 
+    # TikZ blocks and preview
+    tikz_doc = "\\begin{tikzpicture}\\draw (0,0)--(1,1);\\end{tikzpicture}"
+    g("POST", "/api/tikz/blocks", json={"text": tikz_doc})
+    g("POST", "/api/tikz/blocks", NO, json={})
+    g("POST", "/api/tikz/render", json={"code": tikz_doc, "text": "", "dpi": 60})
+    g(
+        "POST",
+        "/api/tikz/render",
+        json={"code": "\\undefinedmacro"},
+        name="a broken block is reported",
+    )
+    g("POST", "/api/tikz/render", NO, json={})
+
     # Compile and Git
     g("GET", "/api/pdf", NO, name="no PDF before the first compile")
     g("POST", "/api/compile", json={})
