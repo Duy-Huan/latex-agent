@@ -105,6 +105,17 @@ class Api:
         self.results.append(Result("route", item, name, want, good, "" if good else detail[:300]))
 
 
+def _settled(g: Any) -> dict[str, Any]:
+    """The state of the background open-project job once it has stopped."""
+    state: dict[str, Any] = {}
+    for _ in range(100):
+        state = g.http.get("/api/host/open-project").json()
+        if state.get("state") not in ("pending", "running", "waiting"):
+            break
+        time.sleep(0.1)
+    return state
+
+
 def setup_paper(base: Path) -> Path:
     paper = make_paper(base / "papers" / "matrix")
     (paper / "figure.txt").write_text("figure\n", encoding="utf-8")
@@ -149,7 +160,15 @@ def cases(api: Api, paper: Path) -> None:
     g("GET", f"/api/host/folders?path={base / 'nowhere'}", NO)
     g("GET", "/api/host/open-project")
     g("POST", "/api/host/open-project", json={"path": str(other), "name": "opened"})
-    g("POST", "/api/host/open-project", NO, json={"path": str(base / "nowhere")})
+    _settled(api)
+    g("POST", "/api/host/open-project", status=202, json={"path": str(base / "nowhere")})
+    state = _settled(api)
+    api.check(
+        "POST /api/host/open-project",
+        "a folder that does not exist ends in an error",
+        state.get("state") == "error",
+        detail=str(state),
+    )
 
     # Files
     g("GET", "/api/files")
