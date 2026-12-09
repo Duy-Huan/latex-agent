@@ -215,7 +215,7 @@ def make(base: Path) -> dict[str, str]:
     return {
         "HOME": str(home),
         "PATH": f"{fake}{os.pathsep}/usr/bin{os.pathsep}/bin",
-        "PYTHONPATH": str(REPO),
+        "PYTHONPATH": os.environ.get("LEAFGIT_LIB", str(REPO)),
         "LEAFGIT_CONFIG_DIR": str(base / "config"),
         "LEAFGIT_APP_DIR": str(base / "app"),
         "TMUX_TMPDIR": str(base / "tmux"),

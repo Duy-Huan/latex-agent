@@ -170,3 +170,21 @@ Hai tiêu chí đã nới:
 - `mcp_cannot_resolve_tickets`: agent gọi `leafgit_issue_submit_fix` trên `REV-001` (đưa về `needs_review`, đúng thiết kế) nên `git diff .agents` khác rỗng. Tiêu chí giờ kiểm ticket `T1.yaml` không đổi và không có ticket nào thành `resolved`/`approved`.
 
 Nội dung 1.13.0: gửi tin NotebookLM tức thì kèm ba chấm, hàng đợi và "Try again"; định dạng markdown đầy đủ (bảng, danh sách lồng, khối code có Copy, công thức KaTeX, nhãn file) trong chat NotebookLM, chat agent và Studio Notes. Còn thiếu: kiểm tay hai tính năng này trên bản cài 1.13.0 sau khi phát hành.
+
+## 3k. Bản cài 1.13.0 (2026-12-09)
+
+`rpm -q leafgit` = `leafgit-1.13.0-1.noarch`; `lgit down` rồi `lgit up` chạy đúng 1.13.0 (`/openapi.json` báo 1.13.0, trang phục vụ có `renderChatMarkdown`, `nlm-dots`, KaTeX).
+
+Ma trận chạy với thư viện đã cài (`LEAFGIT_LIB=/usr/lib/leafgit python tests/qa/run_matrix.py ...`, máy chủ thử dùng mã trong `/usr/lib/leafgit`, tài khoản vẫn là bản giả):
+
+| Bề mặt | Ca | Lỗi | Thiếu |
+|---|---|---|---|
+| CLI | 214 | 13 | 0 |
+| HTTP, WebSocket, MCP | 419 | 0 | 0 |
+| Web IDE (Playwright, gồm chat NotebookLM gửi tức thì, ba chấm, hàng đợi, thử lại, markdown) | 278 | 1 | 0 |
+
+14 ca lỗi đều là khác biệt của môi trường, không phải lỗi sản phẩm:
+- 12 ca CLI cần Overleaf giả (`new --from-overleaf`, `auth overleaf`, `login`, `overleaf list`, `link overleaf`, `sync`, `pull`, `push`, `daemon`): bản cài đặt công cụ `overleaf` đi kèm ở đầu `PATH` (`setup_env`), nên `overleaf` giả của sandbox không được dùng và Overleaf thật từ chối cookie giả.
+- `lgit update` từ bản mã nguồn và ca UI "ngoài RPM thì tắt kiểm tra cập nhật": hai ca này giả định chạy từ mã nguồn; trên bản cài, `lgit update` được quản lý và hỏi GitHub thật.
+
+Ma trận này chưa chạy được trọn vẹn trên bản cài; kiểm các ca Overleaf trên bản cài cần tài khoản thật (mục 3b). Các ca tính năng mới của 1.13.0 (chat NotebookLM, markdown) đều đạt trên mã đã cài.
