@@ -325,3 +325,28 @@ def test_clean_build_files_empties_build_but_keeps_tracked_files(tmp_path: Path)
     (repo / "build" / "x.log").write_text("l", encoding="utf-8")
     assert clean_build_files(repo)["count"] == 1
     assert not (repo / "build").exists()
+
+
+def test_build_folder_ignores_itself_in_git(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    repo = tmp_path / "paper"
+    repo.mkdir()
+    (repo / "main.tex").write_text("x", encoding="utf-8")
+    _git(repo, "init", "-q", "-b", "main")  # no .gitignore at all
+
+    def fake_run(cmd: list[str], **kwargs: object) -> subprocess.CompletedProcess[str]:
+        (repo / "build" / "main.pdf").write_bytes(b"%PDF-1.4\n")
+        return subprocess.CompletedProcess(args=cmd, returncode=0, stdout="", stderr="")
+
+    monkeypatch.setattr(subprocess, "run", fake_run)
+    LatexCompiler().compile(repo, engine="pdflatex")
+    monkeypatch.undo()
+
+    status = subprocess.run(
+        ["git", "-C", str(repo), "status", "--porcelain"],
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout
+    assert "build" not in status

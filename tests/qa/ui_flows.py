@@ -1620,6 +1620,11 @@ def session_list(ui: UI, paths: Paths) -> None:
     paper = paths["paper"]
     sha = git(paper, "rev-parse", "HEAD")
     tab(ui, "Agents")
+    with ui.case("Sessions", "on a phone the chat has room next to nothing: panes stack"):
+        ui.page.set_viewport_size({"width": 390, "height": 844})
+        ui.true("document.getElementById('agentChatDropZone').getBoundingClientRect().width > 300")
+        ui.true("document.getElementById('agentChatDropZone').getBoundingClientRect().top > 100")
+        ui.page.set_viewport_size({"width": 1500, "height": 900})
     created = ui.js(
         """sha => fetch('/api/agent/sessions', {method: 'POST', headers: {'Content-Type': 'application/json'},
         body: JSON.stringify({agent_name: 'claude', session_title: 'With a commit', user_intent: 'i',

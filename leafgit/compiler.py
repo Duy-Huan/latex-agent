@@ -193,6 +193,11 @@ def _prepare_build_dir(root: Path) -> None:
     """Create `build/` with a copy of the source folders: `\\include` writes one .aux per file."""
     out = root / BUILD_DIR
     out.mkdir(exist_ok=True)
+    # Git ignores the folder by itself, so a paper whose .gitignore predates `build/` never
+    # commits its PDF and aux files in an automatic backup.
+    ignore = out / ".gitignore"
+    if not ignore.exists():
+        ignore.write_text("*\n", encoding="utf-8")
     for folder, dirs, names in os.walk(root, followlinks=False):
         dirs[:] = [d for d in dirs if d not in _CLEAN_SKIP_DIRS and d != BUILD_DIR]
         base = Path(folder)
