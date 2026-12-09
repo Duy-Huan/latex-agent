@@ -144,7 +144,20 @@ Khi có macro chưa khai báo hoặc lỗi cú pháp LaTeX, hệ thống phân t
 
 Hiển thị **Git Diff** trực quan, cây lịch sử commit (**GitTree**), trạng thái đồng bộ 3 chiều (**3-Way Sync** không ghi đè mất dữ liệu), đối chiếu **Worktree Parity** giữa Local Git và Overleaf, cùng luồng sự kiện WebSocket thời gian thực (`Event Log`). Thẻ **GitHub Commit & Push** liệt kê các file đã đổi (mỗi file một ô chọn, mặc định chọn hết): gõ commit message rồi nhấn **Commit** (chỉ commit), **Commit & Push** (commit rồi đẩy lên GitHub) hoặc **Push (N)** (đẩy N commit chưa lên GitHub). Nút Push tắt khi không có `origin` hoặc không còn gì để đẩy. Commit thành công mà push lỗi thì commit vẫn giữ và thông báo nêu lý do. Push không bao giờ `--force` và không động đến Overleaf (dùng **Sync** cho Overleaf).
 
+Cuối tab có thẻ **LeafGit for VS Code**: tải gói `.vsix` từ chính server này (`/api/vscode/extension.vsix`), cài bằng `code --install-extension <tên>.vsix`, rồi nhấn liên kết **open in VS Code** (`vscode://leafgit.leafgit/open?server=...`) để extension dùng địa chỉ server này (VS Code hỏi xác nhận trước khi đổi).
+
 ![Tab 2: Giám sát Git Diff, GitTree và WebSocket Event Log](screenshots/leafgit_git_sync.png)
+
+#### Extension VS Code (`vscode-extension/`)
+
+Extension là một giao diện thứ tư trên cùng server đang chạy (`lgit up`); nó **chỉ gọi HTTP API của server**, không nói chuyện trực tiếp với Overleaf hay GitHub.
+
+- Thanh bên **LeafGit** có 5 khung: **Project files** (cây file tại bất kỳ nhánh, tag hoặc commit; mở chỉ-đọc), **Changes** (file khác HEAD, mở diff; nút Commit), **History** (mỗi commit liệt kê file đổi, mở diff với commit cha), **Branches** (đổi nhánh, tạo nhánh) và **GitHub** (repo, issue, pull request qua `gh` đã đăng nhập trên server).
+- Lệnh: `LeafGit: Sync now` (chạy thử trước, rồi hỏi xác nhận), `Compile`, `Open PDF`, `New GitHub issue`, `New GitHub pull request`.
+- Cài đặt `leafgit.serverUrl` (mặc định `http://127.0.0.1:8765`). Nếu server đặt `LEAFGIT_AUTH_TOKEN`, chạy `LeafGit: Set server token`: token nằm trong SecretStorage của VS Code.
+- Đổi nhánh, commit, tạo issue/PR đều hỏi bằng hộp thoại xác nhận. **Không có** thao tác hủy thay đổi, xóa file/nhánh, `push --force`, liên kết/mở khóa Overleaf hay quản lý server.
+- Server chạy trên PC, VS Code trên laptop: dùng `lgit connect <tên>` rồi trỏ `leafgit.serverUrl` tới cổng của relay.
+- Tự đóng gói gói `.vsix` (không cần mạng): `curl -o leafgit.vsix http://127.0.0.1:8765/api/vscode/extension.vsix`, hoặc `npx @vscode/vsce package` trong `vscode-extension/` nếu bạn muốn dùng vsce.
 
 ---
 

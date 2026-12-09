@@ -435,6 +435,7 @@ def create_app(config_dir: Path | None = None, auth_token: str | None = None) ->
     from leafgit.web.issue_routes import issues_router
     from leafgit.web.new_routes import new_router
     from leafgit.web.pty_manager import PtyManager
+    from leafgit.web.scm_routes import scm_router
 
     mcp_http = create_mcp_http_manager()
 
@@ -559,6 +560,7 @@ def create_app(config_dir: Path | None = None, auth_token: str | None = None) ->
     fastapi_app.include_router(hosts_router(config_dir))
     fastapi_app.include_router(new_router(config_dir))
     fastapi_app.include_router(issues_router(_active_project))
+    fastapi_app.include_router(scm_router(_active_project))
 
     @fastapi_app.get("/api/projects")
     def list_projects() -> dict[str, Any]:

@@ -154,6 +154,14 @@ elif args[:2] in (["auth", "login"], ["auth", "setup-git"]):
     print("ok")
 elif args[:2] == ["auth", "logout"]:
     print("Logged out")
+elif args[:2] == ["repo", "view"]:
+    print('{"name": "paper", "url": "https://github.com/matrix/paper", "isPrivate": true}')
+elif args[:2] in (["issue", "list"], ["pr", "list"]):
+    print('[{"number": 1, "title": "Fix intro", "state": "OPEN"}]')
+elif args[:2] in (["issue", "view"], ["pr", "view"]):
+    print('{"number": 1, "title": "Fix intro", "state": "OPEN", "body": "b", "comments": []}')
+elif args[:2] in (["issue", "create"], ["pr", "create"]):
+    print("https://github.com/matrix/paper/issues/2")
 else:
     sys.exit("gh: not available in the matrix")
 """

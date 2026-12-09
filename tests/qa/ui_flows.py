@@ -556,6 +556,26 @@ def diff_and_stale(ui: UI, paths: Paths) -> None:
 
 
 @flow
+def vscode_card(ui: UI, paths: Paths) -> None:
+    tab(ui, "Sync")
+    with ui.case("VS Code", "the card names the package and links to it"):
+        ui.shown("#gitsyncVscodeCard")
+        ui.api("GET", "/api/vscode/info")
+        ui.has("#gitsyncVscodeVersion", "v0.")
+        ui.true(
+            "document.getElementById('gitsyncVscodeDownload').getAttribute('href') === '/api/vscode/extension.vsix'"
+        )
+        ui.has("#gitsyncVscodeInstall", "code --install-extension leafgit-")
+    with ui.case("VS Code", "the open link is a vscode:// URL carrying this server"):
+        ui.true(
+            "document.getElementById('gitsyncVscodeOpen').href.startsWith('vscode://leafgit.leafgit/open?server=')"
+        )
+        ui.true(
+            "decodeURIComponent(document.getElementById('gitsyncVscodeOpen').href.split('server=')[1]) === location.origin"
+        )
+
+
+@flow
 def git_and_sync(ui: UI, paths: Paths) -> None:
     paper = paths["paper"]
     tab(ui, "Sync")

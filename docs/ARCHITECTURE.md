@@ -97,6 +97,8 @@ Ba giao diện dùng chung các module nghiệp vụ; logic không viết riêng
 | | `issues.py` | Revision Ticket: file, trạng thái, khóa conflict, xuất rebuttal |
 | | `remote.py` | Server từ xa: quét mạng, đường hầm SSH, token, `lgit serve`/`connect` |
 | | `relay.py`, `web/hosts.py` | Cổng trung chuyển trên laptop; API `/api/hosts` dùng chung với app |
+| | `scm.py`, `github_repo.py`, `web/scm_routes.py` | Cho extension VS Code: file/diff/lịch sử/nhánh theo ref (`/api/scm/*`), repo/issue/PR qua `gh` của người dùng (`/api/github/*`, `gh` đã đăng nhập, không lưu token) |
+| | `vsix.py`, `vscode-extension/` | Extension JavaScript thuần; server tự đóng gói `.vsix` bằng zip (`/api/vscode/*`), không cần vsce hay mạng |
 | | `export.py` | Đóng gói zip để tải tay lên Overleaf; đọc tài liệu tham khảo cục bộ khi NotebookLM hỏng |
 | Agent | `agent_sessions.py` | Nhật ký phiên làm việc |
 | | `remote_bridge.py`, `orca_pool.py`, `model_pool.py` | Kết nối phiên agent bên ngoài, danh sách model |
@@ -234,6 +236,8 @@ Ngoài skill theo từng repo (`skills/`), gói có 6 skill chung cho agent vi�
 - Cập nhật: sha256 và file cùng đến từ GitHub và RPM chưa ký GPG, nên ai tạo được release thì code của họ chạy bằng root trong toolbox sau khi bạn gõ mật khẩu.
 
 ### 6.3. Web và MCP
+
+- Extension VS Code (`vscode-extension/`) chỉ gọi `/api/*` của server, token trong SecretStorage (header `x-leafgit-token`). `/api/scm/*` nhận ref và đường dẫn từ client nên kiểm: ref phải trỏ tới commit và không bắt đầu bằng `-`, đường dẫn nằm trong repo và ngoài `.git`. Route chỉ có đọc, đổi/tạo nhánh và tạo issue/PR; không có hủy thay đổi, xóa, `push --force`, và không có công cụ MCP tương ứng. Tạo issue/PR công khai văn bản nên extension hỏi xác nhận trước.
 
 - `LEAFGIT_AUTH_TOKEN` (nếu đặt) bảo vệ `/api/*`, `/mcp`, `/mcp/*`; WebSocket tự kiểm tra token và `Origin`.
 - Yêu cầu thay đổi dữ liệu từ origin khác bị từ chối. Không có token thì tên host lạ bị từ chối (`LEAFGIT_ALLOWED_HOSTS`).

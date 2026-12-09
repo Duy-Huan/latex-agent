@@ -66,6 +66,8 @@ jobs:
           pip install -e ".[dev]"
       - name: Run pytest with mandatory 100% coverage
         run: pytest --cov=leafgit --cov-report=term-missing --cov-fail-under=100
+      - name: VS Code extension logic (node --test, no VS Code needed)
+        run: node --test vscode-extension/test/lib.test.js
 
   e2e-playwright:
     name: Playwright E2E (Web IDE + Local pdflatex)
