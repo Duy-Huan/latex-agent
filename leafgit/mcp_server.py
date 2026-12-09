@@ -232,13 +232,19 @@ def write_latex_file(rel_path: str, content: str, project: str | None = None) ->
 
 
 @mcp.tool()
-def compile_project(project: str | None = None, engine: str | None = None) -> dict[str, Any]:
-    """Compile the project locally using TeX Live and return compact error/warning diagnostics."""
+def compile_project(
+    project: str | None = None, engine: str | None = None, clean: bool = False
+) -> dict[str, Any]:
+    """Compile the project locally using TeX Live and return compact error/warning diagnostics.
+
+    `clean=True` deletes the files of earlier builds first, for stale .aux/.bbl errors.
+    """
     proj = _resolve_project(project)
     result = LatexCompiler().compile(
         project_dir=proj.path,
         main_tex=proj.main_tex,
         engine=engine or proj.engine,
+        clean=clean,
     )
     EventBus().publish_sync(
         SyncEvent(

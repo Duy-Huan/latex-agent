@@ -1044,12 +1044,15 @@ def export_zip_cmd(
 def compile_cmd(
     project: str | None = typer.Option(None, "--project", "-p", help="Target project name."),
     engine: str | None = typer.Option(None, "--engine", "-e", help="Override LaTeX engine."),
+    clean: bool = typer.Option(
+        False, "--clean", help="Delete the files of earlier builds first (from scratch)."
+    ),
 ) -> None:
     """Compile the active LaTeX project locally using TeX Live."""
     proj = _get_project(project)
     with _cli_errors(ValueError):  # an unknown --engine
         res = LatexCompiler().compile(
-            proj.path, main_tex=proj.main_tex, engine=engine or proj.engine
+            proj.path, main_tex=proj.main_tex, engine=engine or proj.engine, clean=clean
         )
     EventBus().publish_sync(
         SyncEvent(
@@ -1066,6 +1069,20 @@ def compile_cmd(
             )
         raise typer.Exit(code=1)
     console.print(f"[green]Compiled successfully[/green] -> {res.pdf_path} ({res.duration_ms}ms)")
+
+
+@app.command("clean")
+def clean_cmd(
+    project: str | None = typer.Option(None, "--project", "-p", help="Target project name."),
+) -> None:
+    """Delete the build files (.aux, .bbl, .log, ...) so the next compile starts from scratch."""
+    from leafgit.compiler import clean_build_files
+
+    proj = _get_project(project)
+    done = clean_build_files(proj.path)
+    for name in done["removed"]:  # type: ignore[attr-defined]
+        console.print(f"removed {name}")
+    console.print(f"[green]Deleted {done['count']} build files[/green] ({done['bytes']} bytes)")
 
 
 @app.command("sync")

@@ -209,6 +209,7 @@
     .split-resizer:hover { background: #10b981; }
     .cm-editor { height: 100%; font-size: 13.5px; }
     .cm-scroller { overflow: auto; }
+    .cm-content { overflow-wrap: anywhere; }  /* long lines follow the width of the pane */
     #pdfCanvasContainer canvas {
       display: block;
       border-radius: 6px;
@@ -320,9 +321,22 @@
 
     <!-- Right: Single Primary Action + Sync Menu + Cmd+K + Theme -->
     <div class="flex items-center gap-2 shrink-0 relative whitespace-nowrap">
-      <button id="btnCompile" onclick="saveAndCompile()" class="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-xs font-semibold text-white transition shadow-sm">
-        ▶ Compile
-      </button>
+      <div class="relative flex">
+        <button id="btnCompile" onclick="saveAndCompile()" class="px-3 py-1.5 rounded-l-lg bg-emerald-600 hover:bg-emerald-500 text-xs font-semibold text-white transition shadow-sm">
+          ▶ Compile
+        </button>
+        <button id="btnCompileMenu" type="button" title="More compile options" onclick="document.getElementById('compileDropdownMenu').classList.toggle('hidden')" class="px-1.5 py-1.5 rounded-r-lg border-l border-emerald-800 bg-emerald-600 hover:bg-emerald-500 text-xs text-white transition shadow-sm">▾</button>
+        <div id="compileDropdownMenu" class="hidden absolute right-0 top-10 w-60 bg-[#18181c] border border-zinc-700/90 rounded-xl shadow-2xl p-1.5 space-y-1 z-50 text-left">
+          <button id="btnCompileScratch" type="button" onclick="document.getElementById('compileDropdownMenu').classList.add('hidden'); saveAndCompile(true)" class="w-full text-left px-2.5 py-1.5 rounded-lg hover:bg-zinc-800 text-xs text-zinc-100">
+            Recompile from scratch
+            <span class="block text-[10px] text-zinc-500">Delete .aux, .bbl, .log... then compile</span>
+          </button>
+          <button id="btnClearCache" type="button" onclick="document.getElementById('compileDropdownMenu').classList.add('hidden'); clearBuildCache()" class="w-full text-left px-2.5 py-1.5 rounded-lg hover:bg-zinc-800 text-xs text-zinc-100">
+            Clear cached files
+            <span class="block text-[10px] text-zinc-500">Delete the build files only</span>
+          </button>
+        </div>
+      </div>
       <!-- Decluttered Overleaf / 3-Way Sync Dropdown -->
       <div class="relative">
         <button id="btnSyncMenu" type="button" onclick="document.getElementById('syncDropdownMenu').classList.toggle('hidden')" class="px-2.5 py-1.5 rounded-lg bg-[#1b1b21] hover:bg-[#24242c] border border-zinc-800 text-xs font-medium text-zinc-200 transition">
@@ -695,7 +709,7 @@
       </div>
 
       <div id="editorHost" class="flex-1 min-h-0 relative">
-        <textarea id="fallbackEditor" class="w-full h-full bg-slate-950 text-slate-100 font-mono text-sm p-4 resize-none focus:outline-none" spellcheck="false" placeholder="Select a .tex file from the sidebar..."></textarea>
+        <textarea id="fallbackEditor" wrap="soft" class="w-full h-full bg-slate-950 text-slate-100 font-mono text-sm p-4 resize-none focus:outline-none whitespace-pre-wrap" spellcheck="false" placeholder="Select a .tex file from the sidebar..."></textarea>
       </div>
 
       <!-- Real-Time Minor-Segment Git Diff Drawer (VS Code / Overleaf Track Changes Style) -->
@@ -1209,7 +1223,7 @@
             <textarea
               id="chatComposerInput"
               rows="2"
-              placeholder="Ask about the paper (answers only), or /fix to let the agent edit it. Type / for all commands."
+              placeholder="Ask or tell the agent what to do (it can edit files and run commands). /ask only answers. Type / for commands."
               oninput="updateSlashMenu()"
               onkeydown="handleComposerKeydown(event)"
               onpaste="handleComposerPaste(event)"
@@ -2493,7 +2507,7 @@
       checkFileFreshness(path);
     }
 
-    async function saveAndCompile() {
+    async function saveAndCompile(fromScratch = false) {
       if (currentFile) {
         const saveRes = await fetch('/api/files/content', {
           method: 'PUT',
@@ -2503,11 +2517,11 @@
         if (!saveRes.ok) return showToast('Failed to save file', true);
         loadIdeLiveDiff();
       }
-      document.getElementById('compileStatusLabel').textContent = 'Compiling...';
+      document.getElementById('compileStatusLabel').textContent = fromScratch ? 'Compiling from scratch...' : 'Compiling...';
       const res = await fetch('/api/compile', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({}),
+        body: JSON.stringify({ clean: fromScratch === true }),
       });
       const data = await res.json();
       const diag = document.getElementById('diagnosticsPanel');
@@ -2526,6 +2540,16 @@
           .join('') || `<pre class="text-rose-300">${escHtml(data.raw_log_excerpt || 'Error')}</pre>`;
         showToast('Compilation failed — see diagnostics', true);
       }
+    }
+
+    async function clearBuildCache() {
+      const res = await fetch('/api/clean', { method: 'POST' });
+      const d = await res.json().catch(() => ({}));
+      if (!res.ok) return showToast(d.detail || 'Could not clear the cache', true);
+      document.getElementById('diagnosticsPanel').innerHTML =
+        `<div class="text-slate-300">Deleted ${d.count} build file${d.count === 1 ? '' : 's'}.</div>` +
+        (d.removed || []).map(n => `<div class="text-slate-500">${escHtml(n)}</div>`).join('');
+      showToast(`Cleared ${d.count} cached file${d.count === 1 ? '' : 's'}`);
     }
 
     function changeZoom(delta) {
@@ -4887,8 +4911,7 @@
       const query = val.trim().toLowerCase();
       const provider = document.getElementById('activeChatAgentSelect').value || 'claude';
       const list = [
-        { cmd: '/ask', desc: 'Only answer: the agent reads the paper and changes nothing' },
-        { cmd: '/fix', desc: 'Let the agent edit the paper, then show the diff with Undo' },
+        { cmd: '/ask', desc: 'Only answer: the agent reads the paper and changes nothing (anything else, the agent may edit)' },
         ...(NATIVE_SLASH_COMMANDS[provider] || NATIVE_SLASH_COMMANDS.claude),
       ];
       const matches = list.filter(c => c.cmd.toLowerCase().startsWith(query));
@@ -4966,8 +4989,8 @@
         return;
       }
       const content = rawText;
-      // `/fix` edits files on disk: what is in the editor must be there first.
-      if (/^\/fix\b/i.test(content) && currentFile && !await saveBeforeScopedEdit(currentFile)) return;
+      // The agent may edit files on disk: what is in the editor must be there first.
+      if (!/^\/ask\b/i.test(content) && currentFile && !await saveBeforeScopedEdit(currentFile)) return;
       const agent = document.getElementById('activeChatAgentSelect').value || 'claude';
       const modelId = document.getElementById('activeChatModelId').value || null;
 
@@ -5469,7 +5492,7 @@
       await openReviewMatrix(activeReviewFile);
     }
 
-    // Runs as `/fix` in the chat, where the change can be read and undone.
+    // Runs in the chat, where the change can be read and undone.
     async function autoFixReviewItem(itemId) {
       if (!activeReviewFile) return;
       const res = await fetch(`/api/reviews/${encodeURIComponent(activeReviewFile)}/matrix`).catch(() => null);
@@ -5479,7 +5502,7 @@
       switchTab('agents');
       await loadAgentSessions();
       document.getElementById('chatComposerInput').value =
-        `/fix Revise the paper to address reviewer comment ${itemId || '(all)'} in .paper_materials/reviews/${activeReviewFile}` +
+        `Revise the paper to address reviewer comment ${itemId || '(all)'} in .paper_materials/reviews/${activeReviewFile}` +
         `${comment ? `: "${comment}"` : ''}. If it needs experiments or data the paper does not have, change nothing and say so.`;
       await sendChatMessage();
     }
@@ -6779,7 +6802,7 @@
       window.applyEditorTheme = () => window.cmView.dispatch({ effects: editorTheme.reconfigure(themeNow()) });
       window.cmView = new EditorView({
         doc: initial,
-        extensions: [basicSetup, editorTheme.of(themeNow()), StreamLanguage.define(stex)],
+        extensions: [basicSetup, EditorView.lineWrapping, editorTheme.of(themeNow()), StreamLanguage.define(stex)],
         parent: document.getElementById('editorHost'),
       });
     } catch (_) {

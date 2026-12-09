@@ -67,6 +67,7 @@ class MoveEntryRequest(BaseModel):
 
 class CompileRequest(BaseModel):
     engine: str | None = None
+    clean: bool = False  # delete the files of earlier builds first ("Recompile from scratch")
 
 
 class GitCommitRequest(BaseModel):
@@ -827,6 +828,7 @@ def create_app(config_dir: Path | None = None, auth_token: str | None = None) ->
             project_dir=proj.path,
             main_tex=proj.main_tex,
             engine=req.engine or proj.engine,
+            clean=req.clean,
         )
         bus.publish_sync(
             SyncEvent(
@@ -837,6 +839,22 @@ def create_app(config_dir: Path | None = None, auth_token: str | None = None) ->
             )
         )
         return res.model_dump()
+
+    @fastapi_app.post("/api/clean")
+    def clean_build() -> dict[str, Any]:
+        from leafgit.compiler import clean_build_files
+
+        proj = _active_project()
+        done = clean_build_files(proj.path)
+        bus.publish_sync(
+            SyncEvent(
+                event_type="build_cleaned",
+                project=proj.name,
+                message=f"Deleted {done['count']} build files",
+                payload={"count": done["count"]},
+            )
+        )
+        return {"project": proj.name, **done}
 
     @fastapi_app.get("/api/export-zip")
     def export_zip_api() -> FileResponse:
@@ -1856,14 +1874,17 @@ def create_app(config_dir: Path | None = None, auth_token: str | None = None) ->
         from leafgit.agent_runner import AgentError, run_agent, split_command
 
         changes: list[dict[str, Any]] = []
-        # One turn at a time per chat (the CLI continues one conversation), and one `/fix` per
-        # paper, so that each knows which changes are its own.
+        # One turn at a time per chat (the CLI continues one conversation), and one editing turn
+        # per paper, so that each knows which changes are its own.
         async with agent_locks.setdefault(req.session_uid or str(sid), asyncio.Lock()):
             try:
                 mode, prompt = split_command(req.prompt)
                 fixing = agent_locks.setdefault(f"fix:{proj.path}", asyncio.Lock())
-                async with fixing if mode == "fix" else contextlib.nullcontext():
-                    before = chat_changes.snapshot(proj.path) if mode == "fix" else None
+                async with fixing if mode == "agent" else contextlib.nullcontext():
+                    before = None  # what to show as changes; a folder without Git has none
+                    if mode == "agent":
+                        with contextlib.suppress(ValueError):
+                            before = chat_changes.snapshot(proj.path)
                     try:
                         reply = await asyncio.to_thread(
                             run_agent,

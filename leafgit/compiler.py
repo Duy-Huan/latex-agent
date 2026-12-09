@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import re
 import shutil
 import subprocess
@@ -150,6 +151,77 @@ def parse_latex_log(log_text: str) -> tuple[list[CompileErrorItem], list[Compile
     return errors, warnings
 
 
+# Files a LaTeX run leaves beside the sources. `.bbl` is handled apart: with no `.bib` it may be
+# the only bibliography the paper has.
+BUILD_SUFFIXES = (
+    ".aux", ".blg", ".bcf", ".run.xml", ".fdb_latexmk", ".fls", ".log", ".out", ".toc", ".lof",
+    ".lot", ".nav", ".snm", ".vrb", ".xdv", ".dvi", ".synctex.gz", ".synctex", ".idx", ".ind",
+    ".ilg", ".glo", ".gls", ".glg", ".acn", ".acr", ".alg", ".lol", ".brf", ".auxlock",
+)  # fmt: skip
+_CLEAN_SKIP_DIRS = {
+    ".git", ".agents", ".claude", ".leafgit", ".paper_materials", "skills", "others",
+    "__pycache__", ".venv", "node_modules",
+}  # fmt: skip
+
+
+def _tracked_files(root: Path) -> set[str]:
+    """Paths Git tracks, so that a build clean never deletes a file the author committed."""
+    try:
+        proc = subprocess.run(
+            ["git", "--no-optional-locks", "-C", str(root), "ls-files", "-z"],
+            capture_output=True,
+            check=False,
+            timeout=30,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return set()
+    if proc.returncode != 0:
+        return set()
+    return {name for name in proc.stdout.decode("utf-8", errors="replace").split("\0") if name}
+
+
+def clean_build_files(project_dir: Path) -> dict[str, object]:
+    """Delete the files a build leaves behind ("Recompile from scratch" in Overleaf).
+
+    Stale `.aux`/`.bbl` files make LaTeX fail on a paper that is correct. Only untracked build
+    outputs go: tracked files, PDF figures the sources include, and `.bbl` files of a paper with
+    no `.bib` stay. Folders such as `.git` and `others/` are never entered.
+    """
+    from leafgit.overleaf_wrapper import referenced_pdfs
+
+    root = project_dir.resolve()
+    tracked = _tracked_files(root)
+    has_bib = any(root.rglob("*.bib"))
+    figures = referenced_pdfs(root)
+    removed: list[str] = []
+    freed = 0
+    for folder, dirs, names in os.walk(root, followlinks=False):
+        dirs[:] = [d for d in dirs if d not in _CLEAN_SKIP_DIRS]
+        base = Path(folder)
+        for name in names:
+            path = base / name
+            rel = path.relative_to(root).as_posix()
+            lower = name.lower()
+            if path.is_symlink() or not path.is_file() or rel in tracked:
+                continue
+            if lower.endswith(".bbl"):
+                wanted = has_bib
+            elif lower.endswith(".pdf"):
+                wanted = path.with_suffix(".tex").is_file() and rel not in figures
+            else:
+                wanted = lower.endswith(BUILD_SUFFIXES)
+            if wanted:
+                freed += path.stat().st_size
+                path.unlink()
+                removed.append(rel)
+        for name in list(dirs):
+            if name.startswith("_minted-") and (base / name).is_dir():
+                shutil.rmtree(base / name, ignore_errors=True)
+                dirs.remove(name)
+                removed.append(f"{(base / name).relative_to(root).as_posix()}/")
+    return {"removed": sorted(removed), "count": len(removed), "bytes": freed}
+
+
 class LatexCompiler:
     """Executes TeX Live engines (pdflatex, xelatex, lualatex, latexmk) locally."""
 
@@ -173,8 +245,12 @@ class LatexCompiler:
         main_tex: str = "main.tex",
         engine: str = "pdflatex",
         timeout: int = 120,
+        clean: bool = False,
     ) -> CompileResult:
-        """Compile main_tex inside project_dir and return structured diagnostics."""
+        """Compile main_tex inside project_dir and return structured diagnostics.
+
+        `clean` first deletes the files an earlier build left (see `clean_build_files`).
+        """
         start = time.monotonic()
 
         def _failure(message: str, file: str | None = None) -> CompileResult:
@@ -190,6 +266,8 @@ class LatexCompiler:
         if not tex_path.is_file():
             return _failure(f"File not found: {main_tex}", file=main_tex)
 
+        if clean:
+            clean_build_files(root)
         cmd = self._build_command(engine, main_tex)
         use_latexmk = engine == "latexmk"
         if not use_latexmk and _has_bibliography(tex_path.parent) and shutil.which("latexmk"):

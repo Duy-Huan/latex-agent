@@ -140,3 +140,109 @@ def test_each_warning_is_reported_once(tmp_path: Path, monkeypatch: pytest.Monke
     monkeypatch.setattr(subprocess, "run", fake_run)
     result = LatexCompiler().compile(project_dir=tmp_path, main_tex="main.tex", engine="pdflatex")
     assert [w.line for w in result.warnings] == [5]
+
+
+def _git(repo: Path, *args: str) -> None:
+    subprocess.run(
+        ["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid", *args],
+        cwd=repo,
+        check=True,
+        capture_output=True,
+    )
+
+
+def test_clean_build_files_deletes_only_untracked_build_outputs(tmp_path: Path) -> None:
+    from leafgit.compiler import clean_build_files
+
+    repo = tmp_path / "paper"
+    (repo / "sections").mkdir(parents=True)
+    (repo / "figs").mkdir()
+    (repo / "others").mkdir()
+    (repo / ".git-like").mkdir()
+    (repo / "main.tex").write_text("\\includegraphics{figs/plot.pdf}\n", encoding="utf-8")
+    (repo / "refs.bib").write_text("@misc{a, title={x}}\n", encoding="utf-8")
+    (repo / "tracked.aux").write_text("committed", encoding="utf-8")
+    (repo / "figs" / "plot.tex").write_text("standalone", encoding="utf-8")
+    (repo / "figs" / "plot.pdf").write_text("figure", encoding="utf-8")  # included: kept
+    (repo / "other.tex").write_text("x", encoding="utf-8")
+    _git(repo, "init", "-q", "-b", "main")
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-qm", "base")
+    stale = {
+        "main.aux": "a",
+        "main.bbl": "bbl",
+        "main.blg": "b",
+        "main.log": "l",
+        "main.synctex.gz": "s",
+        "main.pdf": "pdf",
+        "sections/part.aux": "a",
+        "other.pdf": "built",  # a sibling .tex, not included anywhere
+    }
+    for name, text in stale.items():
+        (repo / name).write_text(text, encoding="utf-8")
+    (repo / "others" / "keep.aux").write_text("data", encoding="utf-8")
+    (repo / "notes.pdf").write_text("no sibling tex", encoding="utf-8")
+    (repo / "_minted-main").mkdir()
+    (repo / "_minted-main" / "x.pyg").write_text("cache", encoding="utf-8")
+    (repo / "link.aux").symlink_to(repo / "refs.bib")
+    (repo / "adir.aux").mkdir()  # a folder named like a build file
+
+    done = clean_build_files(repo)
+
+    assert set(done["removed"]) == {*stale, "_minted-main/"}  # type: ignore[call-overload]
+    assert done["count"] == len(stale) + 1 and done["bytes"] > 0
+    for kept in (
+        "tracked.aux",
+        "figs/plot.pdf",
+        "others/keep.aux",
+        "notes.pdf",
+        "refs.bib",
+        "main.tex",
+        "link.aux",
+    ):
+        assert (repo / kept).exists(), kept
+    assert (repo / "adir.aux").is_dir()
+
+
+def test_clean_build_files_keeps_bbl_without_bib_and_works_outside_git(tmp_path: Path) -> None:
+    from leafgit.compiler import clean_build_files
+
+    (tmp_path / "main.tex").write_text("x", encoding="utf-8")
+    (tmp_path / "main.bbl").write_text("the only bibliography", encoding="utf-8")
+    (tmp_path / "main.aux").write_text("a", encoding="utf-8")
+    done = clean_build_files(tmp_path)  # not a Git repository: nothing is tracked
+    assert done["removed"] == ["main.aux"]
+    assert (tmp_path / "main.bbl").exists()
+
+
+def test_clean_build_files_survives_a_missing_git(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from leafgit import compiler
+
+    (tmp_path / "main.aux").write_text("a", encoding="utf-8")
+
+    def boom(*_a: object, **_k: object) -> None:
+        raise OSError("no git")
+
+    monkeypatch.setattr(compiler.subprocess, "run", boom)
+    assert compiler.clean_build_files(tmp_path)["removed"] == ["main.aux"]
+
+
+def test_compile_clean_runs_the_clean_first(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (tmp_path / "main.tex").write_text("\\documentclass{article}", encoding="utf-8")
+    (tmp_path / "main.aux").write_text("stale", encoding="utf-8")
+    seen: list[bool] = []
+
+    def fake_run(cmd: list[str], **kwargs: object) -> MagicMock:
+        if cmd[0] == "git":  # `git ls-files` fails (not a repository): nothing is tracked
+            return MagicMock(returncode=128, stdout=b"")
+        seen.append((tmp_path / "main.aux").exists())
+        (tmp_path / "main.pdf").write_bytes(b"%PDF")
+        return MagicMock(returncode=0, stdout="", stderr="")
+
+    monkeypatch.setattr(subprocess, "run", fake_run)
+    result = LatexCompiler().compile(tmp_path, clean=True)
+    assert result.success and seen == [False]
