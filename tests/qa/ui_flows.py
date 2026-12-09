@@ -1119,12 +1119,42 @@ def chat(ui: UI, paths: Paths) -> None:
         send("boom")
         ui.has("#agentChatTimeline", "fake agent failure", 40)
     with ui.case("Chat", "copy a code block", STUB):
+        # The timeline redraws itself while polling: insert the block and press its button in one go.
         ui.js(
-            """() => document.getElementById('agentChatTimeline').insertAdjacentHTML('beforeend',
-               renderChatMarkdown('```tex\\n\\\\alpha\\n```'))"""
+            """() => { const box = document.getElementById('agentChatTimeline');
+               box.insertAdjacentHTML('beforeend', renderChatMarkdown('```tex\\n\\\\alpha\\n```'));
+               box.querySelector('[onclick="copyCodeBlock(this)"]').click(); }"""
         )
-        ui.click('#agentChatTimeline [onclick="copyCodeBlock(this)"]')
         ui.until(lambda: "alpha" in ui.js("navigator.clipboard.readText()"), "clipboard")
+    with ui.case("Chat", "answers show headings, lists, tables, quotes, links, math and code"):
+        ui.true("!!window.katex", 40)  # the math library arrives from a CDN
+        found = ui.js(
+            """() => {
+              const sample = [
+                '# Title', '## Sub', 'A **bold**, *italic*, ~~gone~~ and `code` with [a link](https://example.org).',
+                'Math $E=mc^2$.', '', '- one', '  - nested', '- [x] done', '', '1. first', '2. second', '',
+                '> a quote', '', '| a | b |', '|:--|--:|', '| 1 | 2 |', '', '---', '',
+                '```tex', '\\\\alpha <b>', '```', '<script>alert(1)</script> [bad](javascript:alert(1))'].join('\\n');
+              const box = document.createElement('div');
+              box.innerHTML = renderChatMarkdown(sample);
+              const has = selector => box.querySelector(selector) !== null;
+              return {
+                heading: has('h1') && has('h2'), bold: has('strong'), italic: has('em'), strike: has('del'),
+                code: has('.chat-code-wrap'), link: has('a[href="https://example.org"]'), math: has('.katex'),
+                nested: has('ul ul'), task: has('input[type=checkbox]'), ordered: has('ol'), quote: has('blockquote'),
+                table: has('table th') && has('td.text-right'), rule: has('hr'),
+                safe: !has('script') && !has('a[href^="javascript"]'),
+              };
+            }"""
+        )
+        assert all(found.values()), found
+    with ui.case("Chat", "a file name in an answer opens that file", STUB):
+        ui.js(
+            """() => { const box = document.getElementById('agentChatTimeline');
+               box.insertAdjacentHTML('beforeend', renderChatMarkdown('See `refs.bib` for the keys.'));
+               box.querySelector('[onclick^="openFile"]').click(); }"""
+        )
+        ui.has("#currentFileLabel", "refs.bib", 20)
     png = bytes.fromhex(
         "89504e470d0a1a0a0000000d4948445200000001000000010806000000"
         "1f15c4890000000d49444154789c6360000002000154a24f5d0000000049454e44ae426082"
@@ -1522,6 +1552,29 @@ def notebooklm(ui: UI, paths: Paths) -> None:
         ui.fill("#nlmQueryInput", "attention again?")
         ui.page.locator("#nlmQueryInput").press("Enter")
         ui.api("POST", "/api/notebooklm/query", 200, 60)
+    with ui.case("NotebookLM", "the question appears at once and three dots wait for the answer"):
+        held: list[Any] = []  # the answer is held back: the page must show the question anyway
+        ui.page.route("**/api/notebooklm/query", lambda route: held.append(route))
+        ui.fill("#nlmQueryInput", "slow question?")
+        ui.click("#btnNlmAsk")
+        ui.until(lambda: ui.page.locator("#nlmQueryInput").input_value() == "", "input cleared")
+        ui.has("#nlmQaHistory", "slow question?", 2)
+        ui.shown("#nlmQaHistory [data-nlm-pending] .nlm-dots", 2)
+        ui.until(lambda: len(held) == 1, "request held")
+        held[0].continue_()
+        ui.api("POST", "/api/notebooklm/query", 200, 60)
+        ui.gone("#nlmQaHistory .nlm-dots", 20)
+        ui.has("#nlmQaHistory", "slow question?")
+        ui.page.unroute("**/api/notebooklm/query")
+    with ui.case("NotebookLM", "a failed question shows why and can be tried again", STUB):
+        stub(ui, "**/api/notebooklm/query", {"detail": "NotebookLM is busy"}, 502)
+        ui.fill("#nlmQueryInput", "will fail?")
+        ui.click("#btnNlmAsk")
+        ui.has("#nlmQaHistory", "NotebookLM is busy", 10)
+        ui.page.unroute("**/api/notebooklm/query")
+        ui.click('#nlmQaHistory [onclick^="retryNotebookLM"]')
+        ui.api("POST", "/api/notebooklm/query", 200, 60)
+        ui.gone("#nlmQaHistory .nlm-dots", 20)
     studio = ui.page.locator('[onclick^="runStudioPreset"]')
     for index, name in enumerate(("briefing", "table", "faq", "outline")):
         with ui.case("NotebookLM", f"studio preset: {name}"):
