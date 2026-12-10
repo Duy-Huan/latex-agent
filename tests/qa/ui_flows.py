@@ -491,6 +491,16 @@ def editor_and_pdf(ui: UI, paths: Paths) -> None:
         ui.has("#compileStatusLabel", "Compiled in", 90)
         ui.until(lambda: not (paper / "old-build.aux").exists(), "the stale file is gone")
         ui.gone("#compileDropdownMenu")
+    with ui.case("Compile", "highlight citations is remembered and recompiles"):
+        for wanted in (True, False):
+            ui.click("#btnCompileMenu")
+            ui.api("GET", "/api/compile/options")
+            ui.click("#chkHighlight")
+            ui.api("POST", "/api/compile/options", 200)
+            ui.api("POST", "/api/compile", 200, 90)
+            ui.has("#compileStatusLabel", "Compiled in", 90)
+            ui.true(f"document.getElementById('chkHighlight').checked === {str(wanted).lower()}")
+            ui.click("#btnCompileMenu")
     with ui.case("Compile", "Clear cached files deletes the build files and says which"):
         (paper / "old-build.log").write_text("stale", encoding="utf-8")
         ui.click("#btnCompileMenu")

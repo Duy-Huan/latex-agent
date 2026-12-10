@@ -187,6 +187,8 @@ def run_matrix(base: Path) -> list[Result]:
 
     # Writing
     c("compile", ["--clean"], says="Compiled")
+    c("compile", ["--highlight"], says="Compiled")
+    c("compile", ["--no-highlight"], says="Compiled")
     c("clean", [], says="Deleted")
     c("compile", [], says="Compiled")
     c("compile", ["--engine", "word"], NO)

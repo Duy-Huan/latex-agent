@@ -1175,12 +1175,23 @@ def compile_cmd(
     clean: bool = typer.Option(
         False, "--clean", help="Delete the files of earlier builds first (from scratch)."
     ),
+    highlight: bool | None = typer.Option(
+        None,
+        "--highlight/--no-highlight",
+        help="Coloured, clickable citations and bookmarks; remembered for this paper.",
+    ),
 ) -> None:
     """Compile the active LaTeX project locally using TeX Live."""
     proj = _get_project(project)
+    if highlight is not None:
+        proj = ProjectRegistry().update_project(proj.name, highlight_links=highlight)
     with _cli_errors(ValueError):  # an unknown --engine
         res = LatexCompiler().compile(
-            proj.path, main_tex=proj.main_tex, engine=engine or proj.engine, clean=clean
+            proj.path,
+            main_tex=proj.main_tex,
+            engine=engine or proj.engine,
+            clean=clean,
+            highlight=proj.highlight_links,
         )
     EventBus().publish_sync(
         SyncEvent(

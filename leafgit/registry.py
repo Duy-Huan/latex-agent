@@ -43,6 +43,7 @@ class ProjectConfig(BaseModel):
     engine: LatexEngine = "pdflatex"
     branch: str = "main"
     language: Language = "en"  # what the paper is written in
+    highlight_links: bool = False  # coloured, clickable citations and bookmarks in the PDF
 
     @property
     def path(self) -> Path:

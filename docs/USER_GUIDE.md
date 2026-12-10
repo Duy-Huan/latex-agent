@@ -274,6 +274,8 @@ Press **▶ Compile** (or `Ctrl+S`), or run `lgit compile -p NAME`.
 - **Auto-compile** (off by default) compiles 2 seconds after you stop typing.
 - TeX Live is the toolbox's own and is not pinned: after an update, check the layout again.
 
+**Highlight citations and bookmarks** (in the ▾ menu next to Compile, or `lgit compile --highlight` / `--no-highlight`) colours and links citations and references and adds PDF bookmarks, using `hyperref` and `bookmark` at compile time only. The choice is remembered for the paper; your `.tex` files and Overleaf are not changed. With it off, the PDF is what the paper itself declares.
+
 ## Git graph
 
 **Git & Sync** shows **GitTree**, the commit graph: branch lanes, branches and tags, date, author and short commit id, with a row for uncommitted changes. Click a commit to see the files it changed. **Load more commits** reads further back. A second panel lists the files of the worktree.

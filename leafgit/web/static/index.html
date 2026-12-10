@@ -462,7 +462,7 @@
         <button id="btnCompile" onclick="saveAndCompile()" class="px-3 py-1.5 rounded-l-lg bg-emerald-600 hover:bg-emerald-500 text-xs font-semibold text-white transition shadow-sm">
           ▶ Compile
         </button>
-        <button id="btnCompileMenu" type="button" title="More compile options" onclick="document.getElementById('compileDropdownMenu').classList.toggle('hidden')" class="px-1.5 py-1.5 rounded-r-lg border-l border-emerald-800 bg-emerald-600 hover:bg-emerald-500 text-xs text-white transition shadow-sm">▾</button>
+        <button id="btnCompileMenu" type="button" title="More compile options" onclick="document.getElementById('compileDropdownMenu').classList.toggle('hidden'); loadCompileOptions()" class="px-1.5 py-1.5 rounded-r-lg border-l border-emerald-800 bg-emerald-600 hover:bg-emerald-500 text-xs text-white transition shadow-sm">▾</button>
         <div id="compileDropdownMenu" class="hidden absolute right-0 top-10 w-60 bg-[#18181c] border border-zinc-700/90 rounded-xl shadow-2xl p-1.5 space-y-1 z-50 text-left">
           <button id="btnCompileScratch" type="button" onclick="document.getElementById('compileDropdownMenu').classList.add('hidden'); saveAndCompile(true)" class="block w-full text-left px-2.5 py-1.5 rounded-lg hover:bg-zinc-800 text-xs text-zinc-100">
             Recompile from scratch
@@ -472,6 +472,11 @@
             Clear cached files
             <span class="block text-[10px] text-zinc-500">Delete the build files only</span>
           </button>
+          <label class="flex items-start gap-2 px-2.5 py-1.5 rounded-lg hover:bg-zinc-800 text-xs text-zinc-100 cursor-pointer border-t border-zinc-800">
+            <input id="chkHighlight" type="checkbox" onchange="setHighlight(this.checked)" class="mt-0.5" />
+            <span>Highlight citations and bookmarks
+              <span class="block text-[10px] text-zinc-500">Coloured, clickable links in the PDF; your .tex files are not changed</span></span>
+          </label>
         </div>
       </div>
       <!-- Decluttered Overleaf / 3-Way Sync Dropdown -->
@@ -2687,6 +2692,21 @@
       await loadFiles();
       await loadGitStatus();
       await refreshPdf();
+    }
+
+    async function loadCompileOptions() {
+      const res = await fetch('/api/compile/options');
+      if (res.ok) document.getElementById('chkHighlight').checked = (await res.json()).highlight;
+    }
+
+    async function setHighlight(highlight) {
+      const res = await fetch('/api/compile/options', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ highlight }),
+      });
+      if (!res.ok) return showToast('Could not save the compile option', true);
+      saveAndCompile();
     }
 
     async function switchProject(name) {

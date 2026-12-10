@@ -71,6 +71,10 @@ class CompileRequest(BaseModel):
     clean: bool = False  # delete the files of earlier builds first ("Recompile from scratch")
 
 
+class CompileOptions(BaseModel):
+    highlight: bool
+
+
 class TikzBlocksRequest(BaseModel):
     text: str
 
@@ -880,6 +884,15 @@ def create_app(config_dir: Path | None = None, auth_token: str | None = None) ->
             "total_replacements": total_replacements,
         }
 
+    @fastapi_app.get("/api/compile/options")
+    def compile_options() -> dict[str, Any]:
+        return {"highlight": _active_project().highlight_links}
+
+    @fastapi_app.post("/api/compile/options")
+    def set_compile_options(req: CompileOptions) -> dict[str, Any]:
+        _registry().update_project(_active_project().name, highlight_links=req.highlight)
+        return {"highlight": req.highlight}
+
     @fastapi_app.post("/api/compile")
     def compile_project(req: CompileRequest) -> dict[str, Any]:
         proj = _active_project()
@@ -888,6 +901,7 @@ def create_app(config_dir: Path | None = None, auth_token: str | None = None) ->
             main_tex=proj.main_tex,
             engine=req.engine or proj.engine,
             clean=req.clean,
+            highlight=proj.highlight_links,
         )
         bus.publish_sync(
             SyncEvent(
@@ -2404,7 +2418,12 @@ def create_app(config_dir: Path | None = None, auth_token: str | None = None) ->
 
         compile_res: dict[str, Any] | None = None
         if req.recompile:
-            comp = LatexCompiler().compile(proj.path, main_tex=proj.main_tex, engine=proj.engine)
+            comp = LatexCompiler().compile(
+                proj.path,
+                main_tex=proj.main_tex,
+                engine=proj.engine,
+                highlight=proj.highlight_links,
+            )
             compile_res = comp.model_dump()
         await bus.publish(
             SyncEvent(

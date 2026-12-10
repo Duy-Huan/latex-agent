@@ -248,6 +248,7 @@ def compile_project(
         main_tex=proj.main_tex,
         engine=engine or proj.engine,
         clean=clean,
+        highlight=proj.highlight_links,
     )
     EventBus().publish_sync(
         SyncEvent(
