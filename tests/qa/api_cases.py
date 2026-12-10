@@ -215,6 +215,8 @@ def cases(api: Api, paper: Path) -> None:
     g("GET", "/api/latex/problems")
     g("GET", "/api/latex/wordcount")
     g("GET", "/api/latex/completions")
+    g("POST", "/api/latex/lint", json={"file": "main.tex", "text": "a}"})
+    g("POST", "/api/latex/lint", NO, json={"file": "main.tex"})
     g("POST", "/api/latex/synctex-forward", json={"file": "main.tex", "line": 6})
     g("POST", "/api/latex/synctex-forward", NO, json={"line": 6})
     g("GET", "/api/pdf")

@@ -668,7 +668,7 @@ def latex_workshop(ui: UI, paths: Paths) -> None:
         ui.api("GET", "/api/latex/problems")
         ui.has("#diagnosticsPanel", "Undefined control sequence")
         open_file(ui, "refs.bib")
-        ui.click(".lw-problem-row.text-rose-400")
+        ui.click("#diagnosticsPanel .text-rose-400 .lw-problem-row")
         ui.has("#currentFileLabel", "main.tex")
         ui.true("lwCursorLine() === 8")
     with ui.case("Problems", "the filters and the reload button"):
@@ -691,6 +691,70 @@ def latex_workshop(ui: UI, paths: Paths) -> None:
         ui.click(ui.on("lwLoadProblems()"))
         ui.has("#diagnosticsPanel", "No compile log yet")
         ui.page.unroute("**/api/latex/problems")
+    ui.js("t => window.setEditorValue(t)", original)
+    ui.click("#btnCompile")
+    ui.has("#compileStatusLabel", "Compiled in", 90)
+
+    broken = original.replace("We study it here.", r"We study $x \ref{sec:nope}")
+    with ui.case(
+        "Problems",
+        "typing a mistake marks it in the editor and lists it",
+        listener="editor: typing marks problems",
+    ):
+        ui.js("t => window.setEditorValue(t)", broken)
+        ui.has("#diagnosticsPanel", "While typing", 30)
+        ui.has("#diagnosticsPanel", "Math mode opened with $ is never closed")
+        ui.has("#diagnosticsPanel", "Label 'sec:nope' is not defined")
+        ui.shown(".cm-lintRange")
+        ui.shown(".cm-lint-marker")
+    with ui.case("Problems", "a live problem: click jumps to its line"):
+        ui.click("#diagnosticsPanel button[onclick*=\"'go'\"]")
+        ui.true("lwCursorLine() === 8")
+    with ui.case("Problems", "✨ AI asks for a correction of that line"):
+        ui.click("#diagnosticsPanel button[onclick*=\"'ai'\"]")
+        ui.shown("#inlineAiPopup")
+        ui.true(
+            "document.getElementById('inlineAiPromptInput').value.startsWith('Fix this LaTeX problem on line 8')"
+        )
+        ui.page.keyboard.press("Escape")
+        ui.js("window.closeInlineAiPopup && closeInlineAiPopup()")
+    with ui.case("Problems", "Fix puts the mistake right"):
+        ui.click("#diagnosticsPanel button[onclick*=\"'fix'\"]")
+        ui.until(lambda: ui.js("window.getEditorValue()").count("$") == 2, "the $ is closed")
+    with ui.case(
+        "Problems",
+        "the panel is resized by dragging, double click and arrows",
+        listener="problems panel: dragging, double click and arrows resize it",
+    ):
+        height = "document.getElementById('diagnosticsPanel').getBoundingClientRect().height"
+        before = ui.js(height)
+        box = ui.page.locator("#lwDiagResizer").bounding_box()
+        assert box
+        ui.page.mouse.move(box["x"] + 60, box["y"] + 3)
+        ui.page.mouse.down()
+        ui.page.mouse.move(box["x"] + 60, box["y"] - 120, steps=4)
+        ui.page.mouse.up()
+        assert ui.js(height) > before + 80
+        ui.page.locator("#lwDiagResizer").press("ArrowDown")
+        ui.page.locator("#lwDiagResizer").press("ArrowUp")
+        ui.page.locator("#lwDiagResizer").dblclick()
+        assert ui.js(height) < 40
+        ui.page.locator("#lwDiagResizer").dblclick()
+        assert ui.js(height) > 100
+    with ui.case("Problems", "LaTeX only keeps the panel under the editor"):
+        ui.click("#layoutModeLatex")
+        ui.shown("#editorPane #diagnosticsPanel")
+        ui.click("#layoutModeBoth")
+        ui.shown("#pdfPane #diagnosticsPanel")
+    with ui.case("Problems", "✨ AI on an error of the compile log", NO):
+        ui.js(
+            "t => window.setEditorValue(t)", original.replace("We study it here.", r"\nosuchmacro")
+        )
+        ui.click("#btnCompile")
+        ui.has("#compileStatusLabel", "Compile failed", 90)
+        ui.click('#diagnosticsPanel button[onclick^="lwAiForCompile"]')
+        ui.shown("#inlineAiPopup")
+        ui.js("window.closeInlineAiPopup && closeInlineAiPopup()")
     ui.js("t => window.setEditorValue(t)", original)
     ui.click("#btnCompile")
     ui.has("#compileStatusLabel", "Compiled in", 90)

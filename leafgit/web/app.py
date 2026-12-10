@@ -195,6 +195,11 @@ class ResolveSelectionRequest(BaseModel):
     selected_text: str = ""
 
 
+class LatexLintRequest(BaseModel):
+    file: str
+    text: str = Field(max_length=2_000_000)
+
+
 class ScopedEditCreateRequest(BaseModel):
     file_path: str
     start_line: int
@@ -899,6 +904,13 @@ def create_app(config_dir: Path | None = None, auth_token: str | None = None) ->
 
         proj = _active_project()
         return latex_tools.problems(proj.path, proj.main_tex)
+
+    @fastapi_app.post("/api/latex/lint")
+    def latex_lint_api(req: LatexLintRequest) -> dict[str, Any]:
+        from leafgit.latex_lint import lint
+
+        proj = _active_project()
+        return {"problems": lint(proj.path, proj.main_tex, req.file, req.text)}
 
     @fastapi_app.get("/api/latex/wordcount")
     def latex_wordcount() -> dict[str, Any]:

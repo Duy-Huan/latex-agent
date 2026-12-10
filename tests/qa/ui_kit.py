@@ -78,6 +78,8 @@ LISTENERS = [
     "resizer: dragging resizes the PDF pane",
     "key: Ctrl+Alt+J shows the line in the PDF",
     "editor: typing schedules auto-compile",
+    "editor: typing marks problems",
+    "problems panel: dragging, double click and arrows resize it",
     "layout: dragging the file tree splitter resizes the tree",
     "layout: Ctrl+\\ hides the rail and Ctrl+B hides the file tree",
     "layout: Escape and a click outside close the rail group menu",

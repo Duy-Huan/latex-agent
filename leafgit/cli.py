@@ -1526,6 +1526,40 @@ def latex_problems_cmd(
         raise typer.Exit(code=1)
 
 
+@latex_app.command("lint")
+def latex_lint_cmd(
+    file: str | None = typer.Argument(None, help="File to check (default: the whole document)."),
+    project: str | None = typer.Option(None, "--project", "-p", help="Target project name."),
+) -> None:
+    """Check the sources without compiling (exit code 1 when there are errors)."""
+    from leafgit import latex_tools
+    from leafgit.latex_lint import lint
+
+    proj = _get_project(project)
+    root = proj.path.resolve()
+    files = [file] if file else latex_tools.source_files(root, proj.main_tex)
+    errors = total = 0
+    for rel in files:
+        path = (root / rel).resolve()
+        if not path.is_file() or not path.is_relative_to(root):
+            console.print(f"File not found: {rel}", markup=False)
+            raise typer.Exit(code=1)
+        text = path.read_text(encoding="utf-8", errors="replace")
+        for item in lint(root, proj.main_tex, rel, text):
+            total += 1
+            errors += item["severity"] == "error"
+            hint = f" ({item['suggestion']})" if item["suggestion"] else ""
+            where = f"{rel}:{item['line']}:{item['column']}"
+            console.print(
+                f"{item['severity']}: {where}: {item['message']}{hint}",
+                markup=False,
+                soft_wrap=True,
+            )
+    console.print(f"{errors} error(s), {total} problem(s)", markup=False)
+    if errors:
+        raise typer.Exit(code=1)
+
+
 @latex_app.command("wordcount")
 def latex_wordcount_cmd(
     project: str | None = typer.Option(None, "--project", "-p", help="Target project name."),

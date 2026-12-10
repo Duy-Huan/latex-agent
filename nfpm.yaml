@@ -43,6 +43,7 @@ depends:
   - texlive-luatex
   - texlive-biblatex
   - biber
+  - texlive-chktex
   - texlive-latexdiff
   - texlive-ieeetran
   - texlive-acmart

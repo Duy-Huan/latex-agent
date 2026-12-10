@@ -7,6 +7,22 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
+  <!-- CodeMirror packages share one copy of each other (see the editor script) -->
+  <script type="importmap">
+  { "imports": {
+    "@codemirror/state": "https://esm.sh/@codemirror/state@6.5.2",
+    "@codemirror/view": "https://esm.sh/@codemirror/view@6.36.4?external=@codemirror/state",
+    "@lezer/common": "https://esm.sh/@lezer/common@1.2.3",
+    "@lezer/highlight": "https://esm.sh/@lezer/highlight@1.2.1?external=@lezer/common",
+    "@codemirror/language": "https://esm.sh/@codemirror/language@6.10.8?external=@codemirror/state,@codemirror/view,@lezer/common,@lezer/highlight",
+    "@codemirror/commands": "https://esm.sh/@codemirror/commands@6.8.0?external=@codemirror/state,@codemirror/view,@codemirror/language,@lezer/common",
+    "@codemirror/search": "https://esm.sh/@codemirror/search@6.5.10?external=@codemirror/state,@codemirror/view",
+    "@codemirror/autocomplete": "https://esm.sh/@codemirror/autocomplete@6.18.6?external=@codemirror/state,@codemirror/view,@codemirror/language,@lezer/common",
+    "@codemirror/lint": "https://esm.sh/@codemirror/lint@6.8.5?external=@codemirror/state,@codemirror/view",
+    "codemirror": "https://esm.sh/codemirror@6.0.1?external=@codemirror/autocomplete,@codemirror/commands,@codemirror/language,@codemirror/lint,@codemirror/search,@codemirror/state,@codemirror/view",
+    "@codemirror/theme-one-dark": "https://esm.sh/@codemirror/theme-one-dark@6.1.2?external=@codemirror/state,@codemirror/view,@codemirror/language,@lezer/highlight"
+  } }
+  </script>
   <script src="https://cdn.tailwindcss.com"></script>
   <script>
     // Neutrals flip as a whole; accents only where a shade is a tinted surface or text on one.
@@ -343,6 +359,10 @@
     .split-resizer { background: transparent; width: 1px; position: relative; z-index: 5; }
     .split-resizer::after { content: ""; position: absolute; inset: 0 -3px; }
     .split-resizer:hover, body.layout-dragging .split-resizer { background: var(--accent); }
+    .lw-diag-resizer { height: 6px; flex: none; cursor: row-resize; border-top: 1px solid rgba(120, 130, 150, 0.35); touch-action: none; }
+    .lw-diag-resizer:hover, .lw-diag-resizer:focus-visible { background: var(--accent); }
+    .lw-fix-btn { font-size: 10px; border: 1px solid currentColor; border-radius: 6px; padding: 0 5px; margin-left: 6px; opacity: 0.85; }
+    .cm-diagnostic { white-space: pre-line; }
     @media (max-width: 767px) {
       /* Sessions: list, chat and terminal drawer stack instead of squeezing the chat to nothing */
       #tabAgents { flex-direction: column; overflow-y: auto; }
@@ -927,7 +947,9 @@
         </div>
         <iframe id="pdfFrame" class="hidden w-full h-full border-0" title="Compiled PDF Preview"></iframe>
       </div>
-      <div id="diagnosticsPanel" class="h-32 bg-slate-950 border-t border-slate-800 overflow-y-auto p-2.5 text-xs font-mono">
+      <div id="lwDiagResizer" class="lw-diag-resizer" role="separator" aria-orientation="horizontal" tabindex="0"
+        title="Drag to resize the problems panel; double-click to fold it"></div>
+      <div id="diagnosticsPanel" class="h-32 shrink-0 bg-slate-950 border-t border-slate-800 overflow-y-auto p-2.5 text-xs font-mono">
         <div class="text-slate-400">Compile diagnostics will appear here.</div>
       </div>
     </section>
@@ -7354,6 +7376,10 @@
     function layoutSetMode(mode) {
       if (!['latex', 'both', 'pdf'].includes(mode)) mode = 'both';
       document.getElementById('tabIde').dataset.layoutMode = mode;
+      // The problems panel stays in sight: under the editor when the PDF pane is hidden
+      const diag = document.getElementById('diagnosticsPanel');
+      const home = document.getElementById(mode === 'latex' ? 'editorPane' : 'pdfPane');
+      if (diag.parentElement !== home) home.append(document.getElementById('lwDiagResizer'), diag);
       for (const [name, id] of [['latex', 'layoutModeLatex'], ['both', 'layoutModeBoth'], ['pdf', 'layoutModePdf']]) {
         document.getElementById(id).setAttribute('aria-pressed', String(name === mode));
       }
@@ -7560,7 +7586,8 @@
     function lwRenderProblems() {
       const panel = document.getElementById('diagnosticsPanel');
       const report = lwProblemsReport;
-      if (!panel || !report) return;
+      if (!panel) return;
+      if (!report) { panel.innerHTML = lwSummary + lwLiveRows(); return; }
       const chip = (kind, label, count) =>
         `<button type="button" id="lwProblemsFilter-${kind}" onclick="lwSetProblemsFilter('${kind}')"
           class="lw-chip ${lwProblemsFilter === kind ? 'lw-chip-on' : ''}">${label} ${count}</button>`;
@@ -7570,18 +7597,21 @@
         ${chip('all', 'All', total)}${chip('error', '✗ Errors', report.errors)}${chip('warning', '⚠ Warnings', report.warnings)}${chip('badbox', '▭ Boxes', report.badboxes)}
         <button type="button" onclick="lwLoadProblems()" class="ml-auto text-slate-400 hover:text-white" title="Reload from the compile log">↻</button></div>`;
       const rows = report.problems
+        .map((p, index) => ({ ...p, index }))
         .filter(p => lwProblemsFilter === 'all' || p.severity === lwProblemsFilter)
         .map(p => {
           const color = p.severity === 'error' ? 'text-rose-400' : p.severity === 'warning' ? 'text-amber-300' : 'text-sky-300';
           const icon = p.severity === 'error' ? '✗' : p.severity === 'warning' ? '⚠' : '▭';
           const where = p.file ? `${escHtml(p.file)}:${p.line || '?'}` : `line ${p.line || '?'}`;
-          return `<button type="button" class="lw-problem-row ${color}"
-            onclick="lwJumpTo(${escHtml(JSON.stringify(p.file || ''))}, ${p.line || 1})">${icon} ${where} — ${escHtml(p.message)}</button>`;
+          return `<div class="flex items-start ${color}"><button type="button" class="lw-problem-row flex-1 min-w-0"
+            onclick="lwJumpTo(${escHtml(JSON.stringify(p.file || ''))}, ${p.line || 1})">${icon} ${where} — ${escHtml(p.message)}
+            ${p.suggestion ? `<span class="block text-slate-400">💡 ${escHtml(p.suggestion)}</span>` : ''}</button>
+            ${p.severity !== 'badbox' && p.line ? `<button type="button" class="lw-fix-btn" onclick="lwAiForCompile(${p.index})">✨ AI</button>` : ''}</div>`;
         }).join('');
       const empty = !report.log_found
         ? '<div class="text-slate-500">No compile log yet. Press Compile (Ctrl+S).</div>'
         : (total ? '' : '<div class="text-emerald-400">✓ No problems in the last compile.</div>');
-      panel.innerHTML = head + lwSummary + rows + empty;
+      panel.innerHTML = head + lwSummary + lwLiveRows() + rows + empty;
     }
 
     // ---- SyncTeX forward search (editor -> PDF); PDF -> editor is the double click ----
@@ -7614,9 +7644,146 @@
     // ---- After a compile: problems, outline, words ------------------------
     let lwSummary = '';
 
+    // ---- Problems of the text being typed (marked in the editor and listed below) ----
+    let lwLive = { file: '', problems: [] };
+    let lwLintTimer = 0;
+    let lwCompiledText = '';
+
+    function lwOffset(doc, line, column) {
+      const info = doc.line(Math.min(Math.max(1, line), doc.lines));
+      return Math.min(info.from + Math.max(0, column - 1), info.to);
+    }
+
+    async function lwFetchLint() {
+      const file = currentFile;
+      if (!file || !/\.(tex|sty|cls)$/.test(file)) {
+        lwLive = { file: file || '', problems: [] };
+      } else {
+        const res = await fetch('/api/latex/lint', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ file, text: getEditorValue() }),
+        }).catch(() => null);
+        if (!res || !res.ok || file !== currentFile) return lwLive.file === file ? lwLive.problems : [];
+        lwLive = { file, problems: (await res.json()).problems };
+      }
+      lwRenderProblems();
+      return lwLive.problems;
+    }
+
+    function lwApplyFix(problem) {
+      const fix = problem.fix;
+      if (!fix) return;
+      if (window.cmView) {
+        const doc = window.cmView.state.doc;
+        window.cmView.dispatch({ changes: {
+          from: lwOffset(doc, fix.line, fix.column), to: lwOffset(doc, fix.end_line, fix.end_column), insert: fix.text,
+        } });
+      } else {
+        const lines = getEditorValue().split('\n');
+        const at = (line, column) => lines.slice(0, line - 1).reduce((n, l) => n + l.length + 1, 0) + column - 1;
+        const text = getEditorValue();
+        setEditorValue(text.slice(0, at(fix.line, fix.column)) + fix.text + text.slice(at(fix.end_line, fix.end_column)));
+        lwFetchLint();
+      }
+    }
+
+    // The AI proposes a change to the lines of the problem; the author reads and accepts it.
+    function lwAskAi(problem) {
+      const lines = getEditorValue().split('\n');
+      const start = Math.min(Math.max(1, problem.line || 1), lines.length);
+      const end = Math.min(Math.max(start, problem.end_line || start), lines.length);
+      openInlineAiPopup({ file_path: currentFile, start_line: start, end_line: end, exact_latex: lines.slice(start - 1, end).join('\n') });
+      applyInlinePreset(`Fix this LaTeX problem on line ${start}: ${problem.message}` +
+        (problem.suggestion ? ` (hint: ${problem.suggestion})` : '') + '. Change nothing else.');
+    }
+
+    function lwLiveAction(index, action) {
+      const problem = lwLive.problems[index];
+      if (!problem || lwLive.file !== currentFile) return;
+      if (action === 'fix') lwApplyFix(problem);
+      else if (action === 'ai') lwAskAi(problem);
+      else lwJumpTo(lwLive.file, problem.line, problem.column - 1);
+    }
+
+    async function lwAiForCompile(index) {
+      const problem = (lwProblemsReport?.problems || [])[index];
+      if (!problem) return;
+      await lwJumpTo(problem.file || currentFile, problem.line || 1);
+      lwAskAi(problem);
+    }
+
+    // Source of the editor's linter: live checks plus the errors of the last compile.
+    async function lwLint(view) {
+      const problems = await lwFetchLint();
+      const doc = view.state.doc;
+      const live = problems.map(p => ({ ...p, from: lwOffset(doc, p.line, p.column), to: lwOffset(doc, p.end_line, p.end_column) }));
+      const compiled = doc.toString() !== lwCompiledText ? [] : (lwProblemsReport?.problems || [])
+        .filter(p => p.severity !== 'badbox' && p.line && p.line <= doc.lines && (p.file || '').replace(/^\.\//, '') === currentFile)
+        .map(p => ({ ...p, end_line: p.line, from: doc.line(p.line).from, to: doc.line(p.line).to }));
+      return [...live, ...compiled].map(p => ({
+        from: p.from,
+        to: Math.max(p.to, Math.min(p.from + 1, doc.length)),
+        severity: p.severity === 'error' ? 'error' : p.severity === 'warning' ? 'warning' : 'info',
+        message: p.message + (p.suggestion ? '\n💡 ' + p.suggestion : ''),
+        actions: [
+          ...(p.fix ? [{ name: 'Fix', apply: () => lwApplyFix(p) }] : []),
+          { name: '✨ AI fix', apply: () => lwAskAi(p) },
+        ],
+      }));
+    }
+
+    function lwLiveRows() {
+      if (lwLive.file !== currentFile || !lwLive.problems.length) return '';
+      const rows = lwLive.problems.map((p, i) => {
+        const color = p.severity === 'error' ? 'text-rose-400' : p.severity === 'warning' ? 'text-amber-300' : 'text-sky-300';
+        const fix = p.fix ? `<button type="button" class="lw-fix-btn" onclick="lwLiveAction(${i}, 'fix')">Fix</button>` : '';
+        return `<div class="flex items-start ${color}">
+          <button type="button" class="lw-problem-row flex-1 min-w-0" onclick="lwLiveAction(${i}, 'go')">line ${p.line}:${p.column} — ${escHtml(p.message)}
+            ${p.suggestion ? `<span class="block text-slate-400">💡 ${escHtml(p.suggestion)}</span>` : ''}</button>
+          ${fix}<button type="button" class="lw-fix-btn" onclick="lwLiveAction(${i}, 'ai')">✨ AI</button></div>`;
+      }).join('');
+      return `<div class="mb-2"><div class="text-slate-300 font-semibold">While typing (${lwLive.problems.length})</div>${rows}</div>`;
+    }
+
+    function lwDiagHeight(px) {
+      const panel = document.getElementById('diagnosticsPanel');
+      const pane = panel.parentElement.getBoundingClientRect().height || 600;
+      const height = Math.round(Math.min(Math.max(px, 28), pane * 0.75));
+      panel.style.height = height + 'px';
+      try { localStorage.setItem('lgitDiagHeight', String(height)); } catch (_) {}
+      return height;
+    }
+
+    function lwSetupDiagResizer() {
+      const handle = document.getElementById('lwDiagResizer');
+      const panel = document.getElementById('diagnosticsPanel');
+      let saved = 0;
+      try { saved = Number(localStorage.getItem('lgitDiagHeight')) || 0; } catch (_) {}
+      if (saved) panel.style.height = saved + 'px';
+      handle.addEventListener('pointerdown', (event) => {
+        event.preventDefault();
+        const from = event.clientY, start = panel.getBoundingClientRect().height;
+        handle.setPointerCapture(event.pointerId);
+        const move = (e) => lwDiagHeight(start + from - e.clientY);
+        const up = () => { handle.removeEventListener('pointermove', move); handle.removeEventListener('pointerup', up); };
+        handle.addEventListener('pointermove', move);
+        handle.addEventListener('pointerup', up);
+      });
+      handle.addEventListener('dblclick', () => lwDiagHeight(panel.getBoundingClientRect().height > 40 ? 28 : 160));
+      handle.addEventListener('keydown', (event) => {
+        if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return;
+        event.preventDefault();
+        lwDiagHeight(panel.getBoundingClientRect().height + (event.key === 'ArrowUp' ? 24 : -24));
+      });
+    }
+    lwSetupDiagResizer();
+
     async function lwAfterCompile(summaryHtml) {
       lwSummary = summaryHtml;
+      lwCompiledText = getEditorValue();
       await lwLoadProblems();
+      if (window.lwForceLint) window.lwForceLint();
       lwRefresh();
     }
 
@@ -7647,6 +7814,11 @@
       }, 2000);
     }
     window.lwOnEdit = lwOnEdit;
+    window.lwLint = lwLint;
+    document.getElementById('fallbackEditor').addEventListener('input', () => {
+      clearTimeout(lwLintTimer);
+      lwLintTimer = setTimeout(lwFetchLint, 600);
+    });
 
     // ---- Completion: commands, environments, \ref and \cite keys ---------
     const LW_COMMANDS = [
@@ -7742,28 +7914,50 @@
     try {
       const [
         { EditorView, basicSetup },
-        { oneDark },
-        { StreamLanguage },
+        { oneDarkTheme },
+        { StreamLanguage, HighlightStyle, syntaxHighlighting },
         { stex },
         { Compartment },
+        { tags },
+        { linter, lintGutter, forceLinting },
       ] = await Promise.all([
-        import('https://esm.sh/codemirror@6.0.1'),
-        import('https://esm.sh/@codemirror/theme-one-dark@6.1.2'),
-        import('https://esm.sh/@codemirror/language@6.10.2'),
-        import('https://esm.sh/@codemirror/legacy-modes@6.4.1/mode/stex'),
-        import('https://esm.sh/@codemirror/state@6'),
+        import('codemirror'),
+        import('@codemirror/theme-one-dark'),
+        import('@codemirror/language'),
+        import('https://esm.sh/@codemirror/legacy-modes@6.4.3/mode/stex'),
+        import('@codemirror/state'),
+        import('@lezer/highlight'),
+        import('@codemirror/lint'),
       ]);
       const fallback = document.getElementById('fallbackEditor');
       const initial = fallback.value;
       fallback.classList.add('hidden');
+      // Overleaf's way of colouring LaTeX: commands, math, arguments and comments stand apart
+      const lwColours = (c) => HighlightStyle.define([
+        { tag: tags.tagName, color: c.command },
+        { tag: [tags.keyword, tags.special(tags.variableName), tags.variableName], color: c.math },
+        { tag: tags.atom, color: c.argument },
+        { tag: tags.number, color: c.number },
+        { tag: tags.comment, color: c.comment, fontStyle: 'italic' },
+        { tag: tags.bracket, color: c.bracket },
+        { tag: tags.string, color: c.argument },
+        { tag: tags.invalid, color: c.error },
+      ]);
+      const lwDark = lwColours({ command: '#6cb6ff', math: '#7ee787', argument: '#ffb86c', number: '#d2a8ff', comment: '#7d8590', bracket: '#c9a0dc', error: '#ff7b72' });
+      const lwLight = lwColours({ command: '#1d52c4', math: '#0a7d33', argument: '#a04b00', number: '#7a3fc4', comment: '#6e7781', bracket: '#8250a0', error: '#c3232f' });
       const editorTheme = new Compartment();
-      const themeNow = () => (document.documentElement.classList.contains('light') ? [] : oneDark);
+      const themeNow = () => (document.documentElement.classList.contains('light')
+        ? [syntaxHighlighting(lwLight)] : [oneDarkTheme, syntaxHighlighting(lwDark)]);
       window.applyEditorTheme = () => window.cmView.dispatch({ effects: editorTheme.reconfigure(themeNow()) });
       window.cmView = new EditorView({
         doc: initial,
-        extensions: [basicSetup, EditorView.lineWrapping, editorTheme.of(themeNow()), StreamLanguage.define(stex)],
+        extensions: [
+          basicSetup, EditorView.lineWrapping, editorTheme.of(themeNow()), StreamLanguage.define(stex),
+          lintGutter(), linter(view => window.lwLint(view), { delay: 600 }),
+        ],
         parent: document.getElementById('editorHost'),
       });
+      window.lwForceLint = () => forceLinting(window.cmView);
     } catch (_) {
       // Offline mode: fallback textarea remains active seamlessly
     }
@@ -7771,9 +7965,9 @@
     try {
       // lw: LaTeX completion and the auto-compile edit hook, added to the running editor.
       const [{ autocompletion, snippet }, { EditorView: LwView }, { StateEffect }] = await Promise.all([
-        import('https://esm.sh/@codemirror/autocomplete@6.18.0'),
-        import('https://esm.sh/@codemirror/view@6'),
-        import('https://esm.sh/@codemirror/state@6'),
+        import('@codemirror/autocomplete'),
+        import('@codemirror/view'),
+        import('@codemirror/state'),
       ]);
       const lwSource = (context) => {
         const line = context.state.doc.lineAt(context.pos);

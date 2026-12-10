@@ -247,7 +247,11 @@ def problems(root: Path, main_tex: str) -> dict[str, Any]:
     log = _build_path("log", root, main_tex)
     if not log.is_file():
         return {"log_found": False, "problems": [], "errors": 0, "warnings": 0, "badboxes": 0}
+    from leafgit.latex_lint import explain
+
     items = parse_problems(_read(log), main_tex)
+    for item in items:
+        item["suggestion"] = explain(item["message"])
     count = lambda sev: sum(1 for i in items if i["severity"] == sev)  # noqa: E731
     return {
         "log_found": True,
