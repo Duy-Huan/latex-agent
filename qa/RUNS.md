@@ -243,3 +243,16 @@ Not checked: the extension running in a real VS Code, Firefox/Safari, real Overl
 | E2E | `tests/e2e_playwright.py` passed |
 
 Not checked: the installed RPM, real accounts and models (AI suggest, chat terminal, Remote Control), VS Code over real SSH or on arm64, the desktop VS Code link.
+
+## Installed 1.15.0 smoke check (2026-12-10)
+
+`lgit update` from 1.14.1 to the released 1.15.0 in the `ai-agents` Toolbx; checks used a temporary config and port.
+
+| Part | Result |
+|---|---|
+| Update | Passed; server restarted on 1.15.0, GitHub and Overleaf still signed in |
+| TeX | `vietnam.sty`, `vntex.sty`, `algorithm2e.sty` present; no package update waiting |
+| `lgit new --language vi` + compile + lint | article, ieee and thesis: compiled, 0 errors, work tree clean |
+| Web API of the installed server | help, guide, templates, language, problems, git tree, vscode info and the page answered 200 |
+
+Not checked: the browser UI of the installed package, real accounts and models. Seen once on CI (run 48470019968, passed on rerun): the UI case "Compile / Clear cached files" did not see the deleted file in the diagnostics panel.
