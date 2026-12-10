@@ -8,7 +8,7 @@ from typing import Any
 from fastapi import APIRouter, File, Form, HTTPException, UploadFile
 from pydantic import BaseModel
 
-from leafgit.registry import get_default_config_dir
+from leafgit.registry import Language, get_default_config_dir
 from leafgit.scaffold import ScaffoldError, create_project, list_templates
 
 
@@ -18,6 +18,7 @@ class NewProjectRequest(BaseModel):
     template: str | None = None
     overleaf_id: str | None = None
     memory: bool = True
+    language: Language = "en"
 
 
 def new_router(config_dir: Path | None) -> APIRouter:
@@ -41,6 +42,7 @@ def new_router(config_dir: Path | None) -> APIRouter:
                 req.template or None,
                 (req.overleaf_id or "").strip() or None,
                 req.memory,
+                language=req.language,
             )
         except ScaffoldError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
@@ -53,6 +55,7 @@ def new_router(config_dir: Path | None) -> APIRouter:
         file: UploadFile = File(...),  # noqa: B008
         memory: bool = Form(True),
         save_template: str = Form(""),
+        language: Language = Form("en"),  # noqa: B008
     ) -> dict[str, Any]:
         try:
             return create_project(
@@ -60,6 +63,7 @@ def new_router(config_dir: Path | None) -> APIRouter:
                 Path(parent.strip()),
                 _config(),
                 memory=memory,
+                language=language,
                 zip_file=file.file,
                 save_template=save_template.strip() or None,
             )

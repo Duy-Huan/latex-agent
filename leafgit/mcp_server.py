@@ -21,6 +21,7 @@ from leafgit.compiler import LATEXMK_RC_NAMES, LatexCompiler
 from leafgit.event_bus import EventBus, SyncEvent
 from leafgit.fsutil import atomic_write_text
 from leafgit.git_ops import GitManager
+from leafgit.language import writing_rule
 from leafgit.overleaf_wrapper import OverleafClient, source_files
 from leafgit.registry import ProjectConfig, ProjectRegistry, get_default_config_dir
 from leafgit.server import app_dir
@@ -149,12 +150,14 @@ def _find_session(store: Any, project_name: str, session_uid: str | None) -> Any
 
 @mcp.tool()
 def list_projects() -> dict[str, Any]:
-    """List all registered local LaTeX paper repositories and the active project."""
+    """List all registered local LaTeX paper repositories and the active project. Follow
+    `writing_rule` (the paper's language) whenever you write into the paper."""
     registry = ProjectRegistry()
     active = registry.get_active()
     return {
         "active_project": active.name if active else None,
         "projects": [p.model_dump() for p in registry.list_projects()],
+        "writing_rule": writing_rule(active.language) if active else None,
     }
 
 

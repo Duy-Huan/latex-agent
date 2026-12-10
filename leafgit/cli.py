@@ -6,6 +6,7 @@ import contextlib
 import getpass
 import json
 import logging
+import os
 import re
 import subprocess
 import sys
@@ -29,6 +30,7 @@ from leafgit.git_ops import GitError, GitManager
 from leafgit.mcp_server import run_mcp_server
 from leafgit.overleaf_wrapper import OverleafClient, OverleafError
 from leafgit.registry import (
+    PROJECT_ENV,
     LatexEngine,
     ProjectAlreadyExistsError,
     ProjectConfig,
@@ -863,6 +865,64 @@ def ps_cmd(
             str(row["path"]),
         )
     console.print(table)
+    console.print("Work on one in this terminal: lgit attach <name>", markup=False)
+
+
+@app.command("attach")
+def attach_cmd(
+    name: str = typer.Argument(..., help="Project to work on (see `lgit ps`)."),
+) -> None:
+    """Open a shell in a project: lgit commands typed there act on it. `exit` leaves."""
+    try:
+        proj = ProjectRegistry().get_project(name)
+    except RegistryError as exc:
+        console.print(f"Error: {exc}", markup=False)
+        raise typer.Exit(code=1) from exc
+    if not proj.path.is_dir():
+        console.print(f"Error: no such folder: {proj.path}", markup=False, soft_wrap=True)
+        raise typer.Exit(code=1)
+    console.print(f"Attached to '{name}' in {proj.path}. Type `exit` to leave.", markup=False)
+    shell = os.environ.get("SHELL") or "/bin/bash"
+    subprocess.run([shell], cwd=proj.path, env={**os.environ, PROJECT_ENV: name}, check=False)
+    console.print(f"Left '{name}'.", markup=False)
+
+
+@app.command("language")
+def language_cmd(
+    language: str = typer.Argument("", help="en or vi; empty shows the current one."),
+    project: str | None = typer.Option(None, "--project", "-p", help="Project name."),
+    packages: bool = typer.Option(
+        False, "--add-packages", help="Add the Vietnamese packages to the main .tex file."
+    ),
+) -> None:
+    """The language the paper is written in; agents writing it are bound to it."""
+    from leafgit.language import LANGUAGES, add_vietnamese_packages, has_vietnamese_setup
+
+    try:
+        registry = ProjectRegistry()
+        proj = registry.get_project(project)
+        if language:
+            if language not in LANGUAGES:
+                console.print("Error: the language is 'en' or 'vi'.", markup=False)
+                raise typer.Exit(code=1)
+            proj = registry.update_project(proj.name, language=language)
+    except RegistryError as exc:
+        console.print(f"Error: {exc}", markup=False)
+        raise typer.Exit(code=1) from exc
+    console.print(f"{proj.name}: written in {LANGUAGES[proj.language]}.", markup=False)
+    if proj.language != "vi":
+        return
+    if packages:
+        problem = add_vietnamese_packages(proj.path, proj.main_tex, proj.engine)
+        if problem:
+            console.print(f"Error: {problem}", markup=False, soft_wrap=True)
+            raise typer.Exit(code=1)
+        console.print(f"Vietnamese packages are in {proj.main_tex}.", markup=False)
+    elif not has_vietnamese_setup(proj.path, proj.main_tex):
+        console.print(
+            f"{proj.main_tex} has no Vietnamese packages: lgit language vi --add-packages",
+            markup=False,
+        )
 
 
 @app.command("status")
@@ -1244,6 +1304,7 @@ def ui(
     port: int = typer.Option(8765, "--port", min=1, max=65535, help="Bind port."),
 ) -> None:
     """Start the LeafGit Web IDE & Sync Dashboard server."""
+    os.environ.pop(PROJECT_ENV, None)  # the Web UI follows its own project picker
     uvicorn.run("leafgit.web.app:app", host=host, port=port, reload=False)
 
 

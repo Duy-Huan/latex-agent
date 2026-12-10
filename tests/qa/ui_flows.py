@@ -691,6 +691,24 @@ def help_window(ui: UI, paths: Paths) -> None:
 
 
 @flow
+def writing_language(ui: UI, paths: Paths) -> None:
+    main = paths["paper"] / "main.tex"
+    original = main.read_bytes()
+    with ui.case("Language", "choosing Vietnamese is saved and offers the packages"):
+        settings(ui, "paper")
+        ui.page.select_option("#paperLanguage", "vi")
+        ui.api("PUT", "/api/project/language")
+        ui.shown("#btnAddVietnamese")
+    with ui.case("Language", "the button adds the packages to the main file"):
+        ui.click("#btnAddVietnamese")
+        ui.toast("Added to main.tex")
+        ui.until(lambda: b"[vietnamese]{babel}" in main.read_bytes(), "packages in main.tex")
+        ui.gone("#btnAddVietnamese")
+    main.write_bytes(original)
+    ui.page.select_option("#paperLanguage", "en")
+
+
+@flow
 def latex_workshop(ui: UI, paths: Paths) -> None:
     original = (paths["paper"] / "main.tex").read_text(encoding="utf-8")
 

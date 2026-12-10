@@ -12,6 +12,8 @@ import uuid
 from pathlib import Path
 from typing import Any
 
+from leafgit.language import writing_rule
+
 TIMEOUT = 300
 _ALIASES = {"claude": "claude", "agy": "agy", "antigravity": "agy", "codex": "codex"}
 _NO_CONVERSATION = "No conversation found"
@@ -226,7 +228,7 @@ Instruction from the author:
 """
 
 
-def edit_prompt(task: dict[str, Any]) -> str:
+def edit_prompt(task: dict[str, Any], language: str = "en") -> str:
     """The prompt for a locked selection, with the earlier turns of its mini chat."""
     turns = []
     for turn in task.get("history") or []:
@@ -237,7 +239,7 @@ def edit_prompt(task: dict[str, Any]) -> str:
     history = ""
     if turns:
         history = "\nEarlier turns (refine your last proposal):\n" + "\n".join(turns) + "\n"
-    return _EDIT_PROMPT.format(
+    return f"{writing_rule(language)}\n\n" + _EDIT_PROMPT.format(
         before=task.get("readonly_context_before", ""),
         file=task["file_path"],
         start=task["start_line"],

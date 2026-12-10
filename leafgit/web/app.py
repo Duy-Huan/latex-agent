@@ -31,6 +31,7 @@ from leafgit.event_bus import EventBus, SyncEvent
 from leafgit.git_ops import GitError, GitManager
 from leafgit.overleaf_wrapper import IGNORED_DIRS, OverleafAuthError, OverleafClient, OverleafError
 from leafgit.registry import (
+    Language,
     LatexEngine,
     ProjectAlreadyExistsError,
     ProjectConfig,
@@ -193,6 +194,11 @@ class ResolveSelectionRequest(BaseModel):
     x_pt: float = 72.0
     y_pt: float = 72.0
     selected_text: str = ""
+
+
+class LanguageRequest(BaseModel):
+    language: Language
+    add_packages: bool = False
 
 
 class LatexLintRequest(BaseModel):
@@ -1280,6 +1286,30 @@ def create_app(config_dir: Path | None = None, auth_token: str | None = None) ->
             repo = None
         return {"groups": help_groups(repo)}
 
+    def _language_state(proj: ProjectConfig) -> dict[str, Any]:
+        from leafgit.language import has_vietnamese_setup
+
+        return {
+            "project": proj.name,
+            "language": proj.language,
+            "main_tex": proj.main_tex,
+            "packages": has_vietnamese_setup(proj.path, proj.main_tex),
+        }
+
+    @fastapi_app.get("/api/project/language")
+    def language_api() -> dict[str, Any]:
+        return _language_state(_active_project())
+
+    @fastapi_app.put("/api/project/language")
+    def set_language_api(req: LanguageRequest) -> dict[str, Any]:
+        from leafgit.language import add_vietnamese_packages
+
+        proj = _registry().update_project(_active_project().name, language=req.language)
+        problem = ""
+        if req.add_packages and proj.language == "vi":
+            problem = add_vietnamese_packages(proj.path, proj.main_tex, proj.engine)
+        return {**_language_state(proj), "problem": problem}
+
     @fastapi_app.get("/api/skills")
     def list_skills_api() -> dict[str, Any]:
         from leafgit.skills_manager import SkillsManager
@@ -1961,6 +1991,7 @@ def create_app(config_dir: Path | None = None, auth_token: str | None = None) ->
     async def _chat_turn(proj: ProjectConfig, req: RemoteDispatchRequest, sid: int) -> None:
         from leafgit import chat_changes
         from leafgit.agent_runner import AgentError, run_agent, split_command
+        from leafgit.language import writing_rule
 
         changes: list[dict[str, Any]] = []
         # One turn at a time per chat (the CLI continues one conversation), and one editing turn
@@ -1968,6 +1999,7 @@ def create_app(config_dir: Path | None = None, auth_token: str | None = None) ->
         async with agent_locks.setdefault(req.session_uid or str(sid), asyncio.Lock()):
             try:
                 mode, prompt = split_command(req.prompt)
+                prompt = f"{prompt}\n\n[{writing_rule(proj.language)}]"
                 fixing = agent_locks.setdefault(f"fix:{proj.path}", asyncio.Lock())
                 async with fixing if mode == "agent" else contextlib.nullcontext():
                     before = None  # what to show as changes; a folder without Git has none
@@ -2063,7 +2095,11 @@ def create_app(config_dir: Path | None = None, auth_token: str | None = None) ->
         try:
             context = store.get_task_with_context(edit_id, context_lines=20)
             reply = await asyncio.to_thread(
-                run_agent, context["provider"], edit_prompt(context), proj.path, mode="text"
+                run_agent,
+                context["provider"],
+                edit_prompt(context, proj.language),
+                proj.path,
+                mode="text",
             )
             replacement, note = parse_edit_reply(reply)
             current = store.get_task(edit_id)

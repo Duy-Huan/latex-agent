@@ -7,6 +7,7 @@ from pathlib import Path
 import typer
 from rich.console import Console
 
+from leafgit.language import LANGUAGES
 from leafgit.registry import get_default_config_dir
 from leafgit.scaffold import ScaffoldError, create_project, list_templates
 
@@ -21,6 +22,7 @@ def new_cmd(
     ),
     parent: Path = typer.Option(Path("."), "--parent", help="Folder to create it in."),
     memory: bool = typer.Option(True, "--with-memory/--no-memory", help="Agent memory files."),
+    language: str = typer.Option("en", "--language", help="Language of the paper: en or vi."),
     from_zip: Path | None = typer.Option(
         None, "--from-zip", help="Use a template ZIP, e.g. downloaded from Overleaf."
     ),
@@ -30,6 +32,9 @@ def new_cmd(
 ) -> None:
     """Create a new paper project on branch dev and make it the active one."""
     config_dir = get_default_config_dir()
+    if language not in LANGUAGES:
+        console.print("Error: the language is 'en' or 'vi'.", markup=False)
+        raise typer.Exit(code=1)
     if not template and not overleaf_id and not from_zip:
         console.print(
             "Give --template <name>, --from-zip <file> or --from-overleaf <ID>. Templates:"
@@ -47,6 +52,7 @@ def new_cmd(
             memory,
             zip_file=from_zip.expanduser().resolve() if from_zip else None,
             save_template=save_template,
+            language=language,
         )
     except ScaffoldError as exc:
         console.print(f"Error: {exc}", markup=False, soft_wrap=True)

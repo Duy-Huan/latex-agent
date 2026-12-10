@@ -14,6 +14,7 @@ from typing import IO, Any
 
 from leafgit.fsutil import atomic_write_bytes
 from leafgit.git_ops import GitError, GitManager
+from leafgit.language import add_vietnamese_packages
 from leafgit.links import choices
 from leafgit.overleaf_wrapper import DATA_DIR, OverleafClient, OverleafError
 from leafgit.registry import PROJECT_NAME, ProjectRegistry, RegistryError, register_repo
@@ -53,6 +54,7 @@ def create_project(
     memory: bool = True,
     zip_file: Path | IO[bytes] | None = None,
     save_template: str | None = None,
+    language: str = "en",
 ) -> dict[str, Any]:
     """Create <parent>/<name>, commit it on main, switch to dev, register and activate it.
 
@@ -109,7 +111,9 @@ def create_project(
                     saved.mkdir(parents=True)
                     kept = True
                     shutil.copytree(source, saved, dirs_exist_ok=True)
-                done: dict[str, Any] = _fill(registry, target, source, overleaf_id, client, memory)
+                done: dict[str, Any] = _fill(
+                    registry, target, source, overleaf_id, client, memory, language
+                )
             except BaseException:
                 _remove(target, keep_folder=existed)
                 if saved and kept:
@@ -127,6 +131,7 @@ def _fill(
     overleaf_id: str | None,
     client: OverleafClient,
     memory: bool,
+    language: str,
 ) -> dict[str, str]:
     name = target.name
     git = GitManager(target)
@@ -139,6 +144,8 @@ def _fill(
         shutil.copytree(source, target, dirs_exist_ok=True, ignore=shutil.ignore_patterns(".git"))
         _set_title(target, name)
     main_tex = _main_tex(target)
+    if language == "vi":  # a preamble that loads its own language package is left alone
+        add_vietnamese_packages(target, main_tex, "pdflatex")
     init_layout(target, main_tex=main_tex)
     for rel in _FOLDERS:
         (target / rel).mkdir(parents=True, exist_ok=True)
@@ -148,7 +155,7 @@ def _fill(
     git.create_branch("dev")
     register_repo(registry, target, name)
     try:
-        registry.update_project(name, main_tex=main_tex)
+        registry.update_project(name, main_tex=main_tex, language=language)
         registry.set_active(name)
     except BaseException:
         registry.remove_project(name)

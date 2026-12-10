@@ -537,6 +537,8 @@
           <label class="flex items-center gap-2"><input id="npSaveTemplate" type="checkbox" onchange="updateNewProjectSource()" /> Keep it as my template</label>
           <input id="npTemplateName" aria-label="Template name" maxlength="64" placeholder="Template name" class="hidden w-full bg-slate-950 border border-slate-700 rounded px-2.5 py-1" />
         </div></div>
+      <label class="block space-y-1"><span>Writing language</span>
+        <select id="npLanguage" class="w-full bg-slate-950 border border-slate-700 rounded px-2.5 py-1"><option value="en">English</option><option value="vi">Tiếng Việt (Vietnamese)</option></select></label>
       <label class="flex items-center gap-2"><input id="npMemory" type="checkbox" checked /> Agent memory files (AGENTS.md, .agents/)</label>
       <div id="npError" class="hidden text-rose-300 break-words"></div>
       <button id="npCreate" type="submit" class="w-full px-3 py-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-600 disabled:opacity-50 font-semibold text-white">Create</button>
@@ -643,6 +645,15 @@
         </div>
         <div id="linkRow-overleaf"></div>
         <div id="linkRow-notebooklm"></div>
+      </div>
+
+      <!-- Language the active paper is written in: agents writing it are bound to it -->
+      <div class="p-3.5 rounded-xl bg-[#101014] border border-zinc-800 space-y-2">
+        <label class="block space-y-1"><span class="font-semibold text-zinc-200">Writing language</span>
+          <select id="paperLanguage" onchange="saveLanguage()" class="w-full bg-slate-950 border border-slate-700 rounded px-2.5 py-1 text-xs text-slate-100">
+            <option value="en">English</option><option value="vi">Tiếng Việt (Vietnamese)</option></select></label>
+        <div class="text-[11px] text-zinc-400">AI agents write the manuscript in this language.</div>
+        <button id="btnAddVietnamese" type="button" onclick="saveLanguage(true)" class="hidden px-3 py-1.5 rounded bg-emerald-700 hover:bg-emerald-600 text-xs font-semibold text-white">Add Vietnamese LaTeX packages to the main file</button>
       </div>
 
           </section>
@@ -2491,7 +2502,7 @@
       const el = id => document.getElementById(id);
       const value = id => el(id).value.trim();
       const zip = el('npZip').files[0];
-      const fields = { name: value('npName'), parent: value('npParent'), memory: el('npMemory').checked };
+      const fields = { name: value('npName'), parent: value('npParent'), memory: el('npMemory').checked, language: el('npLanguage').value };
       if (zip) {
         const body = new FormData();
         Object.entries(fields).forEach(([key, val]) => body.append(key, val));
@@ -6416,7 +6427,31 @@
       if (options) showToast(detail, true);
     }
 
+    function showLanguage(data) {
+      document.getElementById('paperLanguage').value = data.language;
+      document.getElementById('btnAddVietnamese').classList.toggle('hidden', data.language !== 'vi' || data.packages);
+    }
+
+    async function loadLanguage() {
+      const res = await fetch('/api/project/language').catch(() => null);
+      if (res && res.ok) showLanguage(await res.json());
+    }
+
+    async function saveLanguage(addPackages = false) {
+      const data = await hostRequest('/api/project/language', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ language: document.getElementById('paperLanguage').value, add_packages: addPackages }),
+      });
+      if (!data) return;
+      showLanguage(data);
+      if (data.problem) return showToast(data.problem, true);
+      showToast(addPackages ? `Added to ${data.main_tex}` : 'Writing language saved');
+      if (addPackages) await loadFiles();
+    }
+
     function loadProjectLinks() {
+      loadLanguage();
       for (const service of Object.keys(LINK_LABELS)) changeLink(service, `/api/links/${service}`);
     }
 
