@@ -24,9 +24,12 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+from leafgit.chat_terminal import TERMINAL_PREFIX
+
 ALLOWED_PTY_COMMANDS = {"claude", "agy", "codex", "bash", "sh", "lgit"}
 
 _BACKLOG = 1024 * 1024  # output kept while no browser is attached
+_RECENT = 16 * 1024  # output kept for reading what a program said
 
 TMUX_SOCKET = "leafgit"  # `tmux -L leafgit attach` over SSH reaches the same terminals
 _REPLAY_LINES = 2000  # scrollback sent again on re-attach
@@ -97,7 +100,9 @@ def _tmux_sessions(tmux: str) -> dict[str, dict[str, str]]:
     return found
 
 
-def _new_tmux_session(tmux: str, session_id: str, command: str, cwd: Path) -> dict[str, str]:
+def _new_tmux_session(
+    tmux: str, session_id: str, command: str, cwd: Path, args_of_command: tuple[str, ...] = ()
+) -> dict[str, str]:
     if shutil.which(command) is None:  # tmux would start and end at once, without a word
         raise FileNotFoundError(command)
     meta = {
@@ -116,7 +121,9 @@ def _new_tmux_session(tmux: str, session_id: str, command: str, cwd: Path) -> di
     for variable in stale:
         args += ["set-environment", "-gu", variable, ";"]
     args += ["new-session", "-d", "-s", name, "-x", "120", "-y", "32"]
-    args += ["-c", meta["cwd"].replace("#", "##"), command, ";"]  # -c expands formats
+    args += ["-c", meta["cwd"].replace("#", "##"), command, *args_of_command, ";"]  # -c expands
+    if session_id.startswith(TERMINAL_PREFIX):  # if the CLI ends at once, keep what it said
+        args += ["set-option", "-t", f"={name}:", "remain-on-exit", "on", ";"]
     args += ["set-option", "-t", f"={name}:", "@leafgit", note]
     if _tmux(tmux, *args) is None:
         raise OSError(f"tmux could not start '{command}'")
@@ -129,7 +136,14 @@ class PtySession:
     With `tmux`, the subprocess is a tmux client of the existing session for `session_id`.
     """
 
-    def __init__(self, session_id: str, command: str, cwd: Path, tmux: str | None = None) -> None:
+    def __init__(
+        self,
+        session_id: str,
+        command: str,
+        cwd: Path,
+        tmux: str | None = None,
+        args: tuple[str, ...] = (),
+    ) -> None:
         self.session_id = session_id
         self.command = command
         self.cwd = cwd.resolve()
@@ -138,7 +152,9 @@ class PtySession:
 
         self.remote_url: str | None = None
         self._closed = False
-        argv, size, history = [command], (120, 32), b""
+        argv, size, history = [command, *args], (120, 32), b""
+        self._tmux_binary = tmux
+        self._recent = bytearray()
         if tmux is not None:
             target = f"={_target(session_id)}:"
             argv = _tmux_argv(tmux, "attach-session", "-t", target)
@@ -213,6 +229,8 @@ class PtySession:
             if m := _REMOTE_URL_RE.search(chunk.decode("utf-8", errors="replace")):
                 self.remote_url = m.group(0)
             with self._arrived:
+                self._recent += chunk
+                del self._recent[:-_RECENT]
                 self._output += chunk
                 del self._output[:-_BACKLOG]
                 self._arrived.notify_all()
@@ -220,6 +238,30 @@ class PtySession:
         with self._arrived:
             self._eof = True
             self._arrived.notify_all()
+
+    def screen(self, history: bool = False) -> str | None:
+        """What the terminal shows, with colours; None without tmux (only a byte stream then).
+
+        With `history`, also the lines that scrolled off, with wrapped lines joined.
+        """
+        if self._tmux_binary is None:
+            return None
+        args = ["capture-pane", "-p", "-t", f"={_target(self.session_id)}:"]
+        args += ["-J", "-S", "-200"] if history else ["-e"]
+        return _tmux(self._tmux_binary, *args)
+
+    def recent_output(self) -> str:
+        """The last output, whether or not a browser has read it."""
+        with self._arrived:
+            return self._recent.decode("utf-8", errors="replace")
+
+    def ended(self) -> bool:
+        """A tmux pane kept open after its program exited (the client is still attached)."""
+        if self._tmux_binary is None:
+            return False
+        target = f"={_target(self.session_id)}:"
+        dead = _tmux(self._tmux_binary, "display-message", "-p", "-t", target, "#{pane_dead}")
+        return (dead or "").strip() == "1"
 
     @property
     def alive(self) -> bool:
@@ -292,7 +334,9 @@ class PtyManager:
         self._sessions: dict[str, PtySession] = {}
         self._lock = threading.RLock()
 
-    def get_or_create(self, session_id: str, command: str, cwd: Path) -> PtySession:
+    def get_or_create(
+        self, session_id: str, command: str, cwd: Path, args: tuple[str, ...] | list[str] = ()
+    ) -> PtySession:
         """Return an existing live session or spawn a new whitelisted PTY session."""
         if command not in ALLOWED_PTY_COMMANDS:
             raise ValueError(
@@ -305,15 +349,24 @@ class PtyManager:
             self._forget(session_id)
             tmux = find_tmux()
             if tmux is None:
-                session = PtySession(session_id=session_id, command=command, cwd=cwd)
+                session = PtySession(session_id, command, cwd, args=tuple(args))
                 self._sessions[session_id] = session
                 return session
             meta = _tmux_sessions(tmux).get(session_id)
-            return self._join(tmux, meta or _new_tmux_session(tmux, session_id, command, cwd))
+            if meta is None:
+                meta = _new_tmux_session(tmux, session_id, command, cwd, tuple(args))
+            return self._join(tmux, meta)
 
     def attach(self, session_id: str, command: str, cwd: Path) -> PtySession:
         """For a browser that just connected: a new tmux client repaints, with scrollback."""
         with self._lock:
+            if session_id.startswith(TERMINAL_PREFIX):
+                # Only /api/chat-terminal starts these: a browser must not get a bare CLI.
+                known = self.get(session_id)
+                if known is None:
+                    raise ValueError(f"No terminal '{session_id}'.")
+                if not known.alive:
+                    return known  # still holds what it said before it ended
             existing = self._sessions.get(session_id)
             if command in ALLOWED_PTY_COMMANDS and existing is not None and existing.in_tmux:
                 self._forget(session_id)

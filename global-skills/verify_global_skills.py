@@ -29,7 +29,7 @@ SKILLS: tuple[str, ...] = (
     "latex-figure-craft",
     "critical-peer-reviewer",
     "git-overleaf-release-guard",
-    "ask",
+    "leafgit-ask",
 )
 
 NAME_RE = re.compile(r"^[a-z0-9-]{1,64}\Z")

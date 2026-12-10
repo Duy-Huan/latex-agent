@@ -69,3 +69,16 @@ Mức: A = mất dữ liệu hoặc lỗ hổng, B = tính năng hỏng, C = kh�
 | Q28 | M01 | C | Một số mô tả tool khó hiểu; chưa có tool liệt kê review và sửa theo vùng chọn |
 | Q29 | M01 | C | MCP `serverInfo.version` là version của thư viện, không phải của LeafGit |
 | Q30 | W01 | C | Còn mã JavaScript không dùng (model pool, ghim ngữ cảnh) |
+
+## Chat và CLI Terminal (nhánh `Duy-Huan/w-remote`, chưa phát hành)
+
+Mức như trên. "Đã sửa" ở đây là sửa kèm test với CLI giả, chưa kiểm trên bản cài hay tài khoản thật.
+
+| Mã | Mức | Mô tả | Trạng thái |
+|---|---|---|---|
+| RC01 | B | `/remote-control` và `/leafgit-remote` trong chat Web UI không làm gì: chat chạy CLI không có terminal | Đã sửa |
+| RC02 | B | Nút `/remote` và Connect Remote gửi `/remote-control` + `\n` vào PTY đang mở, kể cả shell hay CLI khác | Đã sửa |
+| RC03 | A | Lệnh `/...` lạ trong chat được gõ vào PTY đang mở, kể cả shell (trang không còn gửi; API `messages` với `pty_session_id` vẫn còn) | Đã sửa trên trang |
+| RC04 | B | Mỗi tin nhắn Codex là một phiên mới (không nhớ gì); id hội thoại của agy mất khi server khởi động lại | Đã sửa |
+| RC05 | C | Lượt từ hook của terminal không vào đúng chat (id có và không có dấu `-`); lượt chat bị hook ghi thành phiên thứ hai | Đã sửa |
+| RC06 | C | Menu `/` liệt kê lệnh CLI không có (`/cost`, `/approvals`, `/help` của Codex, `/plan`, `/compact`, `/review` của agy) | Đã sửa |

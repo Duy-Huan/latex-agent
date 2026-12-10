@@ -39,7 +39,10 @@ AGENT_SKILLS: dict[str, tuple[str, str]] = {
         "refuses to push with conflicts or without a passed review.",
         "Before pushing or syncing to GitHub or Overleaf, and before submitting.",
     ),
-    "ask": ("Answers a question about the paper without changing any file.", "To only ask."),
+    "leafgit-ask": (
+        "Answers a question about the paper without changing any file.",
+        "To only ask.",
+    ),
 }
 
 PAPER_SKILLS: dict[str, tuple[str, str]] = {
