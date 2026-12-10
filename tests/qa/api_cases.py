@@ -13,6 +13,7 @@ from dataclasses import asdict
 from pathlib import Path
 from typing import Any
 
+import fake_code_server
 import httpx
 import sandbox
 from cli_cases import NO, OK, Result, free_port
@@ -641,6 +642,34 @@ def cases(api: Api, paper: Path) -> None:
     g("GET", "/api/hosts/ghost/login/overleaf", NO)
     g("DELETE", "/api/hosts/pc")
     g("DELETE", "/api/hosts/ghost", NO)
+
+    # VS Code under /vscode/ (a fake code-server: no download here)
+    g("GET", "/api/vscode/server")
+    g("POST", "/api/vscode/start", NO, name="not installed")
+    g("GET", "/vscode/", NO, name="not running")
+    fake_code_server.plant(api.base / "app")
+    g("POST", "/api/vscode/start")
+    g("GET", "/vscode?folder=x", status=307)
+    for method in ("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"):
+        g(method, "/vscode/echo?token=zzz")
+    g("POST", "/vscode/echo", NO, headers={"origin": "http://evil.example"})
+    ws = api.url.replace("http://", "ws://")
+    with ws_connect(f"{ws}/vscode/ws", origin=api.url, proxy=None) as socket:  # type: ignore[arg-type]
+        hello_ws = socket.recv(timeout=10)
+        socket.send("ping")
+        api.check(
+            "WS /vscode/{path:path}",
+            "echo",
+            socket.recv(timeout=10) == "ping",
+            detail=str(hello_ws),
+        )
+    try:
+        with ws_connect(f"{ws}/vscode/ws", origin="http://evil.example", proxy=None) as bad:  # type: ignore[arg-type]
+            bad.recv(timeout=5)
+        refused = False
+    except Exception:
+        refused = True
+    api.check("WS /vscode/{path:path}", "another site's page", refused, NO)
 
     # The MCP transports
     hello = {

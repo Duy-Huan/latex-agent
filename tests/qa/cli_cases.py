@@ -15,6 +15,7 @@ import urllib.request
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
+import fake_code_server
 import sandbox
 import typer
 from sandbox import OL_ID, git, make_paper
@@ -491,6 +492,17 @@ def run_matrix(base: Path) -> list[Result]:
             cli.check("mcp", name, proc.poll() is None, path, "server exited")
         proc.kill()
         proc.wait(10)
+
+    # VS Code: nothing is downloaded without a person, and the sandbox has no network
+    c("vscode status", [], says="Not installed")
+    c("vscode install", [], NO, "terminal")
+    c("vscode install", [], NO, answer="n", name="lgit vscode install <declined>")
+    c("vscode install", [], NO, "download", answer="y", name="lgit vscode install <no network>")
+    fake_code_server.plant(base / "app")
+    c("vscode install", [], says="already installed")
+    c("vscode status", [], says="Not running")
+    c("vscode remove", [], NO, "terminal")
+    c("vscode remove", [], says="Removed", answer="y")
 
     # Removal
     c("project remove", ["second"])

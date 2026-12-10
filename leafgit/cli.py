@@ -22,6 +22,7 @@ from typer.core import TyperGroup
 
 from leafgit.cli_issues import issue_app
 from leafgit.cli_new import new_cmd
+from leafgit.cli_vscode import vscode_app
 from leafgit.compiler import LatexCompiler
 from leafgit.event_bus import EventBus, SyncEvent
 from leafgit.fsutil import atomic_write_text
@@ -119,6 +120,7 @@ app.add_typer(orca_app, name="orca")
 serve_app = typer.Typer(help="On the PC: let a laptop work here over SSH.", no_args_is_help=True)
 app.add_typer(serve_app, name="serve")
 app.add_typer(issue_app, name="issue")
+app.add_typer(vscode_app, name="vscode")
 
 
 class _ConnectGroup(TyperGroup):

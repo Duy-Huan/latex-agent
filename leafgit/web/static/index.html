@@ -399,6 +399,7 @@
   <nav id="layoutRail" aria-label="Main navigation">
     <button id="tabBtnIde" type="button" onclick="switchTab('ide')" class="layout-rail-btn layout-active" title="IDE (editor + PDF)" aria-label="IDE"><svg class="w-[18px] h-[18px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 6l-5 6 5 6M16 6l5 6-5 6M14 4l-4 16"/></svg></button>
     <button id="tabBtnSync" type="button" onclick="switchTab('sync')" class="layout-rail-btn" title="Git &amp; Sync" aria-label="Git and Sync"><svg class="w-[18px] h-[18px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8h12l-3-3M20 16H8l3 3"/></svg></button>
+    <button id="tabBtnVscode" type="button" onclick="switchTab('vscode')" class="layout-rail-btn" title="VS Code (on the active paper)" aria-label="VS Code"><svg class="w-[18px] h-[18px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 3l5 2v14l-5 2L4 10M16 3L4 14M16 3v18"/></svg></button>
     <div class="layout-group">
       <button id="layoutGroup-research" type="button" onclick="layoutToggleGroup('research')" class="layout-rail-btn" title="Research: References, NotebookLM" aria-label="Research: References, NotebookLM" aria-haspopup="true"><svg class="w-[18px] h-[18px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5a1 1 0 0 1 1-1h5a2 2 0 0 1 2 2v14a2 2 0 0 0-2-2H4zM20 5a1 1 0 0 0-1-1h-5a2 2 0 0 0-2 2v14a2 2 0 0 1 2-2h6z"/></svg></button>
       <div class="layout-flyout hidden" data-layout-flyout="research" data-layout-group="research">
@@ -1136,14 +1137,15 @@
       <ol class="list-decimal list-inside text-xs text-slate-300 space-y-1">
         <li>Download the package: <a id="gitsyncVscodeDownload" href="/api/vscode/extension.vsix" download class="text-emerald-400 hover:underline">leafgit.vsix</a></li>
         <li>Install it: <code id="gitsyncVscodeInstall" class="bg-slate-950 border border-slate-800 rounded px-1.5 py-0.5 font-mono">code --install-extension leafgit.vsix</code></li>
-        <li>Open the project: <a id="gitsyncVscodeOpen" href="#" class="text-emerald-400 hover:underline">open in VS Code</a> <span class="text-slate-500">(sets the server address <code id="gitsyncVscodeServer" class="font-mono"></code>; if this server asks for a token, run “LeafGit: Set server token” in VS Code)</span></li>
+        <li id="gitsyncVscodeOpenStep">Open the paper: <a id="gitsyncVscodeOpen" href="#" class="text-emerald-400 hover:underline">open in VS Code</a> <span class="text-slate-500">(a new window on <code id="gitsyncVscodePath" class="font-mono"></code>)</span></li>
+        <li>Point the extension at this server: <a id="gitsyncVscodeConnect" href="#" class="text-emerald-400 hover:underline">set server address</a> <span class="text-slate-500">(<code id="gitsyncVscodeServer" class="font-mono"></code>; if this server asks for a token, run “LeafGit: Set server token” in VS Code)</span></li>
       </ol>
     </div>
     <script>
       (async () => {
         const server = location.origin;
         document.getElementById('gitsyncVscodeServer').textContent = server;
-        document.getElementById('gitsyncVscodeOpen').href = 'vscode://leafgit.leafgit/open?server=' + encodeURIComponent(server);
+        document.getElementById('gitsyncVscodeConnect').href = 'vscode://leafgit.leafgit/open?server=' + encodeURIComponent(server);
         const res = await fetch('/api/vscode/info').catch(() => null);
         if (!res || !res.ok) {
           document.getElementById('gitsyncVscodeVersion').textContent = 'Package not available on this install';
@@ -1156,6 +1158,129 @@
       })();
     </script>
   </main>
+
+  <!-- vscode: code-server on the active paper's folder -->
+  <main id="tabVscode" class="hidden flex-1 min-h-0 flex flex-col bg-slate-950">
+    <div class="flex items-center gap-2 px-3 py-1 border-b border-slate-800 text-xs text-slate-400">
+      <span id="vscodeFolder" class="min-w-0 truncate font-mono"></span>
+      <span class="hidden md:inline shrink-0 ml-auto text-slate-500">LaTeX Workshop builds after you trust the folder in VS Code</span>
+      <button id="vscodeReload" type="button" onclick="reloadVscode()" class="ml-auto md:ml-0 shrink-0 px-2 py-0.5 rounded border border-slate-700 hover:text-slate-100">Reload</button>
+    </div>
+    <div id="vscodeNotice" class="hidden p-6 text-sm text-slate-300 space-y-3 max-w-2xl">
+      <p id="vscodeMessage"></p>
+      <pre id="vscodeCommand" class="hidden bg-slate-900 border border-slate-800 rounded-lg px-3 py-2 font-mono text-emerald-300 select-all"></pre>
+      <button type="button" onclick="openVscodeTab()" class="px-3 py-1 rounded-lg border border-slate-700 hover:bg-slate-800 text-xs">Check again</button>
+    </div>
+    <iframe id="vscodeFrame" title="VS Code" class="hidden flex-1 w-full border-0" allow="clipboard-read; clipboard-write"></iframe>
+  </main>
+  <script>
+    // VS Code works on the files on disk. While its tab is open the IDE editor holds no file
+    // (`currentFile` is null), so Compile, Replace or auto-compile cannot write an old text over
+    // what was changed there. `vscodeLeft` names the file to take back.
+    let vscodeLeft = null;
+
+    function vscodeNotice(message, command) {
+      document.getElementById('vscodeMessage').textContent = message;
+      const pre = document.getElementById('vscodeCommand');
+      pre.textContent = command || '';
+      pre.classList.toggle('hidden', !command);
+      document.getElementById('vscodeNotice').classList.remove('hidden');
+      document.getElementById('vscodeFrame').classList.add('hidden');
+    }
+
+    async function openVscodeTab() {
+      releaseIdeFile();
+      const status = await fetch('/api/vscode/server').then(r => r.ok ? r.json() : null).catch(() => null);
+      if (!status) return vscodeNotice('The LeafGit server cannot be reached.');
+      if (!status.installed) {
+        const onServer = hostsData && hostsData.here !== 'local';
+        return vscodeNotice(
+          `VS Code is not installed. Run this in a terminal on ${onServer ? `the server "${hostsData.here}"` : 'this machine'} (it asks before it downloads anything):`,
+          status.command);
+      }
+      const res = await fetch('/api/vscode/start', { method: 'POST' }).catch(() => null);
+      const data = res ? await res.json().catch(() => ({})) : {};
+      if (!res || !res.ok) return vscodeNotice(data.detail || 'VS Code did not start.');
+      document.getElementById('vscodeFolder').textContent = data.folder;
+      document.getElementById('vscodeNotice').classList.add('hidden');
+      const frame = document.getElementById('vscodeFrame');
+      frame.classList.remove('hidden');
+      // Reloading VS Code is slow: only when the paper changed.
+      if (frame.dataset.folder !== data.folder) {
+        frame.dataset.folder = data.folder;
+        frame.src = `/vscode/?folder=${encodeURIComponent(data.folder)}`;
+      }
+    }
+
+    function reloadVscode() {
+      delete document.getElementById('vscodeFrame').dataset.folder;
+      openVscodeTab();
+    }
+
+    function vscodeProjectChanged() {
+      vscodeLeft = null;
+      updateVscodeLinks();
+      if (!document.getElementById('tabVscode').classList.contains('hidden')) openVscodeTab();
+    }
+
+    async function diskText(path) {
+      const res = await fetch(`/api/files/content?path=${encodeURIComponent(path)}`).catch(() => null);
+      return res && res.ok ? (await res.json()).content : null;
+    }
+
+    const vscodeShown = () => !document.getElementById('tabVscode').classList.contains('hidden');
+    const sameLines = (a, b) => (a || '').replace(/\r\n/g, '\n') === (b || '').replace(/\r\n/g, '\n');
+
+    async function releaseIdeFile() {
+      if (!currentFile || vscodeLeft) return;
+      const left = { file: currentFile };
+      vscodeLeft = left;
+      const text = window.getEditorValue();
+      const disk = await diskText(left.file);
+      if (vscodeLeft !== left) return;
+      // Typing that was never saved goes to disk first, so VS Code shows it.
+      if (disk !== null && !sameLines(disk, text) && !sameLines(text, window.ideBaseline)) {
+        const res = await fetch('/api/files/content', {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ path: left.file, content: text }),
+        }).catch(() => null);
+        if (!res || !res.ok) {
+          vscodeLeft = null;
+          return showToast(`Could not save ${left.file}; save it before editing it in VS Code`, true);
+        }
+        window.ideBaseline = text;
+      }
+      currentFile = null;
+    }
+
+    async function leaveVscodeTab() {
+      const left = vscodeLeft;
+      vscodeLeft = null;
+      if (left && !currentFile) {
+        const disk = await diskText(left.file);
+        if (disk !== null && !currentFile) {
+          // Unchanged text stays in place, with its cursor and undo history.
+          if (sameLines(disk, window.getEditorValue())) currentFile = left.file;
+          else await openFile(left.file);
+        }
+      }
+      loadFiles();
+    }
+
+    // The desktop VS Code must open the paper's folder, not whatever window it has in front.
+    async function updateVscodeLinks() {
+      const link = document.getElementById('gitsyncVscodeOpen');
+      const data = await fetch('/api/projects').then(r => r.ok ? r.json() : null).catch(() => null);
+      const paper = data && data.projects.find(p => p.name === data.active_project);
+      // Through a server's relay the folder is on that machine, not on this one.
+      const remote = hostsData && hostsData.here !== 'local';
+      document.getElementById('gitsyncVscodeOpenStep').classList.toggle('hidden', !paper || Boolean(remote));
+      if (!paper) return;
+      link.href = `vscode://file${paper.local_path.split('/').map(encodeURIComponent).join('/')}/?windowId=_blank`;
+      document.getElementById('gitsyncVscodePath').textContent = paper.local_path;
+    }
+  </script>
 
   <!-- TAB 3: MCP Server Inspector & Interactive Playground -->
   <main id="tabMcp" class="hidden flex-1 overflow-y-auto p-6 space-y-6 bg-slate-950">
@@ -2164,9 +2289,11 @@
     };
 
     function switchTab(tab) {
+      const wasVscode = vscodeShown();
       const tabs = {
         ide: 'tabIde',
         sync: 'tabSync',
+        vscode: 'tabVscode',
         mcp: 'tabMcp',
         bib: 'tabBib',
         agents: 'tabAgents',
@@ -2178,6 +2305,7 @@
       const btns = {
         ide: 'tabBtnIde',
         sync: 'tabBtnSync',
+        vscode: 'tabBtnVscode',
         mcp: 'tabBtnMcp',
         bib: 'tabBtnBib',
         agents: 'tabBtnAgents',
@@ -2192,7 +2320,10 @@
         document.getElementById(btns[key]).classList.toggle('layout-active', active);
       }
       layoutSyncGroups();
+      if (tab === 'vscode') openVscodeTab();
+      else if (wasVscode) leaveVscodeTab();
       if (tab === 'sync') {
+        updateVscodeLinks();
         loadGitStatus();
         refreshHostBridgeStatus();
       }
@@ -2267,6 +2398,7 @@
       { label: 'Compile Active Paper (Ctrl+S)', group: 'Build', run: () => saveAndCompile() },
       { label: 'Run 3-Way Git <-> Overleaf Sync', group: 'Sync', run: () => run3WaySync(false) },
       { label: 'Switch to LaTeX IDE', group: 'Nav', run: () => switchTab('ide') },
+      { label: 'Switch to VS Code', group: 'Nav', run: () => switchTab('vscode') },
       { label: 'Switch to AI Sessions (Claude / Antigravity / Codex)', group: 'Nav', run: () => switchTab('agents') },
       { label: 'Switch to PaperOrchestra, Skills & Reviews', group: 'Nav', run: () => switchTab('orchestra') },
       { label: 'Switch to Revision Tickets (Issues)', group: 'Nav', run: () => switchTab('issues') },
@@ -2375,6 +2507,7 @@
       await loadFiles();
       await loadGitStatus();
       await refreshPdf();
+      vscodeProjectChanged();
       showToast(`Switched to ${name}`);
     }
 
@@ -2721,7 +2854,7 @@
       }
       treeData = await res.json();
       renderTree();
-      if (!currentFile && treeData.main_tex) openFile(treeData.main_tex);
+      if (!currentFile && treeData.main_tex && !vscodeShown()) openFile(treeData.main_tex);
     }
 
     function renderTree() {
@@ -2949,6 +3082,7 @@
       const data = await res.json();
       currentFile = path;
       document.getElementById('currentFileLabel').textContent = path;
+      window.ideBaseline = data.content;
       window.setEditorValue(data.content);
       loadFiles();
       loadIdeLiveDiff();
@@ -2963,6 +3097,7 @@
           body: JSON.stringify({ path: currentFile, content: window.getEditorValue() }),
         });
         if (!saveRes.ok) return showToast('Failed to save file', true);
+        window.ideBaseline = window.getEditorValue();
         loadIdeLiveDiff();
       }
       document.getElementById('compileStatusLabel').textContent = fromScratch ? 'Compiling from scratch...' : 'Compiling...';
@@ -7187,6 +7322,7 @@
       ws.onmessage = (msg) => {
         const ev = JSON.parse(msg.data);
         appendEvent(ev);
+        if (ev.event_type === 'project_switched') vscodeProjectChanged();
         if (['scoped_edit_ready', 'scoped_edit_answered', 'scoped_edit_failed'].includes(ev.event_type) && ev.payload) {
           renderInlineAiDiff(ev.payload);
           loadAgentProcesses();

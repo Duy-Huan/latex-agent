@@ -458,6 +458,7 @@ def create_app(config_dir: Path | None = None, auth_token: str | None = None) ->
     from leafgit.web.new_routes import new_router
     from leafgit.web.pty_manager import PtyManager
     from leafgit.web.scm_routes import scm_router
+    from leafgit.web.vscode_routes import vscode_router
 
     mcp_http = create_mcp_http_manager()
 
@@ -466,6 +467,7 @@ def create_app(config_dir: Path | None = None, auth_token: str | None = None) ->
         async with mcp_http.run():
             yield
         pty_manager.detach_all()  # tmux sessions go on for the next server
+        stop_vscode()  # not tmux: code-server stops with the server that started it
 
     agent_tasks: set[asyncio.Task[None]] = set()
     agent_locks: dict[str, asyncio.Lock] = {}
@@ -511,7 +513,7 @@ def create_app(config_dir: Path | None = None, auth_token: str | None = None) ->
         if request.method not in _SAFE_METHODS and not _same_origin(request.headers):
             return JSONResponse(status_code=403, content={"detail": "Cross-origin request."})
         path = request.url.path
-        protected = path == "/mcp" or path.startswith(("/api/", "/mcp/"))
+        protected = path in ("/mcp", "/vscode") or path.startswith(("/api/", "/mcp/", "/vscode/"))
         if resolved_token and protected:
             bearer = request.headers.get("authorization", "")
             header_tok = request.headers.get("x-leafgit-token", "")
@@ -583,6 +585,9 @@ def create_app(config_dir: Path | None = None, auth_token: str | None = None) ->
     fastapi_app.include_router(new_router(config_dir))
     fastapi_app.include_router(issues_router(_active_project))
     fastapi_app.include_router(scm_router(_active_project))
+    # VS Code (code-server) under /vscode/: a full shell, so the same checks as /ws.
+    vscode_proxy, stop_vscode = vscode_router(_active_project, _websocket_allowed)
+    fastapi_app.include_router(vscode_proxy)
 
     @fastapi_app.get("/api/projects")
     def list_projects() -> dict[str, Any]:

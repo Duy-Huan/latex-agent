@@ -256,6 +256,7 @@ class UI:
         self.true(
             "document.getElementById('currentFileLabel').textContent !== 'No file selected'", 20
         )
+        self.true("Boolean(window.cmView)", 30)  # the editor's modules come from a CDN
         self.page.wait_for_timeout(500)
         self.toast_mark = 0  # a reload empties the page's toast record
         self.js("window.__toasts.push('')")
@@ -264,7 +265,8 @@ class UI:
         """The tab and the settings section that are open, as buttons that lead back there."""
         return self.js(
             """() => { const shown = el => el && !el.classList.contains('hidden');
-            const tab = ['Sync','Mcp','Bib','Agents','Orchestra','NotebookLM','Memory','Issues']
+            const tab = ['Sync','Vscode','Mcp','Bib','Agents',
+              'Orchestra','NotebookLM','Memory','Issues']
               .find(name => shown(document.getElementById('tab' + name)));
             const out = tab ? ['#tabBtn' + tab] : [];
             if (shown(document.getElementById('authModal'))) {
