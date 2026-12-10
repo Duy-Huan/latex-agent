@@ -7,9 +7,9 @@
 3. **Web IDE & Sync Dashboard (`FastAPI` + `WebSocket`, 7 Tabs)**: LaTeX IDE + live PDF preview, 3-Way Git & Overleaf Sync Monitor, MCP Playground, Visual Reference Manager (Google/Semantic Scholar), AI Sessions & Live Model Pool, PaperOrchestra / Skills / Reviewer Revision Matrix, and NotebookLM 3-Pane Studio.
 
 > **Documentation:**
-> - System architecture (Vietnamese): [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md)
-> - Full User Guide (Vietnamese, with screenshots & CLI reference): [`docs/USER_GUIDE.md`](docs/USER_GUIDE.md)
-> - Standard Paper & Thesis Repository Layout (Vietnamese): [`docs/PROJECT_LAYOUT.md`](docs/PROJECT_LAYOUT.md)
+> - System architecture: [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md)
+> - Full User Guide (with screenshots & CLI reference): [`docs/USER_GUIDE.md`](docs/USER_GUIDE.md)
+> - Standard Paper & Thesis Repository Layout: [`docs/PROJECT_LAYOUT.md`](docs/PROJECT_LAYOUT.md)
 > - Instructions for AI agents writing papers: [`AGENT.md`](AGENT.md)
 
 ---

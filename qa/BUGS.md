@@ -1,84 +1,90 @@
-# Lỗi tìm thấy bằng QA
+# Bugs found by QA
 
 
-Mức: A = mất dữ liệu hoặc lỗ hổng, B = tính năng hỏng, C = khó hiểu hoặc hiển thị. Đã sửa nghĩa là sửa trong 1.9.0 kèm test, **chưa** kiểm lại trên bản cài.
+Severity: A = data loss or security hole, B = broken feature, C = confusing or display. Fixed means fixed in 1.9.0 with a test, **not yet** re-checked on the installed package.
 
-### 4.1. Đã sửa
+### 4.1. Fixed
 
-| Mã | Ca | Mức | Mô tả | Trạng thái |
+| Code | Case | Severity | Description | Status |
 |---|---|---|---|---|
-| Q01 | W02 | A | Nội dung repo (commit message, tên file, nhánh, phản hồi review) được chèn thẳng vào HTML của Web IDE, nơi có terminal | Đã sửa |
-| Q02 | M01 | A | MCP ghi được vào `.git/` (hooks), `.claude/`, `.leafgit/` | Đã sửa |
-| Q03 | T01 | A | Lưu được URL `javascript:` làm link phiên remote | Đã sửa |
-| Q04 | F05 | A | Thay thế toàn bộ bằng mẫu khớp chuỗi rỗng (regex như `x*`, hoặc gọi API với ô tìm rỗng) làm hỏng file | Đã sửa |
-| Q05 | O01 | A | Đăng ký hình, ghim file trỏ ra ngoài repo | Đã sửa |
-| Q06 | V01 | B | Từ chối một sửa đổi đã áp dụng được ghi là "rejected" dù file đã đổi; áp dụng lần hai báo sai lý do | Đã sửa |
-| Q07 | C01 | B | Tiêu đề và TikZ tiếng Việt không biên dịch được | Đã sửa |
-| Q08 | M01 | B | `switch_project` báo lỗi / HTTP 500 | Đã sửa |
-| Q09 | M01 | B | Không có tool liệt kê file | Đã sửa (`list_project_files`) |
-| Q10 | N01 | B | Thông báo chỉ tới tool không tồn tại (`notebooklm_bind`) | Đã sửa |
-| Q11 | A02 | B | Lỗi đăng nhập bảo chạy lệnh không có trên PATH, in JSON thô | Đã sửa |
-| Q12 | B01 | B | Bị giới hạn mà không báo (Semantic Scholar 429, trang xác minh của Google Scholar báo "không tìm thấy") | Đã sửa |
-| Q13 | B01 | B | Thiếu `.bib` mà báo mọi trích dẫn hợp lệ; tạo `bib_knowledge.json` rỗng | Đã sửa |
-| Q14 | C01 | B | Engine sai gây traceback / HTTP 500; auto-fix phản biện HTTP 500 | Đã sửa |
-| Q15 | V01 | B | Nhận xét lưu không có đuôi `.md` thì không hiện | Đã sửa |
-| Q16 | P01 | B | Nhận thư mục project không tồn tại; chu kỳ daemon âm | Đã sửa |
-| Q17 | F02 | B | Web không thêm được project nếu không có Overleaf ID | Đã sửa |
-| Q18 | S01 | C | Cổng bị chương trình không phải web chiếm thì báo lỗi chung chung; `up --port 0` gây hiểu nhầm | Đã sửa |
-| Q19 | I02 | C | Cảnh báo pydantic trong log server | Đã sửa |
-| Q20 | G01 | C | Merge nhánh không tồn tại báo "xung đột" | Đã sửa |
-| Q21 | E01 | C | Nhận URL bridge Orca sai | Đã sửa |
-| Q22 | W01 | C | Giao diện sáng không đều | Đã sửa |
-| Q23 | W01 | C | Terminal web xuống dòng sai độ rộng | Đã sửa |
-| Q24 | W01 | C | File `.xdv` hiện trong cây file | Đã sửa |
-| Q31 | Y01 | B | File vừa kéo từ Overleaf bị gửi ngược lại: báo sai số file đã đẩy và ghi thừa lên Overleaf | Đã sửa, đã kiểm thật |
-| Q32 | N01 | B | Tài liệu đã có trong notebook bị tải lên lần nữa thành bản trùng (liên kết lại, máy thứ hai) | Đã sửa, đã kiểm thật |
-| Q33 | W01 | B | Job trong terminal web bị đứng khi không trình duyệt nào kết nối và job in nhiều | Sửa trong 1.10.0 (**1.9.0 chưa có**) |
-| Q34 | N01 | B | Nhận nguồn có sẵn chỉ theo tên file nên có thể âm thầm bỏ qua file khác nội dung (agent nhánh main tìm ra) | Sửa trong 1.10.0 (**1.9.0 chưa có**) |
-| Q35 | Y04 | C | Overleaf hỏng mà đẩy GitHub cũng lỗi thì chỉ thấy lỗi GitHub (agent nhánh main tìm ra) | Sửa trong 1.10.0 (**1.9.0 chưa có**) |
-| Q36 | W01 | C | Sau `lgit update`, Settings → Updates còn hiện bản mới nhất cũ tới 24 giờ | Sửa trong 1.10.0, tìm thấy trên bản cài 1.9.0 |
-| Q37 | G02 | C | `dnf remove` để lại bytecode trong `/usr/lib/leafgit` khi LeafGit từng chạy bằng root | Sửa trong 1.10.0, CI kiểm |
-| Q38 | W01 | C | Lệnh gọi sang host hỏng khi đứng ở thư mục chỉ toolbox có | Sửa trong 1.10.0 |
-| Q39 | Y01 | B | Thư mục `.agents/` của repo bị đồng bộ lên Overleaf, đồng tác giả đọc được ghi chú của agent | Sửa trong 1.10.0 |
-| Q40 | W01 | B | Cookie Overleaf đi qua tham số dòng lệnh khi đăng nhập, user khác trên máy đọc được | Sửa trong 1.10.0 |
-| Q41 | G02 | A | Cập nhật plugin chạy mã vừa tải trước khi hỏi, kể cả khi trả lời "no", ngay sau sudo (agent nhánh main tìm ra) | Sửa trong 1.10.0 |
-| Q44 | B | Ghi file qua `/api/file` mất dữ liệu: route không tồn tại, Web UI báo lưu thành công | Đã sửa trên `dev` |
-| Q45 | C | Mục "Open Live Model Pool" trong palette không làm gì (mã chết) | Đã gỡ trên `dev` |
-| Q46 | C | Nén phiên chat xóa các file đã ghim | Đã sửa trên `dev` |
-| Q47 | C | `bib normalize` với file không có trả 500 | Đã sửa trên `dev` (502/404 rõ ràng) |
-| Q48 | B | Công cụ MCP ghi được vào cấu hình LeafGit nằm trong bài | Đã sửa trên `dev` |
-| Q49 | C | Ngắt kết nối MCP SSE giữa chừng in traceback | Đã sửa trên `dev` |
-| Q50 | B | Terminal web: sau khi đổi qua lại claude/agy/codex/shell, mỗi phím gõ bị gửi nhiều lần | Đã sửa trên `dev` |
-| Q51 | C | Chọn file `.bib` rỗng vẫn giữ mục cũ được chọn (Delete/Sync tác động nhầm) | Đã sửa trên `dev` |
-| Q52 | B | Commit trong lúc Web UI làm mới trạng thái báo `index.lock` (git status giữ khóa) | Đã sửa trên `dev` (`--no-optional-locks`) |
-| Q53 | B | Thiếu nút commit riêng và push trên Web UI, thiếu `lgit git commit/push` | Đã thêm trên `dev` |
-| Q54 | C | `/api/git/commit` mặc định `push=true` | Đổi mặc định thành `false` trong 1.12.0 |
-| Q55 | C | `/ws/pty` có nhánh thoát không thể xảy ra (`stop_event`) | Đã gỡ trong 1.12.1 |
-| Q56 | B | Hỏi lại một câu đã hỏi trong NotebookLM thì chat không hiện gì mới: câu trả lời lấy từ bộ nhớ đệm nằm ở chỗ cũ, giao diện bỏ bong bóng chờ vì thấy câu đó "đã có", nên trông như chat không gửi được (hay gặp nhất với "hi" ngay sau khi mở lại) | Sửa trên `dev` (câu trả lời đệm chuyển xuống cuối lịch sử với timestamp mới; giao diện chỉ bỏ bong bóng khi đúng bản ghi đó đã hiện) |
-| Q57 | B | Gõ hoặc chọn `/remote-control`, `/leafgit-remote`, `/compact`... trong khung chat: agent chạy không có terminal (`claude -p`) nên lệnh không có tác dụng và model trả lời "chưa cài lệnh" (menu `/` còn mời chọn chúng) | Sửa trên `dev` (chat từ chối kèm hướng dẫn dùng CLI Terminal; menu chỉ cho biết lệnh chạy ở terminal) |
-| Q58 | B | Trên điện thoại (390 px) tab Sessions xếp ba cột ngang: danh sách 288 px, chat còn khoảng 60 px và ngăn terminal 375 px nằm ngoài màn hình, nên không chat được; tab Issues cũng tràn. Sửa: dưới 768 px các khung xếp dọc (CSS trong `index.html`); ca UI "on a phone the chat has room" trong flow `session_list`. Tìm thấy khi chụp ảnh điện thoại sau khi phát hành 1.14.0 (chưa có trong bản phát hành). |
-| Q59 | A | Dự án có `.gitignore` đời cũ (không có `/build/`): `build/main.pdf`, `.aux`, `.log` bị bản sao lưu tự động hoặc `LeafGit: Commit all changes` commit vào repo. Tìm thấy khi thử lệnh Commit của extension trong VS Code thật. Sửa: `build/` tự ghi `build/.gitignore` (`*`) khi biên dịch; test `test_build_folder_ignores_itself_in_git`. |
+| Q01 | W02 | A | Repo content (commit message, file names, branches, review responses) was inserted straight into the HTML of the Web IDE, which has a terminal | Fixed |
+| Q02 | M01 | A | MCP could write into `.git/` (hooks), `.claude/`, `.leafgit/` | Fixed |
+| Q03 | T01 | A | A `javascript:` URL could be saved as a remote session link | Fixed |
+| Q04 | F05 | A | Replace all with a pattern matching the empty string (a regex like `x*`, or calling the API with an empty search) corrupted files | Fixed |
+| Q05 | O01 | A | Registering a figure or pinning a file could point outside the repo | Fixed |
+| Q06 | V01 | B | Rejecting an already applied change was recorded as "rejected" although the file had changed; applying twice reported the wrong reason | Fixed |
+| Q07 | C01 | B | Vietnamese titles and TikZ did not compile | Fixed |
+| Q08 | M01 | B | `switch_project` reported an error / HTTP 500 | Fixed |
+| Q09 | M01 | B | There was no tool that lists files | Fixed (`list_project_files`) |
+| Q10 | N01 | B | A message pointed to a tool that does not exist (`notebooklm_bind`) | Fixed |
+| Q11 | A02 | B | A sign-in error told you to run a command that is not on PATH and printed raw JSON | Fixed |
+| Q12 | B01 | B | Rate limiting went unreported (Semantic Scholar 429, Google Scholar's verification page reported "not found") | Fixed |
+| Q13 | B01 | B | A missing `.bib` reported every citation as valid; an empty `bib_knowledge.json` was created | Fixed |
+| Q14 | C01 | B | A wrong engine caused a traceback / HTTP 500; review auto-fix HTTP 500 | Fixed |
+| Q15 | V01 | B | A review saved without the `.md` suffix did not show | Fixed |
+| Q16 | P01 | B | A project folder that does not exist was accepted; negative daemon interval | Fixed |
+| Q17 | F02 | B | The web could not add a project without an Overleaf ID | Fixed |
+| Q18 | S01 | C | A port taken by a non-web program gave a generic error; `up --port 0` was misleading | Fixed |
+| Q19 | I02 | C | A pydantic warning in the server log | Fixed |
+| Q20 | G01 | C | Merging a branch that does not exist reported a "conflict" | Fixed |
+| Q21 | E01 | C | A wrong Orca bridge URL was accepted | Fixed |
+| Q22 | W01 | C | The light theme was uneven | Fixed |
+| Q23 | W01 | C | The web terminal wrapped lines at the wrong width | Fixed |
+| Q24 | W01 | C | `.xdv` files showed in the file tree | Fixed |
+| Q31 | Y01 | B | A file just pulled from Overleaf was sent straight back: wrong count of pushed files and a needless write to Overleaf | Fixed, checked for real |
+| Q32 | N01 | B | A document already in the notebook was uploaded again as a duplicate (relinking, second machine) | Fixed, checked for real |
+| Q33 | W01 | B | A job in the web terminal froze when no browser was connected and the job printed a lot | Fixed in 1.10.0 (**not in 1.9.0**) |
+| Q34 | N01 | B | Existing sources were matched by file name only, so a file with different content could be skipped silently (found by the main-branch agent) | Fixed in 1.10.0 (**not in 1.9.0**) |
+| Q35 | Y04 | C | With Overleaf down and the GitHub push failing too, only the GitHub error was shown (found by the main-branch agent) | Fixed in 1.10.0 (**not in 1.9.0**) |
+| Q36 | W01 | C | After `lgit update`, Settings → Updates still showed the old latest version for up to 24 hours | Fixed in 1.10.0, found on the installed 1.9.0 |
+| Q37 | G02 | C | `dnf remove` left bytecode in `/usr/lib/leafgit` when LeafGit had run as root | Fixed in 1.10.0, checked by CI |
+| Q38 | W01 | C | Commands calling the host failed when run from a folder that only exists in the toolbox | Fixed in 1.10.0 |
+| Q39 | Y01 | B | The repo's `.agents/` folder was synced to Overleaf, where co-authors could read the agent's notes | Fixed in 1.10.0 |
+| Q40 | W01 | B | The Overleaf cookie passed as a command-line argument at sign-in, readable by other users on the machine | Fixed in 1.10.0 |
+| Q41 | G02 | A | Plugin update ran the freshly downloaded code before asking, even when answered "no", right after sudo (found by the main-branch agent) | Fixed in 1.10.0 |
+| Q44 | B | Writing a file through `/api/file` lost data: the route did not exist and the Web UI reported a successful save | Fixed on `dev` |
+| Q45 | C | The "Open Live Model Pool" palette item did nothing (dead code) | Removed on `dev` |
+| Q46 | C | Compacting a chat session removed the pinned files | Fixed on `dev` |
+| Q47 | C | `bib normalize` on a missing file returned 500 | Fixed on `dev` (a clear 502/404) |
+| Q48 | B | MCP tools could write into LeafGit configuration located inside the paper | Fixed on `dev` |
+| Q49 | C | Disconnecting MCP SSE midway printed a traceback | Fixed on `dev` |
+| Q50 | B | Web terminal: after switching back and forth between claude/agy/codex/shell, every keystroke was sent several times | Fixed on `dev` |
+| Q51 | C | Choosing an empty `.bib` file kept the old entry selected (Delete/Sync acted on the wrong one) | Fixed on `dev` |
+| Q52 | B | Committing while the Web UI refreshed the status reported `index.lock` (git status held the lock) | Fixed on `dev` (`--no-optional-locks`) |
+| Q53 | B | The Web UI had no separate commit and push buttons, and `lgit git commit/push` was missing | Added on `dev` |
+| Q54 | C | `/api/git/commit` defaulted to `push=true` | Default changed to `false` in 1.12.0 |
+| Q55 | C | `/ws/pty` had an exit branch that could never happen (`stop_event`) | Removed in 1.12.1 |
+| Q56 | B | Asking NotebookLM a question already asked showed nothing new in the chat: the cached answer stayed in its old place and the interface removed the waiting bubble because it saw the answer "already there", so it looked as if the chat could not send (most often with "hi" right after reopening) | Fixed on `dev` (a cached answer moves to the end of the history with a new timestamp; the interface removes the bubble only once that exact record is shown) |
+| Q57 | B | Typing or picking `/remote-control`, `/leafgit-remote`, `/compact`... in the chat pane: the agent runs without a terminal (`claude -p`), so the command had no effect and the model answered "command not installed" (the `/` menu even offered them) | Fixed on `dev` (the chat refuses with a pointer to the CLI Terminal; the menu says the command runs in the terminal) |
+| Q58 | B | On a phone (390 px) the Sessions tab laid out three columns side by side: a 288 px list, about 60 px left for the chat and the 375 px terminal drawer off screen, so chatting was impossible; the Issues tab overflowed too. Fix: below 768 px the panes stack vertically (CSS in `index.html`); UI case "on a phone the chat has room" in the `session_list` flow. Found while taking phone screenshots after the 1.14.0 release (not in a release yet). |
+| Q59 | A | A project with an old-style `.gitignore` (no `/build/`): `build/main.pdf`, `.aux`, `.log` were committed into the repo by the auto-backup or `LeafGit: Commit all changes`. Found while trying the extension's Commit command in a real VS Code. Fix: `build/` writes its own `build/.gitignore` (`*`) when compiling; test `test_build_folder_ignores_itself_in_git`. |
 
-### 4.2. Còn mở
+### 4.2. Still open
 
-| Mã | Ca | Mức | Mô tả |
+| Code | Case | Severity | Description |
 |---|---|---|---|
-| Q25 | M01 | C | `grep_project`: cột tính theo dòng gốc, nội dung trả về đã cắt khoảng trắng |
-| Q26 | C01 | C | `raw_log_excerpt` có thể bắt đầu giữa từ |
-| Q27 | B01 | C | `list_references` trả `raw_bibtex` đã định dạng lại |
-| Q28 | M01 | C | Một số mô tả tool khó hiểu; chưa có tool liệt kê review và sửa theo vùng chọn |
-| Q29 | M01 | C | MCP `serverInfo.version` là version của thư viện, không phải của LeafGit |
-| Q30 | W01 | C | Còn mã JavaScript không dùng (model pool, ghim ngữ cảnh) |
+| Q25 | M01 | C | `grep_project`: the column is counted on the original line, but the returned content is whitespace-trimmed |
+| Q26 | C01 | C | `raw_log_excerpt` can start in the middle of a word |
+| Q27 | B01 | C | `list_references` returns a reformatted `raw_bibtex` |
+| Q28 | M01 | C | Some tool descriptions are hard to understand; there is no tool for listing reviews and selection edits yet |
+| Q29 | M01 | C | MCP `serverInfo.version` is the library's version, not LeafGit's |
+| Q30 | W01 | C | Unused JavaScript remains (model pool, context pins) |
 
-## Chat và CLI Terminal (nhánh `Duy-Huan/w-remote`, chưa phát hành)
+## Chat and CLI Terminal (branch `Duy-Huan/w-remote`, not released)
 
-Mức như trên. "Đã sửa" ở đây là sửa kèm test với CLI giả, chưa kiểm trên bản cài hay tài khoản thật.
+Levels as above. "Fixed" means fixed with tests against a fake CLI, not checked on an installed build or a real account.
 
-| Mã | Mức | Mô tả | Trạng thái |
+| ID | Level | Description | Status |
 |---|---|---|---|
-| RC01 | B | `/remote-control` và `/leafgit-remote` trong chat Web UI không làm gì: chat chạy CLI không có terminal | Đã sửa |
-| RC02 | B | Nút `/remote` và Connect Remote gửi `/remote-control` + `\n` vào PTY đang mở, kể cả shell hay CLI khác | Đã sửa |
-| RC03 | A | Lệnh `/...` lạ trong chat được gõ vào PTY đang mở, kể cả shell (trang không còn gửi; API `messages` với `pty_session_id` vẫn còn) | Đã sửa trên trang |
-| RC04 | B | Mỗi tin nhắn Codex là một phiên mới (không nhớ gì); id hội thoại của agy mất khi server khởi động lại | Đã sửa |
-| RC05 | C | Lượt từ hook của terminal không vào đúng chat (id có và không có dấu `-`); lượt chat bị hook ghi thành phiên thứ hai | Đã sửa |
-| RC06 | C | Menu `/` liệt kê lệnh CLI không có (`/cost`, `/approvals`, `/help` của Codex, `/plan`, `/compact`, `/review` của agy) | Đã sửa |
+| RC01 | B | `/remote-control` and `/leafgit-remote` in the Web UI chat did nothing: the chat runs the CLI without a terminal | Fixed |
+| RC02 | B | The `/remote` and Connect Remote buttons sent `/remote-control` + `\n` into whatever PTY was open, a shell or another CLI included | Fixed |
+| RC03 | A | An unknown `/...` command in the chat was typed into the open PTY, a shell included (the page no longer sends it; the `messages` API with `pty_session_id` still can) | Fixed in the page |
+| RC04 | B | Every Codex message was a new session (no memory); agy's conversation id was lost when the server restarted | Fixed |
+| RC05 | C | Turns from the terminal hook did not reach their chat (ids with and without `-`); a chat turn was recorded by the hook as a second session | Fixed |
+| RC06 | C | The `/` menu listed commands a CLI does not have (`/cost`, `/approvals`, `/help` of Codex; `/plan`, `/compact`, `/review` of agy) | Fixed |
+
+## Editor (found in 1.14.1)
+
+| ID | Level | Description | Status |
+|---|---|---|---|
+| ED01 | B | The LaTeX editor had no syntax colouring at all: the CDN loaded two copies of CodeMirror's packages | Fixed in 1.15.0 |
