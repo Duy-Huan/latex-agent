@@ -323,6 +323,31 @@ def run_matrix(base: Path) -> list[Result]:
     cli.check(
         "new", "lgit new --no-memory writes no .agents/", not (made / "bare/.agents").exists()
     )
+    # Online remotes of a new paper (fake GitHub and Overleaf; NotebookLM signed out)
+    into = ["--parent", str(made)]
+    c("new", ["on1", "--github", "create", *into], NO, "terminal")
+    internal = ["--github", "create", "--visibility", "internal"]
+    c("new", ["on2", *internal, *into], NO, "organization/name", answer="y")
+    both = ["--github", "create", "--overleaf", "create"]
+    c("new", ["on3", *both, *into], says="Overleaf: done", answer="y")
+    hidden = ["--github", "create:on4-repo", "--private"]
+    c("new", ["on4", *hidden, *into], says="private GitHub", answer="y")
+    c("new", ["on5", "--notebooklm", "create", *into], NO, "retry", answer="y")
+    c("new", [], NO, "terminal", name="lgit new (guided, no terminal)")
+    c("remotes", ["-p", "on3"], says="Overleaf: done")
+    c("remotes", ["-p", "on5", "--retry"], NO, "terminal")
+    c("remotes", ["-p", "on5", "--retry"], NO, "NotebookLM: failed", answer="y")
+    (cli.base / "notebooks" / "signed-in").touch()
+    c("remotes", ["-p", "on5", "--retry"], says="NotebookLM: done", answer="y")
+    (cli.base / "notebooks" / "signed-in").unlink()
+    c("remotes", ["-p", "on5", "--github", "matrix/ghost"], NO, answer="y")
+    c("remotes", ["-p", "ghost"], NO)
+    c("remotes visibility", ["-p", "on3"], says="PUBLIC")
+    c("remotes visibility", ["private", "-p", "on3"], NO, "terminal")
+    c("remotes visibility", ["private", "-p", "on3"], says="private", answer="y")
+    c("remotes visibility", ["private", "-p", "on3"], NO, "only a public", answer="y")
+    c("remotes visibility", ["public", "-p", "on3"], NO, "only makes")
+    c("remotes visibility", ["-p", "on1"], NO)
     c("project use", ["matrix"])
 
     # Accounts and links

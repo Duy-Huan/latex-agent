@@ -755,6 +755,33 @@ class SyncEngine:
         with self._lock():
             return self._sync_rounds(push_github)
 
+    def first_sync(self, baseline: dict[str, str] | None, push_github: bool) -> SyncReport:
+        """The sync right after linking.
+
+        `baseline` is what Overleaf held when the local copy was made from it, or when the
+        project was just created. If it still holds exactly that, the local copy wins; else
+        this is an ordinary first sync, where files that differ conflict.
+        """
+        with self._lock():
+            if baseline is not None and (
+                not self._branch_exists(OVERLEAF_BRANCH) or self._merged_base() is None
+            ):
+                self._ensure_gitignore_leafgit()
+                branch = self.git.status().branch
+                if branch in ("HEAD", OVERLEAF_BRANCH):
+                    raise GitError(f"Check out your working branch first (now on {branch}).")
+                self.git.auto_backup("pre-first-sync")
+                self._pull_snapshot(branch)
+                seen = {
+                    rel: _file_hash(Path(rel), data)
+                    for rel, data in self._seen.items()
+                    if not is_ignored_path(rel)
+                }
+                if seen == {r: d for r, d in baseline.items() if not is_ignored_path(r)}:
+                    ours = ["merge", "-s", "ours", "--no-edit", "--allow-unrelated-histories"]
+                    self.git._run([*ours, OVERLEAF_BRANCH])
+            return self._sync_rounds(push_github)
+
     def _sync_rounds(self, push_github: bool) -> SyncReport:
         """A sync under a lock the caller holds, repeated while Overleaf moves under it."""
         report = self._sync_locked(push_github, None)
