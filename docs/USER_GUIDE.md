@@ -159,6 +159,7 @@ lgit new NAME [--template article|ieee|thesis | --from-zip FILE | --from-overlea
 - **Template ZIP** (for example Overleaf's "Download source"): at most 100 MB, 300 MB unpacked and 2000 entries, with a `.tex` file at the top that has `\documentclass`. Unsafe paths and links are refused. Dot files, `__MACOSX`, `latexmkrc`, `AGENT.md`, `AGENTS.md`, `CLAUDE.md`, `GEMINI.md` and `skills/` folders are left out and listed. **Keep it as my template** (`--save-template`) saves it for later.
 - **From Overleaf:** copies a project that is already in your account. It does not link it; afterwards run `lgit link overleaf ID -p NAME`.
 - The first commit is on `main` and you work on `dev`. With agent memory (the default) the paper also gets `AGENTS.md` and `.agents/`.
+- Papers go to `~/leafgit/<name>` unless you choose another folder (**Browse…**, or `--parent`).
 - **Where** chooses this computer or a connected server, and **Browse…** picks the folder. Every path field in the interface has a Browse button.
 
 ### GitHub, Overleaf and NotebookLM for a new paper

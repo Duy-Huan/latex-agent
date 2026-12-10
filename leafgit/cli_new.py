@@ -12,7 +12,12 @@ from rich.console import Console
 from leafgit import remotes
 from leafgit.git_ops import GitError
 from leafgit.language import LANGUAGES
-from leafgit.registry import ProjectRegistry, RegistryError, get_default_config_dir
+from leafgit.registry import (
+    ProjectRegistry,
+    RegistryError,
+    default_projects_dir,
+    get_default_config_dir,
+)
 from leafgit.scaffold import DEFAULT_TEMPLATE, ScaffoldError, create_project, list_templates
 
 console = Console()
@@ -133,7 +138,7 @@ def _wizard(config_dir: Path, name: str) -> dict[str, Any]:
     if not sys.stdin.isatty():
         raise _fail("Give the project name; the guided setup needs a terminal.")
     name = name or typer.prompt("Project name")
-    parent = typer.prompt("Create it in", default=str(Path.cwd()))
+    parent = typer.prompt("Create it in", default=str(default_projects_dir()))
     wishes = _ask_remotes(ProjectRegistry(config_dir))
     visibility = "public"
     if wishes.get("github", ("", ""))[0] == "create":
@@ -176,7 +181,9 @@ def new_cmd(
     overleaf_id: str | None = typer.Option(
         None, "--from-overleaf", help="Copy an Overleaf project you already have (its ID)."
     ),
-    parent: Path = typer.Option(Path("."), "--parent", help="Folder to create it in."),
+    parent: Path | None = typer.Option(
+        None, "--parent", help="Folder to create it in (default: ~/leafgit)."
+    ),
     memory: bool = typer.Option(True, "--with-memory/--no-memory", help="Agent memory files."),
     language: str = typer.Option("en", "--language", help="Language of the paper: en or vi."),
     from_zip: Path | None = typer.Option(
@@ -226,7 +233,7 @@ def new_cmd(
     try:
         done = create_project(
             name,
-            parent.expanduser().resolve(),
+            (parent or default_projects_dir()).expanduser().resolve(),
             config_dir,
             template,
             overleaf_id,

@@ -24,6 +24,7 @@ from leafgit.registry import (
     LatexEngine,
     ProjectRegistry,
     RegistryError,
+    default_projects_dir,
     register_repo,
 )
 from leafgit.remotes import check_slug, save_baseline
@@ -95,6 +96,8 @@ def create_project(
         if not PROJECT_NAME.fullmatch(name):
             raise ScaffoldError("The project name may only have letters, digits, '.', '_' and '-'.")
         parent = parent.expanduser()
+        if parent == default_projects_dir():
+            parent.mkdir(exist_ok=True)  # the only folder LeafGit makes by itself
         if not parent.is_absolute() or not parent.is_dir():
             raise ScaffoldError(f"No such folder: {parent}")
         target = parent.resolve() / name

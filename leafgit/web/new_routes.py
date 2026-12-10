@@ -14,6 +14,7 @@ from leafgit.registry import (
     Language,
     ProjectRegistry,
     RegistryError,
+    default_projects_dir,
     get_default_config_dir,
 )
 from leafgit.scaffold import ScaffoldError, create_project, list_templates
@@ -48,8 +49,8 @@ def new_router(config_dir: Path | None) -> APIRouter:
 
     @router.get("/api/templates")
     def templates_api() -> dict[str, Any]:
-        # `parent` is the home folder of the computer that creates the project.
-        return {"templates": list_templates(_config()), "parent": str(Path.home())}
+        # `parent` is the default folder on the computer that creates the project.
+        return {"templates": list_templates(_config()), "parent": str(default_projects_dir())}
 
     @router.post("/api/projects/new", status_code=201)
     def new_project_api(req: NewProjectRequest) -> dict[str, Any]:

@@ -316,7 +316,7 @@ def test_web_api(papers: Path, config_dir: Path, monkeypatch: pytest.MonkeyPatch
     client = TestClient(create_app(config_dir=config_dir), base_url="http://127.0.0.1")
     listed = client.get("/api/templates").json()
     assert [t["name"] for t in listed["templates"]] == list(BUILT_IN)
-    assert listed["parent"] == str(Path.home())
+    assert listed["parent"] == str(Path.home() / "leafgit")
     body = {"name": "p", "parent": str(papers), "template": "ieee"}
     made = client.post("/api/projects/new", json=body)
     assert made.status_code == 201 and made.json()["branch"] == "dev"
@@ -361,3 +361,13 @@ def test_first_sync_after_linking_is_clean(
     report = engine.sync_bidirectional(push_github=False)
     assert report.conflicts == []
     assert not any(rel.startswith((".agents", "others")) or rel == "AGENTS.md" for rel in there)
+
+
+def test_new_papers_go_to_the_leafgit_folder_by_default(
+    tmp_path: Path, config_dir: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.chdir(tmp_path)
+    done = runner.invoke(cli.app, ["new", "defaulted", "--template", "article"])
+    assert done.exit_code == 0, done.output
+    assert (tmp_path / "leafgit" / "defaulted" / "main.tex").is_file()

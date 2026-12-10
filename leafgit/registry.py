@@ -70,6 +70,11 @@ def get_default_config_dir() -> Path:
     return Path.home() / ".config" / "leafgit"
 
 
+def default_projects_dir() -> Path:
+    """Where new papers go unless the author picks another folder: ~/leafgit/<name>."""
+    return Path.home() / "leafgit"
+
+
 class ProjectRegistry:
     """Manages multiple LaTeX GitHub repositories mapped to Overleaf projects."""
 
