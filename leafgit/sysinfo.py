@@ -12,6 +12,8 @@ from typing import Any
 from leafgit import __version__, plugins, server, updates
 from leafgit.registry import ProjectRegistry, get_default_config_dir
 
+AUTHOR = "Duy-Huan Nguyen"
+
 # command, arguments that print its version
 TOOLS = (
     ("git", "--version"),
@@ -77,6 +79,7 @@ def collect(config_dir: Path | None = None) -> dict[str, Any]:
         )
     return {
         "leafgit": __version__,
+        "author": AUTHOR,
         "installed": server.is_installed(),
         "server": server.url(state["port"]) if state else "",
         "system": _setting(OS_RELEASE, "PRETTY_NAME"),
@@ -101,6 +104,7 @@ def lines(info: dict[str, Any]) -> list[str]:
     kind = "" if info["installed"] else " (development checkout)"
     out = [
         f"LeafGit {info['leafgit']}{kind}",
+        row("Author", info["author"]),
         row("Server", info["server"] or "stopped (`lgit up`)"),
         row("System", info["system"]),
         row("Toolbox", info["toolbox"]),

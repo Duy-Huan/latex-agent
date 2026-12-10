@@ -1,33 +1,33 @@
-# QA / QC của LeafGit
+# LeafGit QA / QC
 
-Thư mục này là nguồn duy nhất về cách kiểm thử LeafGit. Một agent mới (phiên đã xóa, máy mới) chỉ cần đọc thư mục này và `CLAUDE.md` là biết phải chạy gì, chạy ở đâu, và thế nào mới được gọi là đạt.
+This folder is the single source for how LeafGit is tested. A new agent (cleared session, new machine) only needs to read this folder and `CLAUDE.md` to know what to run, where to run it, and what counts as passing.
 
-## Đọc theo thứ tự
+## Read in this order
 
-| File | Nội dung | Khi nào đọc |
+| File | Content | When to read |
 |---|---|---|
-| [STANDARD.md](STANDARD.md) | Tiêu chuẩn: các lớp kiểm, lệnh chạy từng lớp, cổng trước release, quy tắc an toàn, bẫy đã gặp | Luôn đọc trước |
-| [FLOWS.md](FLOWS.md) | Danh sách luồng người dùng (F01…) và nhóm nhánh (I02…X01) phải kiểm, gồm cả đường lỗi | Khi lập kế hoạch kiểm tay hoặc thêm ca |
-| [TEST_MATRIX.md](TEST_MATRIX.md) | Danh sách từng ca CLI, HTTP/MCP, Playwright. **Sinh tự động**, không sửa tay | Khi cần biết ca nào đã có |
-| [RUNS.md](RUNS.md) | Lịch sử các lần chạy theo ngày và theo bản, gồm kết quả trên bản cài | Khi cần biết lần trước kiểm gì, còn thiếu gì |
-| [BUGS.md](BUGS.md) | Lỗi đã tìm thấy (Q01…), mức độ, trạng thái, lỗi còn mở | Khi gặp lỗi: kiểm đã có chưa; khi ghi lỗi mới |
+| [STANDARD.md](STANDARD.md) | The standard: test layers, the command for each layer, the release gate, safety rules, pitfalls met | Always read first |
+| [FLOWS.md](FLOWS.md) | The list of user flows (F01…) and branch groups (I02…X01) to check, including error paths | When planning manual checks or adding cases |
+| [TEST_MATRIX.md](TEST_MATRIX.md) | Every CLI, HTTP/MCP and Playwright case. **Generated**, never edit by hand | When you need to know which cases exist |
+| [RUNS.md](RUNS.md) | History of the runs by date and release, including results on the installed package | When you need to know what was checked last time and what is missing |
+| [BUGS.md](BUGS.md) | Bugs found (Q01…), severity, status, open bugs | When you hit a bug: check whether it is known; when recording a new one |
 
-Mã nguồn của bộ kiểm thử: `tests/` (pytest), `tests/qa/` (ma trận CLI + API/MCP + Playwright), `tests/evals/` (agent eval), `tests/e2e_playwright.py` (E2E).
+Test suite source: `tests/` (pytest), `tests/qa/` (CLI + API/MCP + Playwright matrix), `tests/evals/` (agent evals), `tests/e2e_playwright.py` (E2E).
 
-## Việc nhanh nhất để bắt đầu
+## The quickest way to start
 
 ```bash
 python3 -m venv .venv && source .venv/bin/activate
 pip install -e ".[dev,e2e]" && playwright install chromium
 ruff check . && ruff format --check . && mypy leafgit
-pytest                                              # phải đạt 100% dòng và nhánh
+pytest                                              # must reach 100% of lines and branches
 python tests/qa/run_matrix.py --out matrix-report --doc qa/TEST_MATRIX.md
 ```
 
-Sau khi chạy ma trận, `qa/TEST_MATRIX.md` thay đổi: commit cùng thay đổi mã.
+Running the matrix changes `qa/TEST_MATRIX.md`: commit it together with the code change.
 
-## Quy ước ghi chép
+## Record-keeping conventions
 
-- Mỗi lần chạy có ý nghĩa (trước release, bản phát hành, bản cài) thêm một mục vào cuối [RUNS.md](RUNS.md): ngày, bản, nơi chạy, số liệu, lỗi tìm thấy.
-- Mỗi lỗi thêm một dòng vào [BUGS.md](BUGS.md) với mã `Q` kế tiếp, kèm test chặn tái phát.
-- Không ghi token, cookie, mật khẩu vào bất kỳ file nào ở đây.
+- Every meaningful run (before a release, a release, an installed package) adds an entry at the end of [RUNS.md](RUNS.md): date, version, where it ran, numbers, bugs found.
+- Every bug adds a row to [BUGS.md](BUGS.md) with the next `Q` code, plus a test that keeps it from coming back.
+- Never write a token, cookie or password into any file here.

@@ -1,27 +1,27 @@
-# Kiến trúc hệ thống LeafGit
+# LeafGit system architecture
 
-Tài liệu này mô tả LeafGit được ghép từ những gì, dữ liệu nằm ở đâu, và các quy tắc an toàn mà code đang giữ. Cách dùng hằng ngày nằm ở [`USER_GUIDE.md`](USER_GUIDE.md); cây thư mục của một bài báo nằm ở [`PROJECT_LAYOUT.md`](PROJECT_LAYOUT.md).
+This document describes what LeafGit is made of, where data lives, and the safety rules the code upholds. Daily use is covered in [`USER_GUIDE.md`](USER_GUIDE.md); the directory tree of a paper is in [`PROJECT_LAYOUT.md`](PROJECT_LAYOUT.md).
 
-## 1. Tổng quan
+## 1. Overview
 
-LeafGit là công cụ viết LaTeX ưu tiên làm việc trên máy mình. Mỗi bài là một Git repo, nối tới GitHub, một project Overleaf (gói Free) và tùy chọn một notebook NotebookLM.
+LeafGit is a LaTeX writing tool that puts working on your own machine first. Each paper is a Git repo, connected to GitHub, an Overleaf project (Free plan) and optionally a NotebookLM notebook.
 
-LeafGit là một gói RPM `noarch` cài **trong Fedora Toolbx** (ví dụ `ai-agents`), cạnh các agent CLI. Không cài gì lên host, không có container riêng.
+LeafGit is a `noarch` RPM installed **inside a Fedora Toolbx** (for example `ai-agents`), next to the agent CLIs. Nothing is installed on the host, and there is no container of its own.
 
 ```mermaid
 flowchart TB
-  subgraph HOST["Máy host Fedora"]
-    BRW["Trình duyệt"]
-    FF["Firefox (profile riêng của LeafGit)"]
+  subgraph HOST["Fedora host"]
+    BRW["Browser"]
+    FF["Firefox (LeafGit's own profile)"]
   end
-  subgraph TB2["Toolbx ai-agents (dùng chung home, mạng, màn hình với host)"]
+  subgraph TB2["Toolbx ai-agents (shares home, network, display with the host)"]
     AG["claude / agy / codex CLI"]
     UI["lgit up: Web IDE + API + MCP (127.0.0.1:8765)"]
     CLI["lgit CLI / lgit mcp (stdio)"]
-    CORE["Module nghiệp vụ trong leafgit/"]
-    BIN["TeX Live, git, gh, git-lfs,<br/>overleaf-cli (đã vá), notebooklm"]
+    CORE["Domain modules in leafgit/"]
+    BIN["TeX Live, git, gh, git-lfs,<br/>overleaf-cli (patched), notebooklm"]
   end
-  REPOS[("Repo bài báo")]
+  REPOS[("Paper repos")]
   EXT["GitHub · Overleaf · NotebookLM"]
 
   AG -- "MCP stdio / HTTP" --> CLI
@@ -33,265 +33,300 @@ flowchart TB
   CORE --> BIN --> EXT
 ```
 
-## 2. Các thành phần
+## 2. Components
 
-### 2.1. Gói cài
+### 2.1. The package
 
-| Đường dẫn | Nội dung |
+| Path | Content |
 |---|---|
-| `/usr/bin/lgit`, `/usr/bin/leafgit` | Symlink tới `/usr/lib/leafgit/lgit.py` |
-| `/usr/lib/leafgit/leafgit/` | Mã LeafGit |
-| `/usr/lib/leafgit/vendor/` | `notebooklm-py` (không có trong Fedora) |
-| `/usr/lib/leafgit/plugins/` | Hai plugin `overleaf`, `notebooklm`, kèm phiên bản trong `plugin.json` |
-| `/usr/lib/leafgit/bin/` | Lệnh `overleaf`, `notebooklm`: chạy bản plugin đang dùng |
-| `/var/lib/leafgit/plugins/` | Bản plugin cập nhật từ dự án gốc (`leafgit/plugins.py`); bị xóa khi gỡ gói |
-| `/usr/share/leafgit/global-skills/` | Skill toàn cục |
+| `/usr/bin/lgit`, `/usr/bin/leafgit` | Symlinks to `/usr/lib/leafgit/lgit.py` |
+| `/usr/lib/leafgit/leafgit/` | LeafGit code |
+| `/usr/lib/leafgit/vendor/` | `notebooklm-py` (not in Fedora) |
+| `/usr/lib/leafgit/plugins/` | The two plugins `overleaf` and `notebooklm`, with their versions in `plugin.json` |
+| `/usr/lib/leafgit/bin/` | The `overleaf` and `notebooklm` commands: run the plugin version in use |
+| `/var/lib/leafgit/plugins/` | Plugin versions updated from upstream (`leafgit/plugins.py`); deleted when the package is removed |
+| `/usr/share/leafgit/global-skills/` | Global skills |
 
-Mọi phụ thuộc còn lại là gói Fedora khai trong `nfpm.yaml`, nên `sudo dnf remove leafgit` gỡ luôn những gói đã kéo theo (gói bạn có sẵn từ trước được giữ). Không có lệnh gỡ riêng. `packaging/build_rpm.sh` dựng gói.
+All other dependencies are Fedora packages declared in `nfpm.yaml`, so `sudo dnf remove leafgit` also removes the packages it pulled in (packages you already had are kept). There is no separate uninstall command. `packaging/build_rpm.sh` builds the package.
 
-### 2.2. Công cụ bên ngoài
+### 2.2. External tools
 
-`overleaf-cli` ghim ở một commit rồi vá bằng `packaging/patch_overleaf_cli.py`:
+`overleaf-cli` is pinned to a commit and then patched with `packaging/patch_overleaf_cli.py`:
 
-| Bản vá | Lý do |
+| Patch | Reason |
 |---|---|
-| Đọc đúng ký tự ngoài ASCII | Nếu không, tài liệu có dấu tiếng Việt không sửa được |
-| Thêm `tree`, `delete-file` | Cần id để tạo file trong thư mục mới và xóa file trên Overleaf |
-| `edit` chỉ gửi các từ đã đổi | Giữ comment và chữ người khác đang gõ |
-| `edit --expect-file` | Từ chối ghi nếu tài liệu đã khác bản vừa tải |
+| Read non-ASCII characters correctly | Otherwise documents with Vietnamese diacritics cannot be edited |
+| Add `tree`, `delete-file` | Ids are needed to create files in new folders and to delete files on Overleaf |
+| `edit` sends only the changed words | Keeps comments and text someone else is typing |
+| `edit --expect-file` | Refuses to write if the document differs from the copy just downloaded |
 
-Ba giao diện dùng chung các module nghiệp vụ; logic không viết riêng cho giao diện nào:
+The three front ends share the domain modules; no logic is written separately for one front end:
 
-| Giao diện | Tệp | Ghi chú |
+| Front end | File | Notes |
 |---|---|---|
-| CLI `lgit` | `leafgit/cli.py` | |
-| MCP server | `leafgit/mcp_server.py` | stdio, SSE (`/mcp/sse`), Streamable HTTP (`/mcp`, `/mcp/http`). Tool chạy trong thread, khóa theo project. |
-| Web IDE + API | `leafgit/web/app.py`, `web/static/index.html` | Giao diện một file, không có bước build; WebSocket `/ws/events`, `/ws/pty`. |
+| `lgit` CLI | `leafgit/cli.py` | |
+| MCP server | `leafgit/mcp_server.py` | stdio, SSE (`/mcp/sse`), Streamable HTTP (`/mcp`, `/mcp/http`). Tools run in threads, locked per project. |
+| Web IDE + API | `leafgit/web/app.py`, `web/static/index.html` | Single-file interface with no build step; WebSocket `/ws/events`, `/ws/pty`. |
 
-Bố cục vỏ (`index.html`, mọi định danh có tiền tố `layout`): thanh trái `#layoutRail` cố định, `body` chừa chỗ bằng `padding-left`; các tab liên quan gộp thành menu (`data-layout-flyout`), nút `#tabBtn*` giữ nguyên id nên `switchTab` không đổi. Trong tab IDE, `#layoutIdeBar` (nút cây tệp + chuyển chế độ `data-layout-mode` = `latex|both|pdf` trên `#tabIde`) nằm trên `#layoutIdeRow` chứa cây tệp (`#layoutTree`, rộng bằng biến CSS `--layout-tree-w`, kéo bằng `#layoutTreeSplitter`), trình soạn thảo và PDF (rộng theo tỉ lệ phần trăm). Trạng thái lưu ở `localStorage` khóa `leafgit_layout_*` (`rail_hidden`, `tree_hidden`, `tree_w`, `pdf_share`, `mode`), mọi truy cập bọc `try/catch`. Phím tắt: `Ctrl+\` rail, `Ctrl+B` cây tệp.
+Shell layout (`index.html`, every identifier prefixed `layout`): the left bar `#layoutRail` is fixed and `body` leaves room for it with `padding-left`; related tabs are grouped into menus (`data-layout-flyout`), and the `#tabBtn*` buttons keep their ids so `switchTab` is unchanged. In the IDE tab, `#layoutIdeBar` (file tree button + the `data-layout-mode` = `latex|both|pdf` switch on `#tabIde`) sits above `#layoutIdeRow`, which holds the file tree (`#layoutTree`, width set by the CSS variable `--layout-tree-w`, dragged with `#layoutTreeSplitter`), the editor and the PDF (width as a percentage). The state is stored in `localStorage` under the `leafgit_layout_*` keys (`rail_hidden`, `tree_hidden`, `tree_w`, `pdf_share`, `mode`), every access wrapped in `try/catch`. Shortcuts: `Ctrl+\` rail, `Ctrl+B` file tree.
 
-### 2.3. Các module nghiệp vụ (`leafgit/`)
+### 2.3. Domain modules (`leafgit/`)
 
-| Nhóm | Module | Việc làm |
+| Group | Module | Job |
 |---|---|---|
-| Đồng bộ | `sync_engine.py` | Merge 3 chiều Git ↔ Overleaf, auto-sync |
-| | `overleaf_wrapper.py` | Gọi `overleaf-cli`; quy định file nào được đi Overleaf |
-| | `git_ops.py` | Thao tác Git; `commit(paths)` chọn file, `remote_state()` đếm commit chưa đẩy/chưa kéo (không dùng mạng), `publish()` đẩy nhánh lên `origin` (không force, không hỏi mật khẩu, che mật khẩu trong lỗi). Front end: `lgit git commit/push`, `/api/git/commit` (`paths`, `push` mặc định false), `/api/git/push`. Công cụ MCP `git_commit_and_push` vẫn như cũ |
-| | `chat_changes.py`, `memory_view.py` | Diff và Undo của lượt agent trong chat; tổng quan `.agents/` cho `lgit memory` và tab Memory |
-| | `tests/qa/`, `tests/evals/` | Ma trận kiểm thử đo độ bao phủ bằng cách chạy (CLI, HTTP/MCP, Playwright) và agent eval bằng coder_eval; CI: `test-matrix`, `agent-evals` |
-| Dự án | `registry.py` | Danh sách project của máy này |
-| | `links.py` | Chọn và khóa project Overleaf, notebook |
-| | `repo_layout.py` | Tạo và kiểm tra cây thư mục chuẩn |
-| Tài khoản | `auth_manager.py` | Đăng nhập GitHub (qua `gh`), Overleaf; trạng thái NotebookLM |
-| | `desktop.py` | Đăng nhập bằng Firefox, chọn thư mục project |
-| Cài đặt | `server.py`, `updates.py` | Server nền (`up`/`down`), kiểm tra và cài bản mới |
-| Viết bài | `compiler.py`, `synctex_mapper.py` | Biên dịch, ánh xạ PDF ↔ nguồn |
-| | `scoped_edit.py`, `diff_hunks.py` | Sửa trong phạm vi đã chọn, diff từng đoạn |
-| | `agent_runner.py` | Web UI chạy `claude`/`agy`/`codex` một lượt (chat, sửa đoạn bôi đen); khi sửa đoạn chọn, `claude` không có công cụ và file chỉ đổi sau khi tác giả duyệt |
-| | `latex_tools.py` | Kiểu LaTeX Workshop: outline, vấn đề từ log biên dịch, đếm từ, khóa `\ref`/`\cite`, SyncTeX xuôi |
-| | `bib_manager.py` | BibTeX, tra cứu Scholar |
-| | `skills_manager.py` | Quy tắc viết theo repo, hình TikZ |
-| | `reviews_manager.py` | Ý kiến reviewer, bảng giải trình |
-| | `orchestra.py`, `materials.py` | Quy trình PaperOrchestra, kho nguyên liệu |
-| | `notebooklm_bridge.py` | Hỏi đáp có trích dẫn, đồng bộ nguồn |
-| | `plugins.py` | Chọn bản plugin đang dùng, cập nhật từ PyPI / GitHub |
-| | `sysinfo.py` | Thông tin phiên bản cho `lgit info` và `GET /api/system/info` |
-| | `scaffold.py`, `templates/` | Dựng bài mới (`lgit new`, `/api/projects/new`) |
-| | `issues.py` | Revision Ticket: file, trạng thái, khóa conflict, xuất rebuttal |
-| | `remote.py` | Server từ xa: quét mạng, đường hầm SSH, token, `lgit serve`/`connect` |
-| | `relay.py`, `web/hosts.py` | Cổng trung chuyển trên laptop; API `/api/hosts` dùng chung với app |
-| | `scm.py`, `github_repo.py`, `web/scm_routes.py` | Cho extension VS Code: file/diff/lịch sử/nhánh theo ref (`/api/scm/*`), repo/issue/PR qua `gh` của người dùng (`/api/github/*`, `gh` đã đăng nhập, không lưu token) |
-| | `vsix.py`, `vscode-extension/` | Extension JavaScript thuần; server tự đóng gói `.vsix` bằng zip (`/api/vscode/*`), không cần vsce hay mạng |
-| | `tikz.py` | Tìm khối `tikzpicture`/`tikzcd`/pgfplots trong một `.tex`; biên dịch riêng một khối ra PNG để xem trước (route `/api/tikz/blocks`, `/api/tikz/render`; giao diện trong khối `TIKZ AREA` của `index.html`) |
-| | `export.py` | Đóng gói zip để tải tay lên Overleaf; đọc tài liệu tham khảo cục bộ khi NotebookLM hỏng |
-| Agent | `agent_sessions.py` | Nhật ký phiên làm việc |
-| | `remote_bridge.py`, `orca_pool.py`, `model_pool.py` | Kết nối phiên agent bên ngoài, danh sách model |
-| Nền | `event_bus.py`, `fsutil.py` | Sự kiện, khóa file, ghi file nguyên tử |
+| Sync | `sync_engine.py` | 3-way merge Git ↔ Overleaf, auto-sync |
+| | `overleaf_wrapper.py` | Calls `overleaf-cli`; defines which files may go to Overleaf |
+| | `conflicts.py`, `cli_conflicts.py`, `web/conflict_routes.py` | Conflict resolver: scan, preview and apply from Git objects (`merge-tree`, `merge-file --diff3`); `lgit conflicts`/`resolve`, `/api/conflicts` |
+| | `git_ops.py` | Git operations; `commit(paths)` picks files, `remote_state()` counts unpushed/unpulled commits (no network), `publish()` pushes the branch to `origin` (no force, no password prompt, passwords masked in errors). Front ends: `lgit git commit/push`, `/api/git/commit` (`paths`, `push` defaults to false), `/api/git/push`. The MCP tool `git_commit_and_push` is unchanged |
+| | `chat_changes.py`, `memory_view.py` | Diff and Undo for an agent's chat turn; the `.agents/` overview for `lgit memory` and the Memory tab |
+| | `tests/qa/`, `tests/evals/` | Test matrix that measures coverage by running things (CLI, HTTP/MCP, Playwright) and agent evals with coder_eval; CI: `test-matrix`, `agent-evals` |
+| Projects | `registry.py` | This machine's project list |
+| | `links.py` | Pick and lock the Overleaf project and notebook |
+| | `repo_layout.py` | Create and check the standard directory tree |
+| | `language.py` | The paper's writing language (`en`, `vi`): the rule agents are given, the Vietnamese LaTeX packages |
+| Accounts | `auth_manager.py` | Sign in to GitHub (through `gh`) and Overleaf; NotebookLM status |
+| | `desktop.py` | Sign in with Firefox, pick a project folder |
+| Installation | `server.py`, `updates.py` | Background server (`up`/`down`), check for and install new versions |
+| Writing | `compiler.py`, `synctex_mapper.py` | Compile, map PDF ↔ source |
+| | `scoped_edit.py`, `diff_hunks.py` | Edits within a selected range, per-hunk diffs |
+| | `agent_runner.py` | The Web UI runs `claude`/`agy`/`codex` for one turn (chat, editing a selection); when editing a selection, `claude` has no tools and the file changes only after the author approves |
+| | `latex_tools.py` | LaTeX Workshop style: outline, problems from the compile log, word count, `\ref`/`\cite` keys, forward SyncTeX |
+| | `latex_lint.py` | Checks of the unsaved editor buffer (braces, environments, `$`, unknown references, `chktex`) with fixes |
+| | `ai_suggest.py` | Ghost-text suggestions while typing |
+| | `bib_manager.py` | BibTeX, Scholar lookup |
+| | `skills_manager.py` | Per-repo writing rules, TikZ figures |
+| | `reviews_manager.py` | Reviewer comments, response table |
+| | `orchestra.py`, `materials.py` | PaperOrchestra workflow, material store |
+| | `notebooklm_bridge.py` | Cited question answering, source sync |
+| | `plugins.py` | Choose the plugin version in use, update from PyPI / GitHub |
+| | `sysinfo.py` | Version information for `lgit info` and `GET /api/system/info` |
+| | `scaffold.py`, `zip_import.py`, `templates/` | Set up a new paper (`lgit new`, `/api/projects/new`, `/api/projects/new-zip`) from a template, an Overleaf project or a ZIP |
+| Help | `help.py`, `guide.py` | What each command and skill does (`lgit help`, `/api/help`); `docs/USER_GUIDE.md` by section (`lgit guide`, `/api/guide`) |
+| VS Code tab | `vscode_server.py`, `cli_vscode.py`, `web/vscode_routes.py` | Install, start and reverse-proxy code-server with LaTeX Workshop |
+| | `issues.py` | Revision Tickets: files, statuses, conflict lock, rebuttal export |
+| | `remote.py` | Remote servers: network scan, SSH tunnel, token, `lgit serve`/`connect` |
+| | `relay.py`, `web/hosts.py` | Relay port on the laptop; the `/api/hosts` API shared with the app |
+| | `scm.py`, `github_repo.py`, `web/scm_routes.py` | For the VS Code extension: files/diffs/history/branches by ref (`/api/scm/*`), repo/issues/PRs through the user's `gh` (`/api/github/*`, `gh` already signed in, no token stored) |
+| | `vsix.py`, `vscode-extension/` | Plain JavaScript extension; the server packages the `.vsix` itself with zip (`/api/vscode/*`), no vsce or network needed |
+| | `tikz.py` | Finds `tikzpicture`/`tikzcd`/pgfplots blocks in a `.tex`; compiles a single block to PNG for preview (routes `/api/tikz/blocks`, `/api/tikz/render`; interface in the `TIKZ AREA` block of `index.html`) |
+| | `export.py` | Pack a zip for manual upload to Overleaf; read local references when NotebookLM is broken |
+| Agent | `agent_sessions.py` | Work session log |
+| | `chat_terminal.py`, `web/chat_terminal_routes.py` | A chat's native CLI session and its terminal: interactive commands, Remote Control |
+| | `remote_bridge.py`, `orca_pool.py`, `model_pool.py` | Connect external agent sessions, model list |
+| Base | `event_bus.py`, `fsutil.py` | Events, file locks, atomic file writes |
 
-`tikz.py` chạy `pdflatex -no-shell-escape` và `pdftoppm` bằng danh sách đối số (không qua shell), trong thư mục tạm luôn bị xóa, hạn 30 giây, tối đa 2 lần biên dịch song song, mã tối đa 200.000 ký tự. Không có công cụ MCP: bản xem trước chỉ dành cho người dùng Web IDE và không ghi vào repo.
+`tikz.py` runs `pdflatex -no-shell-escape` and `pdftoppm` with argument lists (no shell), in a temporary directory that is always deleted, with a 30-second limit, at most 2 compiles in parallel, and at most 200,000 characters of code. There is no MCP tool: the preview is only for Web IDE users and writes nothing into the repo.
 
-`remote_bridge.py` và `orca_pool.py` chứa các script độc lập dưới dạng chuỗi, được ghi ra nơi khác để chạy.
+`remote_bridge.py` and `orca_pool.py` hold standalone scripts as strings, which are written out elsewhere to run.
 
-## 3. Dữ liệu nằm ở đâu
+## 3. Where data lives
 
-| Nơi | Nội dung |
+| Place | Content |
 |---|---|
-| `~/.config/leafgit` | `projects.yaml` (project, liên kết Overleaf, khóa), `status/`, `notebooklm/`, `agent_sessions.db`, `events.jsonl`, `sync-*.lock` |
-| `~/.config/overleaf-cli` | Phiên đăng nhập Overleaf |
-| `~/.local/share/leafgit` | Profile Firefox riêng, `server.json`, `server.log` |
-| `~/.config/gh`, `~/.gitconfig` | Của bạn; LeafGit dùng chung |
-| Trong repo: `.leafgit/sync_state.json` | Băm SHA-256 của lần đồng bộ trước (không đưa vào Git) |
-| Trong repo: nhánh `leafgit/overleaf-remote` | Bản chụp Overleaf, làm gốc để merge |
-| Trong repo: `.paper_materials/`, `others/`, `skills/` | Nguyên liệu, dữ liệu, quy tắc viết. Lên GitHub, không lên Overleaf. |
+| `~/.config/leafgit` | `projects.yaml` (projects, Overleaf links, locks), `status/`, `notebooklm/`, `agent_sessions.db`, `events.jsonl`, `sync-*.lock` |
+| `~/.config/overleaf-cli` | Overleaf sign-in session |
+| `~/.local/share/leafgit` | Separate Firefox profile, `server.json`, `server.log` |
+| `~/.config/gh`, `~/.gitconfig` | Yours; LeafGit shares them |
+| In the repo: `.leafgit/sync_state.json` | SHA-256 hashes of the previous sync (not committed to Git) |
+| In the repo: `.leafgit/resolve_draft.json` | Conflict choices saved by `lgit resolve` |
+| `~/.local/share/leafgit/vscode/` | code-server, LaTeX Workshop, its settings and socket |
+| `~/.config/leafgit/templates/` | The author's own paper templates |
+| In the repo: branch `leafgit/overleaf-remote` | Overleaf snapshot, used as the merge base |
+| In the repo: `.paper_materials/`, `others/`, `skills/` | Materials, data, writing rules. Go to GitHub, not to Overleaf. |
 
-Gói cài không chứa token, cookie hay khóa SSH. dnf không đụng vào các thư mục trong home.
+The package contains no token, cookie or SSH key. dnf does not touch the folders in your home.
 
-## 4. Các luồng chính
+## 4. Main flows
 
-### 4.1. Server và đăng ký repo
+### 4.1. Server and repo registration
 
-1. `lgit up` chạy `lgit ui` thành tiến trình nền (phiên riêng), chỉ nghe `127.0.0.1`, ghi PID và version vào `server.json` (khác version thì `up` khởi động lại; Python chạy với `-P`). Không dùng systemd, không tự bật.
-2. `lgit down` chờ mọi khóa `sync-*.lock` rồi mới dừng, để không cắt ngang một lần đẩy.
-3. `lgit register` chỉ ghi vào `projects.yaml`: đường dẫn trong toolbox giống host.
+1. `lgit up` runs `lgit ui` as a background process (its own session), listening only on `127.0.0.1`, and writes the PID and version to `server.json` (if the version differs, `up` restarts it; Python runs with `-P`). It does not use systemd and does not start by itself.
+2. `lgit down` waits for every `sync-*.lock` before stopping, so a push is never cut off halfway.
+3. `lgit register` only writes to `projects.yaml`: paths in the toolbox are the same as on the host.
 
-### 4.2. Đồng bộ 3 chiều (`lgit sync`)
+### 4.2. 3-way sync (`lgit sync`)
 
 ```mermaid
 sequenceDiagram
-  participant G as Repo (nhánh của bạn)
+  participant G as Repo (your branch)
   participant S as SyncEngine
   participant O as Overleaf
-  S->>G: commit sao lưu
-  S->>G: merge GitHub (nếu bật)
-  S->>O: tải toàn bộ project (zip)
-  S->>G: ghi bản chụp vào leafgit/overleaf-remote
-  S->>G: merge bản chụp vào nhánh của bạn
-  alt xung đột
-    S-->>G: hủy merge, giữ nguyên file của bạn, báo tên file
-  else merge sạch
-    S->>O: gửi file đã đổi (kèm nội dung "mong đợi")
-    alt Overleaf đã bị sửa trong lúc đó
+  S->>G: backup commit
+  S->>G: merge GitHub (if enabled)
+  S->>O: download the whole project (zip)
+  S->>G: write the snapshot to leafgit/overleaf-remote
+  S->>G: merge the snapshot into your branch
+  alt conflict
+    S-->>G: abort the merge, keep your files, report the file names
+  else clean merge
+    S->>O: send the changed files (with the "expected" content)
+    alt Overleaf was edited in the meantime
       O-->>S: CHANGED_ON_OVERLEAF
-      S->>S: tải lại, merge, thử tiếp (tối đa thêm 2 lần)
+      S->>S: download again, merge, retry (at most 2 more times)
     end
-    S->>O: tải lại để xác minh
-    S->>G: cập nhật gốc merge và trạng thái
+    S->>O: download again to verify
+    S->>G: update the merge base and state
   end
 ```
 
-Một chiều: `lgit pull` (`mirror_pull`) làm worktree giống Overleaf sau khi sao lưu; `lgit push` (`mirror_push`) đọc Overleaf trước và không đụng file đã bị sửa hay xóa ở đó, trừ khi có `--force`. Những việc đã không làm đều được báo lại.
+One way: `lgit pull` (`mirror_pull`) makes the worktree match Overleaf after backing up; `lgit push` (`mirror_push`) reads Overleaf first and does not touch files that were edited or deleted there, unless `--force` is given. Whatever it did not do is reported.
 
-### 4.3. Đăng nhập bằng Firefox
+### 4.3. Signing in with Firefox
 
 ```mermaid
 sequenceDiagram
   participant U as LeafGit (toolbox)
-  participant F as Firefox host (profile riêng)
-  U->>F: flatpak-spawn --host firefox, mở trang đăng nhập
-  F-->>U: người dùng đăng nhập; LeafGit đọc cookie của profile (home dùng chung)
-  U->>U: kiểm tra ở thư mục tạm rồi mới thay phiên đang lưu
+  participant F as Host Firefox (separate profile)
+  U->>F: flatpak-spawn --host firefox, open the sign-in page
+  F-->>U: the user signs in; LeafGit reads the profile's cookies (shared home)
+  U->>U: test them in a temporary directory before replacing the stored session
 ```
 
-GitHub dùng luồng thiết bị của `gh auth login`: LeafGit hiện mã, bạn nhập ở `github.com/login/device`. Không có ô nhập token.
+GitHub uses the device flow of `gh auth login`: LeafGit shows the code and you enter it at `github.com/login/device`. There is no token input field.
 
-### 4.4. Chọn và khóa liên kết
+### 4.4. Picking and locking links
 
-Danh sách lấy từ chính tài khoản đang đăng nhập. `link` chỉ nhận ID có trong danh sách rồi khóa lại. LeafGit không có chức năng tạo project Overleaf hay notebook. Đổi sang project Overleaf khác sẽ xóa trạng thái đồng bộ và nhánh `leafgit/overleaf-remote`, vì gốc merge cũ mô tả một project khác.
+The list comes from the signed-in account itself. `link` only accepts an ID that is in the list, then locks it. LeafGit has no function that creates an Overleaf project or a notebook. Switching to a different Overleaf project deletes the sync state and the `leafgit/overleaf-remote` branch, because the old merge base describes another project.
 
-| | Lưu ở | Đi theo Git? |
+| | Stored in | Follows Git? |
 |---|---|---|
-| Liên kết Overleaf + khóa | `projects.yaml` của máy | Không |
-| Liên kết NotebookLM + khóa | `.paper_materials/notebooklm_config.json` | Có |
+| Overleaf link + lock | The machine's `projects.yaml` | No |
+| NotebookLM link + lock | `.paper_materials/notebooklm_config.json` | Yes |
 
-### 4.5. Làm việc từ xa qua SSH
+### 4.5. Remote work over SSH
 
-Laptop: `trình duyệt → relay 127.0.0.1:880x → ssh -L → LeafGit trên PC`. Relay chỉ tự trả lời `/api/hosts/…`; mọi HTTP, SSE, WebSocket khác chuyển nguyên sang PC kèm token. Không có đường hầm thì trả 502, không bao giờ làm thay tại chỗ. Relay giữ cùng kiểm tra Host/Origin như `web/app.py` (có test so hai bản).
+Laptop: `browser → relay 127.0.0.1:880x → ssh -L → LeafGit on the PC`. The relay answers only `/api/hosts/…` itself; all other HTTP, SSE and WebSocket traffic is forwarded to the PC with the token. Without a tunnel it returns 502 and never does the work locally instead. The relay keeps the same Host/Origin checks as `web/app.py` (a test compares the two).
 
-- `lgit serve on` ghi `<config>/server_token` (0600); có file này thì `lgit up` bắt buộc token. `GET /?token=` đổi lấy cookie HttpOnly, SameSite=Strict, đặt tên theo cổng; token bị che trong log.
-- SSH: chỉ khóa (`BatchMode`, `StrictHostKeyChecking=yes`), lệnh chạy qua `toolbox run -c <toolbox> lgit …`; tên, địa chỉ, user, toolbox được kiểm chặt trước khi thành tham số.
-- Trạng thái trên laptop: `remotes.yaml`, `remotes/<tên>.*`.
-- Terminal web chạy trong tmux (`tmux -L leafgit`); chỉ thao tác Kill mới kết thúc phiên. Token không được đưa vào môi trường terminal.
-- Relay theo dõi đường hầm và nối lại (giãn dần tới 60 s) cho tới khi người dùng ngắt.
-- Đăng nhập cho server: `/api/hosts/{tên}/login/{overleaf|notebooklm}` do laptop trả lời, không chuyển tiếp. Cookie đi bằng stdin (`lgit serve import-cookies`, `overleaf login --cookie -`), không lưu ở laptop.
-- `GET /api/host/folders`: duyệt thư mục trên server (chỉ thư mục).
-- Không có MCP tool nào thêm, nối hay xóa server.
+- `lgit serve on` writes `<config>/server_token` (0600); with this file present, `lgit up` requires the token. `GET /?token=` exchanges it for an HttpOnly, SameSite=Strict cookie named after the port; the token is masked in logs.
+- SSH: keys only (`BatchMode`, `StrictHostKeyChecking=yes`), commands run through `toolbox run -c <toolbox> lgit …`; names, addresses, users and toolbox names are strictly validated before they become arguments.
+- State on the laptop: `remotes.yaml`, `remotes/<name>.*`.
+- Web terminals run in tmux (`tmux -L leafgit`); only an explicit Kill ends a session. The token is not put into the terminal environment.
+- The relay watches the tunnel and reconnects (backing off up to 60 s) until the user disconnects.
+- Signing in for a server: `/api/hosts/{name}/login/{overleaf|notebooklm}` is answered by the laptop and not forwarded. Cookies travel over stdin (`lgit serve import-cookies`, `overleaf login --cookie -`) and are not stored on the laptop.
+- `GET /api/host/folders`: browse folders on the server (folders only).
+- No MCP tool adds, connects or removes servers.
+
+### 4.6. Resolving a conflict
+
+`sync_bidirectional` aborts the merge and records which side conflicted (`SyncReport.source`: Overleaf or GitHub). `lgit resolve` or the Web resolver reads the conflict from Git objects only and previews the result. Applying checks that the choices still match, backs up, downloads Overleaf again and compares, builds the merge commit in a temporary index, fast-forwards and runs a normal sync. If either side moved, nothing is applied. A choice settles only the conflicting hunks; other edits of both sides are kept. The Web resolver does not push to GitHub.
+
+### 4.7. VS Code tab
+
+`browser → /vscode/ (LeafGit) → unix socket → code-server`. `lgit vscode install` downloads versions pinned by sha256 in `vscode_server.py`. `POST /api/vscode/start` starts code-server on the active paper; it stops with the server that started it and with `lgit down`.
+
+### 4.8. Chat and CLI Terminal
+
+Each chat keeps a native session per provider (`native_sessions` in `agent_sessions.db`). An interactive command, `/remote-control` or Connect Remote opens the terminal `native_<provider>_<uid>` on that session (`POST /api/chat-terminal/run`); text is typed only when the input box is visibly empty. One writer per session: the chat answers 409 while that terminal is alive, and the terminal is refused while a chat turn runs. `/leafgit-remote` (Claude) asks before installing its command and hooks.
+
+### 4.9. AI suggest
+
+`POST /api/ai/suggest` (cancel: `/api/ai/suggest/cancel`), Web only and off by default. It sends at most 2000 characters before and 500 after the cursor to the chosen CLI, run without tools (Claude) or in a read-only sandbox (Codex, agy) from an empty temporary directory; one request at a time, 2 s apart, 20 a minute, 30 s timeout.
 
 ## 5. MCP server
 
-57 tool. Cấu hình client bằng `lgit mcp-config`; thêm `?agent=<tên>` để ghi nhật ký đúng agent.
+64 tools. Configure clients with `lgit mcp-config`; add `?agent=<name>` so the log records the right agent.
 
-| Nhóm | Tool |
+| Group | Tools |
 |---|---|
-| Dự án và file | `list_projects`, `switch_project`, `read_latex_file`, `write_latex_file`, `grep_project`, `compile_project`, `check_repo_layout`, `init_repo_layout`, `latex_outline`, `latex_problems`, `latex_word_count` |
-| Git và Overleaf | `git_status_and_diff`, `git_commit_and_push`, `git_worktrees_status`, `sync_3way`, `sync_pull_overleaf`, `sync_push_overleaf`, `daemon_sync_once`, `check_worktree_parity` |
-| Sửa có phạm vi | `get_scoped_edit_task`, `apply_scoped_edit` |
-| Tài liệu tham khảo | `list_references`, `normalize_references`, `enrich_bib_metadata`, `verify_citations`, `read_cited_paper` |
+| Projects and files | `list_projects`, `list_project_files`, `switch_project`, `read_latex_file`, `write_latex_file`, `grep_project`, `compile_project`, `check_repo_layout`, `init_repo_layout`, `latex_outline`, `latex_problems`, `latex_word_count` |
+| Git and Overleaf | `export_zip`, `git_status_and_diff`, `git_commit_and_push`, `git_worktrees_status`, `sync_3way`, `sync_pull_overleaf`, `sync_push_overleaf`, `daemon_sync_once`, `check_worktree_parity` |
+| Revision tickets | `leafgit_issue_list`, `leafgit_issue_get`, `leafgit_issue_create`, `leafgit_issue_submit_fix` |
+| Scoped edits | `get_scoped_edit_task`, `apply_scoped_edit` |
+| References | `list_references`, `normalize_references`, `enrich_bib_metadata`, `verify_citations`, `read_cited_paper` |
 | NotebookLM | `notebooklm_status`, `notebooklm_query`, `notebooklm_sync_sources`, `notebooklm_delete_source` |
 | Reviewer | `ingest_and_parse_review`, `create_review_scoped_edit`, `apply_reviewer_revision`, `update_review_item`, `export_rebuttal_letter` |
 | PaperOrchestra | `orchestra_status`, `orchestra_get_materials`, `orchestra_get_stage_prompt`, `orchestra_save_outline`, `orchestra_register_figure`, `orchestra_record_review` |
-| Skills và hình | `list_paper_skills`, `get_paper_skill`, `save_paper_skill`, `create_and_compile_tikz_figure` |
-| Phiên agent | `log_agent_session`, `get_session_context`, `get_session_handoff`, `compact_session_context`, `update_session_pins`, `bind_remote_session`, `push_remote_turn`, `poll_pending_prompts` |
+| Skills and figures | `list_paper_skills`, `get_paper_skill`, `save_paper_skill`, `create_and_compile_tikz_figure` |
+| Agent sessions | `log_agent_session`, `get_session_context`, `get_session_handoff`, `compact_session_context`, `update_session_pins`, `bind_remote_session`, `push_remote_turn`, `poll_pending_prompts` |
 | Orca | `orca_pool_status`, `orca_dispatch`, `orca_dispatch_fleet`, `orca_send_followup`, `orca_sync_and_merge` |
 
-Không tool nào tạo, liên kết hay mở khóa project Overleaf và notebook.
+No tool creates, links or unlocks an Overleaf project or notebook, approves a ticket or resolves a conflict.
 
-### Skill toàn cục (`global-skills/`)
+Prompts: `leafgit-remote`, `leafgit-scoped-edit`, `leafgit-revise`, `leafgit-notebooklm-research`.
 
-Ngoài skill theo từng repo (`skills/`), gói có 6 skill chung cho agent viết bài. `install-global-skills.sh` cài chúng vào home (`~/.agents/global-skills/`, symlink tới thư mục skill của Claude Code, agy, Orca, Hermes). `critical-peer-reviewer` dựa vào cảnh báo của `compile_project`, gồm cả `Overfull \hbox`.
+### Global skills (`global-skills/`)
 
-### Cập nhật
+Besides the per-repo skills (`skills/`), the package has 7 shared skills for paper-writing agents. `install-global-skills.sh` installs them into the home folder (`~/.agents/global-skills/`, symlinked into the skill folders of Claude Code, agy, Orca and Hermes). `critical-peer-reviewer` relies on the warnings of `compile_project`, including `Overfull \hbox`.
 
-1. Mở Web UI thì LeafGit hỏi `releases/latest` (tối đa một lần mỗi ngày) và hiện chấm báo. Web UI không tự cài.
-2. `lgit update` trong terminal: tải RPM của release, kiểm sha256, dừng server, `sudo dnf install`, chạy lại server.
-3. Sau đó `lgit update` nâng các gói `texlive*` bằng `sudo dnf upgrade` (`--no-tex` để bỏ qua). TeX Live không bị khóa; lần kiểm tra hằng ngày ghi lại số gói đang chờ để Settings hiển thị.
+### Updates
 
-## 6. Quy tắc an toàn
+1. Opening the Web UI makes LeafGit ask for `releases/latest` (at most once a day) and show a dot. The Web UI does not install anything.
+2. `lgit update` in a terminal: downloads the release RPM, checks the sha256, stops the server, `sudo dnf install`, starts the server again.
+3. Then `lgit update` upgrades the `texlive*` packages with `sudo dnf upgrade` (`--no-tex` to skip). TeX Live is not pinned; the daily check records the number of waiting packages for Settings to show.
 
-### 6.1. Dữ liệu bài viết
+## 6. Safety rules
 
-- Luôn commit sao lưu trước khi đồng bộ; xung đột thì hủy merge.
-- Chỉ xóa trên Overleaf những file một lần đồng bộ trước đã merge về máy và nay bị xóa ở máy.
-- Tài liệu chỉ được ghi khi còn đúng như bản vừa tải. Ảnh và thao tác xóa được kiểm tra bằng một lần tải ngay trước đó, nên còn khe hở vài giây.
-- Một lần ghi chỉ được tin sau khi tải lại và so khớp.
-- Không gửi lên Overleaf: file Git bỏ qua (trừ hình PDF được `\includegraphics`), `others/`, `.paper_materials/`, `skills/`, `AGENT.md`, `AGENTS.md`, `CLAUDE.md`. Nếu Git không đọc được repo thì dừng, không gửi gì.
-- File văn bản quá 2 MB bị bỏ qua và báo tên.
+### 6.1. Paper data
 
-### 6.2. Cách ly
+- Always make a backup commit before syncing; abort the merge on conflict.
+- Delete on Overleaf only the files that an earlier sync had merged here and that have now been deleted here.
+- A document is written only while it still matches the copy just downloaded. Images and deletions are checked with a download right before, so a gap of a few seconds remains.
+- A write is trusted only after downloading again and comparing.
+- Not sent to Overleaf: Git-ignored files (except PDF figures that are `\includegraphics`'d), `others/`, `.paper_materials/`, `skills/`, `AGENT.md`, `AGENTS.md`, `CLAUDE.md`. If Git cannot read the repo, it stops and sends nothing.
+- Text files over 2 MB are skipped and named.
 
-- Toolbx **không phải sandbox**. Web IDE, terminal của nó và việc biên dịch LaTeX có cùng quyền với user của bạn trên toàn bộ home, và các agent trong cùng toolbox cũng đọc được phiên đăng nhập LeafGit lưu.
-- Cập nhật: sha256 và file cùng đến từ GitHub và RPM chưa ký GPG, nên ai tạo được release thì code của họ chạy bằng root trong toolbox sau khi bạn gõ mật khẩu.
+- Only a person applies a conflict resolution: the CLI needs a terminal, and there is no MCP tool.
+- A new paper from a ZIP is size-limited; unsafe paths and links are refused, and agent instruction files, `latexmkrc` and dot files are left out and reported.
 
-### 6.3. Web và MCP
+### 6.2. Isolation
 
-- Extension VS Code (`vscode-extension/`) chỉ gọi `/api/*` của server, token trong SecretStorage (header `x-leafgit-token`). `/api/scm/*` nhận ref và đường dẫn từ client nên kiểm: ref phải trỏ tới commit và không bắt đầu bằng `-`, đường dẫn nằm trong repo và ngoài `.git`. Route chỉ có đọc, đổi/tạo nhánh và tạo issue/PR; không có hủy thay đổi, xóa, `push --force`, và không có công cụ MCP tương ứng. Tạo issue/PR công khai văn bản nên extension hỏi xác nhận trước.
+- A Toolbx is **not a sandbox**. The Web IDE, its terminal and LaTeX compilation have the same rights as your user over your whole home, and agents in the same toolbox can also read the sign-in sessions LeafGit stores.
+- Updates: the sha256 and the file both come from GitHub and the RPM is not GPG-signed, so whoever can create a release can run their code as root in the toolbox once you type your password.
 
-- `LEAFGIT_AUTH_TOKEN` (nếu đặt) bảo vệ `/api/*`, `/mcp`, `/mcp/*`; WebSocket tự kiểm tra token và `Origin`.
-- Yêu cầu thay đổi dữ liệu từ origin khác bị từ chối. Không có token thì tên host lạ bị từ chối (`LEAFGIT_ALLOWED_HOSTS`).
-- Khóa liên kết là rào chống làm nhầm, **không phải phân quyền**: tiến trình ghi được file của bạn hoặc gọi được Web API vẫn mở khóa được.
+### 6.3. Web and MCP
 
-## 7. Biến môi trường
+- The VS Code extension (`vscode-extension/`) only calls the server's `/api/*`, with the token in SecretStorage (header `x-leafgit-token`). `/api/scm/*` takes refs and paths from the client, so it validates them: a ref must point to a commit and not start with `-`, a path must be inside the repo and outside `.git`. The routes only read, switch/create branches and create issues/PRs; there is no discard, delete or `push --force`, and no matching MCP tool. Creating an issue/PR publishes text, so the extension asks for confirmation first.
 
-| Biến | Tác dụng |
+- `LEAFGIT_AUTH_TOKEN` (if set) protects `/api/*`, `/mcp`, `/mcp/*`; WebSockets check the token and `Origin` themselves.
+- State-changing requests from another origin are rejected. Without a token, unknown host names are rejected (`LEAFGIT_ALLOWED_HOSTS`).
+- The link lock is a guard against mistakes, **not access control**: a process that can write your files or call the Web API can still unlock.
+
+- code-server runs with `--auth none` on a 0600 socket in a 0700 folder, so every route to it must keep the `/api` checks (the HTTP middleware covers `/vscode`, the WebSocket calls `_websocket_allowed`). The token, cookie and `Authorization` header are stripped from forwarded requests and its environment. Its port proxy stays on for the PDF viewer, so a local web app opened through it runs on LeafGit's origin. Workspace trust stays enabled. `lgit vscode install`/`remove` need a terminal and confirmation; the Web UI and MCP cannot run them.
+- The chat terminal has no MCP tool.
+
+## 7. Environment variables
+
+| Variable | Effect |
 |---|---|
-| `LEAFGIT_CONFIG_DIR` | Thư mục cấu hình (mặc định `~/.config/leafgit`) |
-| `LEAFGIT_AUTH_TOKEN` | Bật xác thực cho API và MCP |
-| `LEAFGIT_ALLOWED_HOSTS` | Tên host được chấp nhận khi không có token |
-| `LEAFGIT_APP_DIR` | Thư mục trạng thái server (mặc định `~/.local/share/leafgit`) |
-| `LEAFGIT_DEVICE_NAME` | Tên máy khi làm việc nhiều thiết bị |
-| `LEAFGIT_GIT_CREDENTIALS` | Tệp lưu thông tin Git |
-| `GH_CONFIG_DIR`, `NOTEBOOKLM_HOME` | Nơi lưu phiên GitHub, NotebookLM |
-| `LEAFGIT_URL`, `LEAFGIT_ORCA_URL`, `LEAFGIT_ORCA_TOKEN` | Kết nối bridge agent và Orca |
-| `LEAFGIT_SCHOLAR_PROXY`, `SEMANTIC_SCHOLAR_API_KEY` | Tra cứu tài liệu |
+| `LEAFGIT_CONFIG_DIR` | Configuration directory (default `~/.config/leafgit`) |
+| `LEAFGIT_AUTH_TOKEN` | Turns on authentication for the API and MCP |
+| `LEAFGIT_ALLOWED_HOSTS` | Host names accepted when there is no token |
+| `LEAFGIT_APP_DIR` | Server state directory (default `~/.local/share/leafgit`) |
+| `LEAFGIT_DEVICE_NAME` | Machine name when working across devices |
+| `LEAFGIT_GIT_CREDENTIALS` | File that stores Git credentials |
+| `GH_CONFIG_DIR`, `NOTEBOOKLM_HOME` | Where the GitHub and NotebookLM sessions are stored |
+| `LEAFGIT_URL`, `LEAFGIT_ORCA_URL`, `LEAFGIT_ORCA_TOKEN` | Connect the agent bridge and Orca |
+| `LEAFGIT_SCHOLAR_PROXY`, `SEMANTIC_SCHOLAR_API_KEY` | Literature lookup |
 
-## 8. Kiểm thử và phát hành
+## 8. Testing and release
 
-- `ruff check .`, `ruff format --check .`, `mypy leafgit`, `pytest` (bắt buộc coverage 100% cho `leafgit/`).
-- `tests/e2e_playwright.py` chạy Web IDE thật với `pdflatex`.
-- Dịch vụ ngoài (`overleaf`, `notebooklm`, `gh`, Firefox, `zenity`, `dnf`) được giả lập trong test.
-- CI dựng RPM, cài thật trên image `fedora-toolbox:45`, chạy `lgit up`/`down` rồi `dnf remove`.
-- Nhánh: làm việc ở worktree (không push) → `dev` → PR vào `main`.
-- Khi `main` nhận một phiên bản chưa có tag `v<version>`, CI tạo tag và GitHub Release kèm RPM. Phiên bản ghi ở `pyproject.toml`, `leafgit/__init__.py` và `leafgit/web/app.py`.
+- `ruff check .`, `ruff format --check .`, `mypy leafgit`, `pytest` (100% coverage of `leafgit/` is required).
+- `tests/e2e_playwright.py` runs the real Web IDE with `pdflatex`.
+- External services (`overleaf`, `notebooklm`, `gh`, Firefox, `zenity`, `dnf`) are faked in tests.
+- CI builds the RPM, installs it for real on the `fedora-toolbox:45` image, runs `lgit up`/`down`, then `dnf remove`.
+- Branches: work in a worktree (not pushed) → `dev` → PR into `main`.
+- When `main` receives a version that has no `v<version>` tag yet, CI creates the tag and a GitHub Release with the RPM. The version is written in `pyproject.toml`, `leafgit/__init__.py` and `leafgit/web/app.py`.
 
-## 9. Giới hạn đã biết
+## 9. Known limitations
 
-- **Hạ cấp an toàn:** `overleaf-cli` và `notebooklm-py` đi kèm trong cùng một RPM nhưng chỉ được gọi khi cần. Chúng hỏng thì MCP, biên dịch và Git vẫn chạy: `sync` vẫn đẩy GitHub rồi báo lỗi Overleaf, `export-zip` thay cho việc đẩy lên Overleaf, `notebooklm_query` trả lời từ `.bib` và `REFERENCES.md` kèm lý do trong `degraded`.
-- Chưa có adapter Git Bridge chính thức của Overleaf Premium.
-- TeX Live là gói Fedora của toolbox (Fedora 45: TeX Live 2026), cố ý không khóa; năm TeX Live mới đến cùng Fedora mới.
-- **Plugin:** hai công cụ nằm trong cùng một file RPM nhưng tách thư mục và cập nhật riêng (`lgit plugin`). Người dùng được hỏi **trước**; đồng ý rồi mới tải, chạy thử (không stdin, phiên riêng, không dùng được terminal hay vé sudo) và cài. Bản `overleaf` đã cập nhật chỉ được dùng khi khớp bản vá và bản ghim của LeafGit đang cài; nâng LeafGit thì quay về bản đi kèm. Mã bên thứ ba này không được LeafGit rà soát mà dùng phiên đăng nhập của bạn.
+- **Safe degradation:** `overleaf-cli` and `notebooklm-py` ship in the same RPM but are only called when needed. If they break, MCP, compiling and Git still work: `sync` still pushes to GitHub and then reports the Overleaf error, `export-zip` replaces the push to Overleaf, and `notebooklm_query` answers from `.bib` and `REFERENCES.md` with the reason in `degraded`.
+- There is no adapter for the official Git Bridge of Overleaf Premium yet.
+- TeX Live is the toolbox's Fedora package (Fedora 45: TeX Live 2026), deliberately not pinned; a new TeX Live year arrives with a new Fedora.
+- **Plugins:** the two tools are in the same RPM file but in separate directories and updated separately (`lgit plugin`). The user is asked **first**; only after agreeing is the code downloaded, test-run (no stdin, own session, unable to use the terminal or the sudo ticket) and installed. An updated `overleaf` version is used only while it matches the patch and pin of the installed LeafGit; upgrading LeafGit goes back to the bundled version. LeafGit does not review this third-party code, yet it uses your sign-in sessions.
 
-- Đăng nhập bằng Firefox, chọn thư mục bằng `zenity` và `lgit update` mới được kiểm bằng test giả lập cho tới khi thử trên máy thật.
-- Gói dựng cho Fedora 45. Nâng toolbox lên Fedora mới thì cần kiểm tra lại phụ thuộc.
-- Server không tự bật sau khi khởi động lại máy.
-- Sự kiện thời gian thực chỉ phát trong cùng tiến trình: thao tác từ CLI hay MCP stdio được ghi vào `events.jsonl` nhưng không đẩy lên Web UI đang mở.
+- Signing in with Firefox, picking folders with `zenity` and `lgit update` have only been checked by tests with fakes until they are tried on a real machine.
+- The package is built for Fedora 45. Moving the toolbox to a newer Fedora requires rechecking the dependencies.
+- The server does not start by itself after a reboot.
+- Real-time events are delivered only within the same process: actions from the CLI or MCP stdio are written to `events.jsonl` but not pushed to an open Web UI.
 
-## 10. Công cụ soạn thảo kiểu LaTeX Workshop
+## 10. LaTeX Workshop-style editing tools
 
-`latex_tools.py` chỉ đọc (không ghi file nào, không gọi mạng). Ba bề mặt dùng chung:
+`latex_tools.py` is read-only (writes no file, makes no network call). Three surfaces share it:
 
-- Web: `GET /api/latex/outline|problems|wordcount|completions`, `POST /api/latex/synctex-forward`. CLI: `lgit latex outline|problems|wordcount`. MCP chỉ có ba tool đọc `latex_outline`, `latex_problems`, `latex_word_count`.
-- **Outline**: theo `\input`/`\include`/`\subfile` từ file chính (tối đa 200 file, không ra ngoài repo, bỏ thư mục `IGNORED_DIRS`), lấy `\section`…`\paragraph`, hình, bảng (kèm `\caption`) và `\label`, kèm file:dòng. Đọc file đã lưu, không đọc bản chưa lưu trong editor.
-- **Problems**: `parse_problems` đọc `.log` của lần biên dịch cuối, theo dõi ngăn xếp `(file` để gán file cho cảnh báo (heuristic, vì log ngắt dòng ở 79 ký tự), gom lỗi `file:line:` và `!`, cảnh báo (kể cả dòng nối `(pkg)`) và hộp tràn/thiếu. Bản cũ `compiler.parse_latex_log` vẫn dùng cho kết quả `/api/compile`.
-- **SyncTeX xuôi** chạy `synctex view`; thiếu `synctex`, thiếu PDF hay không có vị trí thì trả `available: false` kèm lý do, giao diện chỉ hiện thông báo. SyncTeX ngược là nháy đúp PDF (`/api/ide/resolve-selection`, có sẵn).
-- **Gợi ý**: lệnh, môi trường và khóa `\ref`/`\cite` ở phía trình duyệt (`lwCompletionContext`, `lwCompleteOptions`); khóa lấy từ `/api/latex/completions`. Phần gắn vào CodeMirror cần `@codemirror/autocomplete` từ CDN; offline thì editor vẫn chạy, chỉ không có gợi ý.
-- **Tự biên dịch khi sửa** mặc định tắt, nhớ trong `localStorage` của trình duyệt; bật thì 2 giây sau lần sửa cuối gọi lại luồng lưu + biên dịch như `Ctrl+S`.
-- **Đếm từ** tự cài (`method: builtin`): bỏ phần trước `\begin{document}`, chú thích, toán, môi trường toán/verbatim, tham số của `\cite`/`\ref`/`\label`…; đây là số gần đúng, không phải `texcount`.
+- Web: `GET /api/latex/outline|problems|wordcount|completions`, `POST /api/latex/synctex-forward`. CLI: `lgit latex outline|problems|wordcount`. MCP has only the three read tools `latex_outline`, `latex_problems`, `latex_word_count`.
+- **Outline**: follows `\input`/`\include`/`\subfile` from the main file (at most 200 files, not leaving the repo, skipping `IGNORED_DIRS`), and collects `\section`…`\paragraph`, figures, tables (with `\caption`) and `\label`, with file:line. It reads saved files, not unsaved editor content.
+- **Problems**: `parse_problems` reads the `.log` of the last compile, tracks the `(file` stack to assign files to warnings (a heuristic, because the log wraps at 79 characters), and collects `file:line:` and `!` errors, warnings (including `(pkg)` continuation lines) and overfull/underfull boxes. The older `compiler.parse_latex_log` is still used for the `/api/compile` result.
+- **Forward SyncTeX** runs `synctex view`; with `synctex` missing, no PDF or no position, it returns `available: false` with the reason and the interface only shows a message. Reverse SyncTeX is a double-click on the PDF (`/api/ide/resolve-selection`, already existing).
+- **Completion**: commands, environments and `\ref`/`\cite` keys are handled in the browser (`lwCompletionContext`, `lwCompleteOptions`); the keys come from `/api/latex/completions`. The CodeMirror integration needs `@codemirror/autocomplete` from the CDN; offline, the editor still works, only without completion.
+- **Compile on edit** is off by default and remembered in the browser's `localStorage`; when on, 2 seconds after the last edit it runs the save + compile flow as `Ctrl+S` does.
+- **Word count** is built in (`method: builtin`): it drops what precedes `\begin{document}`, comments, math, math/verbatim environments, and the arguments of `\cite`/`\ref`/`\label`…; it is an approximation, not `texcount`.

@@ -223,19 +223,20 @@ def test_uninstall_takes_back_every_link_and_leaves_the_users_own(tmp_path: Path
     subprocess.run([installer, "--uninstall"], env=env, check=True)  # nothing left: fine
 
 
-def test_install_removes_the_retired_fix_skill_it_once_made(tmp_path: Path) -> None:
+@pytest.mark.parametrize("retired", ["fix", "ask"])
+def test_install_removes_a_retired_skill_it_once_made(tmp_path: Path, retired: str) -> None:
     home = tmp_path / "home"
     home.mkdir()
     env = _isolated_env(home)
     assert _run_install(env).returncode == 0
     global_dir = (home / ".agents" / "global-skills").resolve()
     # What an older release left: a copy, links to it, and the list of the links it made
-    old = global_dir / "fix"
+    old = global_dir / retired
     old.mkdir()
-    (old / "SKILL.md").write_text("---\nname: fix\n---\n", encoding="utf-8")
-    mine = home / ".claude" / "skills" / "fix"
+    (old / "SKILL.md").write_text(f"---\nname: {retired}\n---\n", encoding="utf-8")
+    mine = home / ".claude" / "skills" / retired
     mine.symlink_to(old)
-    foreign = home / ".gemini" / "config" / "skills" / "fix"  # the user's own, not ours
+    foreign = home / ".gemini" / "config" / "skills" / retired  # the user's own, not ours
     foreign.mkdir()
     with (global_dir / ".links").open("a", encoding="utf-8") as links:
         links.write(f"{mine}\n{foreign}\n")

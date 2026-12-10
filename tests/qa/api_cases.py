@@ -3,16 +3,19 @@
 from __future__ import annotations
 
 import contextlib
+import io
 import json
 import subprocess
 import sys
 import tempfile
 import time
+import zipfile
 from collections.abc import Iterator
 from dataclasses import asdict
 from pathlib import Path
 from typing import Any
 
+import fake_code_server
 import httpx
 import sandbox
 from cli_cases import NO, OK, Result, free_port
@@ -128,6 +131,33 @@ def setup_paper(base: Path) -> Path:
     return paper
 
 
+def conflict_cases(api: Api, paper: Path) -> None:
+    """Both sides change the end of main.tex, then the author picks both."""
+    g, base = api.call, api.base
+    remote = base / "overleaf" / OL_ID / "main.tex"
+    g("POST", "/api/sync/3way", json={"push_github": False}, name="sync before the conflict")
+    for path, who in ((paper / "main.tex", "mine"), (remote, "theirs")):
+        path.write_text(path.read_text(encoding="utf-8") + f"% {who}\n", encoding="utf-8")
+    report = g("POST", "/api/sync/3way", json={"push_github": False}, name="sync that conflicts")
+    api.check("POST /api/sync/3way", "names the conflict", report.get("status") == "conflict")
+    found = g("GET", "/api/conflicts")
+    g("GET", "/api/conflicts?source=svn", NO, status=422)
+    hunks = [s for f in found["files"] for s in f["segments"] if s["type"] == "hunk"]
+    body = {
+        "source": "overleaf",
+        "token": found["token"],
+        "choices": {h["id"]: {"take": "local-remote"} for h in hunks},
+    }
+    g("POST", "/api/conflicts/preview", json=body)
+    g("POST", "/api/conflicts/preview", NO, json={**body, "token": "old"})
+    g("POST", "/api/conflicts/apply", NO, json={**body, "token": "old"}, name="apply: moved")
+    g("POST", "/api/conflicts/apply", NO, json={**body, "choices": {}}, name="apply: open hunk")
+    g("POST", "/api/conflicts/apply", json=body)
+    text = remote.read_text(encoding="utf-8")
+    kept = "% mine" in text and "% theirs" in text
+    api.check("POST /api/conflicts/apply", "both versions reach Overleaf", kept, detail=text)
+
+
 def cases(api: Api, paper: Path) -> None:
     g, tool, base = api.call, api.tool, api.base
     # Pages and projects
@@ -146,6 +176,16 @@ def cases(api: Api, paper: Path) -> None:
     g("POST", "/api/projects/new", json=new)
     g("POST", "/api/projects/new", NO, json=new)
     g("POST", "/api/projects/new", NO, json={**new, "name": "x2", "template": "novel"})
+    zipped = io.BytesIO()
+    with zipfile.ZipFile(zipped, "w") as zf:
+        zf.writestr("main.tex", "\\documentclass{article}\n")
+    form = {"name": "from-zip", "parent": str(base / "papers")}
+    upload = {"file": ("t.zip", zipped.getvalue(), "application/zip")}
+    g("POST", "/api/projects/new-zip", data=form, files=upload)
+    g("POST", "/api/projects/new-zip", NO, data=form, files=upload)
+    bad = {"file": ("t.zip", b"not a zip", "application/zip")}
+    g("POST", "/api/projects/new-zip", NO, data={**form, "name": "x3"}, files=bad)
+    g("DELETE", "/api/projects/from-zip")
     g("POST", "/api/projects/matrix/activate")
     g("DELETE", "/api/projects/from-api")
     g("DELETE", "/api/projects/ghost", NO)
@@ -158,6 +198,8 @@ def cases(api: Api, paper: Path) -> None:
     g("GET", "/api/host/status")
     g("GET", "/api/host/folders")
     g("GET", f"/api/host/folders?path={base / 'nowhere'}", NO)
+    g("GET", f"/api/host/folders?path={base}&files=pdf", name="folders and PDF files")
+    g("GET", "/api/host/folders?files=key", NO)
     g("GET", "/api/host/open-project")
     g("POST", "/api/host/open-project", json={"path": str(other), "name": "opened"})
     _settled(api)
@@ -213,8 +255,20 @@ def cases(api: Api, paper: Path) -> None:
     g("POST", "/api/compile", json={"clean": True})
     g("GET", "/api/latex/outline")
     g("GET", "/api/latex/problems")
+    g("GET", "/api/help")
+    g("GET", "/api/guide")
+    g("GET", "/api/git/tree?limit=5")
+    g("GET", "/api/git/tree?limit=0", NO)
+    g("GET", "/api/project/language")
+    g("PUT", "/api/project/language", json={"language": "en"})
+    g("PUT", "/api/project/language", NO, json={"language": "fr"})
     g("GET", "/api/latex/wordcount")
     g("GET", "/api/latex/completions")
+    g("POST", "/api/ai/suggest", json={"provider": "claude", "before": "We show"})
+    g("POST", "/api/ai/suggest", NO, json={"before": "x" * 2001})
+    g("POST", "/api/ai/suggest/cancel")
+    g("POST", "/api/latex/lint", json={"file": "main.tex", "text": "a}"})
+    g("POST", "/api/latex/lint", NO, json={"file": "main.tex"})
     g("POST", "/api/latex/synctex-forward", json={"file": "main.tex", "line": 6})
     g("POST", "/api/latex/synctex-forward", NO, json={"line": 6})
     g("GET", "/api/pdf")
@@ -316,6 +370,7 @@ def cases(api: Api, paper: Path) -> None:
         )
     g("GET", "/api/overleaf/parity", NO, name="parity with an expired session")
     signed_out.unlink()
+    conflict_cases(api, paper)
     g("GET", "/api/daemon/status")
     g("POST", "/api/daemon/start", json={"interval_seconds": 3600, "push_github": False})
     g("POST", "/api/daemon/stop")
@@ -503,15 +558,49 @@ def cases(api: Api, paper: Path) -> None:
         )
         return last
 
-    reply_to("/ask what is this?", "/ask answers", expect="fake agent")
+    reply_to("/leafgit-ask what is this?", "/leafgit-ask answers", expect="fake agent")
+    reply_to("/ask what is this?", "the old /ask spelling answers", expect="fake agent")
     fixed = reply_to("add a comment", "an agent turn edits and reports the diff", expect="changed")
     change = (fixed.get("attachments") or [{}])[0].get("change_id", "none")
     g("POST", f"/api/chat/changes/{change}/undo")
     g("POST", f"/api/chat/changes/{change}/undo", NO)
     g("POST", "/api/chat/changes/zzz/undo", NO)
-    reply_to("/ask", "/ask with nothing to ask is refused", NO, "write what you want")
+    reply_to(
+        "/leafgit-ask", "/leafgit-ask with nothing to ask is refused", NO, "write what you want"
+    )
     reply_to("boom", "a failing agent says why", NO, "fake agent failure")
     g("POST", "/api/remote-sync/dispatch", NO, json={"prompt": "x", "run": True})
+
+    # --- interactive commands in the chat's terminal (/api/chat-terminal) ---
+    body = {"agent_name": "claude", "session_title": "Terminal", "user_intent": ""}
+    chat = g("POST", "/api/agent/sessions", json={**body, "agent_response_summary": ""})["id"]
+    ask = {"command": "/leafgit-remote", "chat_id": chat, "install": True}
+    started = g("POST", "/api/chat-terminal/run", json=ask)
+    where = {"chat_id": chat, "provider": "claude", "remote": True}
+    for _ in range(100):
+        found = g("GET", "/api/chat-terminal/status", params=where)
+        if found.get("state") == "connected":
+            break
+        time.sleep(0.1)
+    api.check(
+        "GET /api/chat-terminal/status",
+        "the fake claude's Remote Control link is stored on the chat",
+        str(found.get("url", "")).startswith("https://"),
+        detail=str((started, found)),
+    )
+    held = {"prompt": "x", "run": True, "session_id": chat, "provider": "claude"}
+    g("POST", "/api/remote-sync/dispatch", NO, json=held)  # the terminal holds the session
+    no_rc = {"command": "/remote-control", "provider": "codex"}
+    lacks = g("POST", "/api/chat-terminal/run", json=no_rc)
+    api.check(
+        "POST /api/chat-terminal/run",
+        "codex has no remote-control",
+        lacks.get("state") == "unavailable",
+        NO,
+    )
+    g("POST", "/api/chat-terminal/run", NO, json={"command": "/x\ny"})
+    g("GET", "/api/chat-terminal/status", NO, params={**where, "chat_id": 999999})
+    g("DELETE", f"/api/pty/sessions/{started.get('terminal')}")
 
     span = {"file_path": "main.tex", "start_line": 8, "end_line": 8, "instruction": "polish"}
 
@@ -639,6 +728,34 @@ def cases(api: Api, paper: Path) -> None:
     g("GET", "/api/hosts/ghost/login/overleaf", NO)
     g("DELETE", "/api/hosts/pc")
     g("DELETE", "/api/hosts/ghost", NO)
+
+    # VS Code under /vscode/ (a fake code-server: no download here)
+    g("GET", "/api/vscode/server")
+    g("POST", "/api/vscode/start", NO, name="not installed")
+    g("GET", "/vscode/", NO, name="not running")
+    fake_code_server.plant(api.base / "app")
+    g("POST", "/api/vscode/start")
+    g("GET", "/vscode?folder=x", status=307)
+    for method in ("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"):
+        g(method, "/vscode/echo?token=zzz")
+    g("POST", "/vscode/echo", NO, headers={"origin": "http://evil.example"})
+    ws = api.url.replace("http://", "ws://")
+    with ws_connect(f"{ws}/vscode/ws", origin=api.url, proxy=None) as socket:  # type: ignore[arg-type]
+        hello_ws = socket.recv(timeout=10)
+        socket.send("ping")
+        api.check(
+            "WS /vscode/{path:path}",
+            "echo",
+            socket.recv(timeout=10) == "ping",
+            detail=str(hello_ws),
+        )
+    try:
+        with ws_connect(f"{ws}/vscode/ws", origin="http://evil.example", proxy=None) as bad:  # type: ignore[arg-type]
+            bad.recv(timeout=5)
+        refused = False
+    except Exception:
+        refused = True
+    api.check("WS /vscode/{path:path}", "another site's page", refused, NO)
 
     # The MCP transports
     hello = {

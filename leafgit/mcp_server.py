@@ -21,6 +21,7 @@ from leafgit.compiler import LATEXMK_RC_NAMES, LatexCompiler
 from leafgit.event_bus import EventBus, SyncEvent
 from leafgit.fsutil import atomic_write_text
 from leafgit.git_ops import GitManager
+from leafgit.language import writing_rule
 from leafgit.overleaf_wrapper import OverleafClient, source_files
 from leafgit.registry import ProjectConfig, ProjectRegistry, get_default_config_dir
 from leafgit.server import app_dir
@@ -149,12 +150,14 @@ def _find_session(store: Any, project_name: str, session_uid: str | None) -> Any
 
 @mcp.tool()
 def list_projects() -> dict[str, Any]:
-    """List all registered local LaTeX paper repositories and the active project."""
+    """List all registered local LaTeX paper repositories and the active project. Follow
+    `writing_rule` (the paper's language) whenever you write into the paper."""
     registry = ProjectRegistry()
     active = registry.get_active()
     return {
         "active_project": active.name if active else None,
         "projects": [p.model_dump() for p in registry.list_projects()],
+        "writing_rule": writing_rule(active.language) if active else None,
     }
 
 
@@ -881,11 +884,11 @@ def poll_pending_prompts(
     return {"project": proj.name, "count": len(prompts), "prompts": prompts}
 
 
-@mcp.prompt(name="scoped-edit")
+@mcp.prompt(name="leafgit-scoped-edit")
 def scoped_edit_prompt(edit_id: str) -> str:
     """Revise ONLY the highlighted LaTeX span locked by edit_id without touching other lines."""
     return (
-        "# /scoped-edit — Pinpoint LaTeX Selection Revision\n\n"
+        "# /leafgit-scoped-edit — Pinpoint LaTeX Selection Revision\n\n"
         f"1. Call `get_scoped_edit_task(edit_id={edit_id!r})` to read the locked LaTeX span "
         "and surrounding read-only context.\n"
         "2. Revise ONLY the locked snippet according to the user's instruction.\n"
@@ -1030,12 +1033,12 @@ def export_rebuttal_letter(
     return {"project": proj.name, **res}
 
 
-@mcp.prompt(name="notebooklm-research")
+@mcp.prompt(name="leafgit-notebooklm-research")
 def notebooklm_research_prompt(topic: str = "") -> str:
     """Query the paper's bound NotebookLM (notebooklm-py) for grounded, token-saving facts."""
     topic_hint = topic.strip() or "<specific literature, baseline, or method question>"
     return (
-        "# /notebooklm-research — Grounded Literature Query (notebooklm-py)\n\n"
+        "# /leafgit-notebooklm-research — Grounded Literature Query (notebooklm-py)\n\n"
         "1. Call `notebooklm_status()` to verify the paper's bound NotebookLM notebook.\n"
         f"2. Call `notebooklm_query(question={topic_hint!r})` to retrieve compact, grounded "
         "answers with source citations without loading raw PDFs into context.\n"

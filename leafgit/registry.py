@@ -12,6 +12,10 @@ from pydantic import BaseModel, Field
 
 from leafgit.fsutil import atomic_write_text
 
+# `lgit attach` sets it in the shell it opens: that terminal works on this project.
+PROJECT_ENV = "LEAFGIT_PROJECT"
+
+Language = Literal["en", "vi"]
 LatexEngine = Literal["pdflatex", "xelatex", "lualatex", "latexmk"]
 
 
@@ -38,6 +42,7 @@ class ProjectConfig(BaseModel):
     main_tex: str = "main.tex"
     engine: LatexEngine = "pdflatex"
     branch: str = "main"
+    language: Language = "en"  # what the paper is written in
 
     @property
     def path(self) -> Path:
@@ -152,13 +157,16 @@ class ProjectRegistry:
 
     def get_active(self) -> ProjectConfig | None:
         """Return the currently active project, or None if none registered."""
-        if self._data.active_project is None:
-            return None
-        return self._data.projects.get(self._data.active_project)
+        current = self._current()
+        return self._data.projects.get(current) if current is not None else None
+
+    def _current(self) -> str | None:
+        """The attached project of this terminal, else the active one of this computer."""
+        return os.environ.get(PROJECT_ENV) or self._data.active_project
 
     def get_project(self, name: str | None = None) -> ProjectConfig:
         """Return the named project or the active project if name is omitted."""
-        target = name if name is not None else self._data.active_project
+        target = name if name is not None else self._current()
         if target is None or target not in self._data.projects:
             raise ProjectNotFoundError(
                 f"Project '{target}' not found." if target else "No active project configured."

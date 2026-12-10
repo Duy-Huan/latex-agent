@@ -252,7 +252,15 @@ class GitManager:
         marker = "__LGIT__"
         fmt = f"{marker}%h%x1f%p%x1f%D%x1f%an%x1f%ad%x1f%s"
         raw = self._run(
-            ["log", "--all", "--graph", f"-n{limit}", "--date=short", f"--format={fmt}"]
+            [
+                "log",
+                "--all",
+                "--graph",
+                "--date-order",
+                f"-n{limit}",
+                "--date=short",
+                f"--format={fmt}",
+            ]
         )
         entries: list[dict[str, object]] = []
         for line in raw.splitlines():

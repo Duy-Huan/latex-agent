@@ -7,6 +7,7 @@ from pathlib import Path
 import typer
 from rich.console import Console
 
+from leafgit.language import LANGUAGES
 from leafgit.registry import get_default_config_dir
 from leafgit.scaffold import ScaffoldError, create_project, list_templates
 
@@ -21,17 +22,37 @@ def new_cmd(
     ),
     parent: Path = typer.Option(Path("."), "--parent", help="Folder to create it in."),
     memory: bool = typer.Option(True, "--with-memory/--no-memory", help="Agent memory files."),
+    language: str = typer.Option("en", "--language", help="Language of the paper: en or vi."),
+    from_zip: Path | None = typer.Option(
+        None, "--from-zip", help="Use a template ZIP, e.g. downloaded from Overleaf."
+    ),
+    save_template: str | None = typer.Option(
+        None, "--save-template", help="Also keep the ZIP as your template of this name."
+    ),
 ) -> None:
     """Create a new paper project on branch dev and make it the active one."""
     config_dir = get_default_config_dir()
-    if not template and not overleaf_id:
-        console.print("Give --template <name> or --from-overleaf <ID>. Templates:")
+    if language not in LANGUAGES:
+        console.print("Error: the language is 'en' or 'vi'.", markup=False)
+        raise typer.Exit(code=1)
+    if not template and not overleaf_id and not from_zip:
+        console.print(
+            "Give --template <name>, --from-zip <file> or --from-overleaf <ID>. Templates:"
+        )
         for item in list_templates(config_dir):
             console.print(f"  {item['name']} ({item['source']})", markup=False)
         raise typer.Exit(code=1)
     try:
         done = create_project(
-            name, parent.expanduser().resolve(), config_dir, template, overleaf_id, memory
+            name,
+            parent.expanduser().resolve(),
+            config_dir,
+            template,
+            overleaf_id,
+            memory,
+            zip_file=from_zip.expanduser().resolve() if from_zip else None,
+            save_template=save_template,
+            language=language,
         )
     except ScaffoldError as exc:
         console.print(f"Error: {exc}", markup=False, soft_wrap=True)
@@ -41,6 +62,12 @@ def new_cmd(
         markup=False,
         soft_wrap=True,
     )
+    if done.get("skipped"):
+        console.print(
+            f"Left out of the ZIP: {', '.join(done['skipped'])}", markup=False, soft_wrap=True
+        )
+    if save_template:
+        console.print(f"Saved as template '{save_template}'.", markup=False)
     if overleaf_id:
         console.print(
             f"Not linked yet. To sync it: lgit link overleaf {overleaf_id} -p {done['name']}",

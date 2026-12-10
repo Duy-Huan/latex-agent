@@ -46,7 +46,7 @@ def test_split_command() -> None:
 def test_limits_of_each_mode(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     seen: list[list[str]] = []
 
-    def fake_run(argv: list[str], _cwd: Path, _timeout: int) -> tuple[int, str, str]:
+    def fake_run(argv: list[str], _cwd: Path, _timeout: int, _hook: object) -> tuple[int, str, str]:
         seen.append(argv)
         return 0, "ok", ""
 

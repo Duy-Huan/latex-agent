@@ -68,6 +68,7 @@ def _row_to_session(row: sqlite3.Row) -> AgentSession:
     d["open_tasks"] = json.loads(tasks_raw)
     d["context_summary"] = str(d.get("context_summary") or "")
     d["compaction_count"] = int(d.get("compaction_count") or 0)
+    d.pop("native_sessions", None)  # ids of this machine's CLIs, read by native_session()
     return AgentSession(**d)
 
 
@@ -139,6 +140,7 @@ class AgentSessionStore:
                     pinned_files_json TEXT NOT NULL DEFAULT '[]',
                     open_tasks_json TEXT NOT NULL DEFAULT '[]',
                     compaction_count INTEGER NOT NULL DEFAULT 0,
+                    native_sessions TEXT NOT NULL DEFAULT '{}',
                     created_at TEXT NOT NULL
                 );
                 CREATE TABLE IF NOT EXISTS agent_tool_actions (
@@ -174,6 +176,7 @@ class AgentSessionStore:
                 ("pinned_files_json", "TEXT NOT NULL DEFAULT '[]'"),
                 ("open_tasks_json", "TEXT NOT NULL DEFAULT '[]'"),
                 ("compaction_count", "INTEGER NOT NULL DEFAULT 0"),
+                ("native_sessions", "TEXT NOT NULL DEFAULT '{}'"),
             ):
                 if col_name not in cols:  # pragma: no cover
                     conn.execute(f"ALTER TABLE agent_sessions ADD COLUMN {col_name} {col_def}")
@@ -505,6 +508,28 @@ class AgentSessionStore:
         if repo_path is not None:
             self.export_session_record(session_id, repo_path)
         return msg
+
+    def native_session(self, session_id: int, provider: str) -> str:
+        """The session id of one CLI (claude, codex, agy) that this chat continues, or ''."""
+        with self._connect() as conn:
+            row = conn.execute(
+                "SELECT native_sessions FROM agent_sessions WHERE id = ?", (session_id,)
+            ).fetchone()
+        return str(json.loads(row["native_sessions"]).get(provider, "")) if row else ""
+
+    def set_native_session(self, session_id: int, provider: str, native_id: str) -> None:
+        with self._connect() as conn:
+            conn.execute("BEGIN IMMEDIATE")  # read and write as one step
+            row = conn.execute(
+                "SELECT native_sessions FROM agent_sessions WHERE id = ?", (session_id,)
+            ).fetchone()
+            if row is None:
+                return
+            ids = {**json.loads(row["native_sessions"]), provider: native_id}
+            conn.execute(
+                "UPDATE agent_sessions SET native_sessions = ? WHERE id = ?",
+                (json.dumps(ids), session_id),
+            )
 
     def update_remote_url(
         self, session_id: int, remote_url: str, repo_path: Path | None = None

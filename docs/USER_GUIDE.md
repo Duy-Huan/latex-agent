@@ -1,579 +1,600 @@
-# LeafGit v1.4.2 — Tài Liệu Hướng Dẫn Sử Dụng Toàn Tập (Web UI & CLI)
+# LeafGit User Guide
 
-Tài liệu này hướng dẫn chi tiết cách sử dụng **LeafGit** — nền tảng viết & phản biện bài báo khoa học LaTeX local-first tích hợp trọn bộ: **gói RPM cài trong Fedora Toolbx** (`lgit` / `leafgit`), **Google NotebookLM (`notebooklm-py`) Grounded Research Bridge** (gắn 1-1 mỗi paper với 1 NotebookLM riêng, đồng bộ tự động URL arXiv/DOI từ `refs.bib` & `.paper_materials/`, truy cứu kiến thức có trích dẫn + Local Q&A Cache), **Real-Time Minor-Segment Git Diff & Per-Hunk Revert**, **Unified Auth Manager (`🔐 Accounts`)**, **Overleaf AI-Mode (Pinpoint Selection Edit + PDF.js TextLayer + Reverse SyncTeX + Hard Scope Lock)**, **Two-Tier Skills (`🔒 Core MCP Skills` + `🧩 Repo Custom Skills`)**, **Deep `/leafgit-revise` Multi-Reviewer Revision & Experiment-Gap Engine**, **Dual-Mode MCP Server (61 công cụ)** qua Streamable HTTP / SSE / `stdio`, giao diện **Thin CLI Chatbot Shell** + bảng **⚡ Live Agent Processes**, kiểm tra cấu trúc chuẩn (`lgit repo init` / `lgit repo check`), và quy trình chuẩn **Google Research PaperOrchestra**.
+LeafGit (`lgit`, also installed as `leafgit`) is a tool for writing LaTeX papers and theses on your own computer, with a Web IDE, a command line and tools for AI agents. This guide is for a new user. Daily use needs only the **Quick start** section; the rest is reference.
 
----
+## Overview
 
-## Bắt đầu nhanh
+**The problem.** Writing a paper often means choosing between two things. Overleaf is easy to share with co-authors, but your data, scripts, review comments and AI agents live elsewhere, and the free plan has no Git sync. A local repository gives you Git, your own TeX Live and your own tools, but then your co-authors' Overleaf copy drifts away from yours.
 
-> Kiến trúc hệ thống đầy đủ: [`ARCHITECTURE.md`](ARCHITECTURE.md). Cây thư mục chuẩn: [`PROJECT_LAYOUT.md`](PROJECT_LAYOUT.md). Cài đặt chi tiết: [mục 3](#cài-đặt-trong-toolbx).
+**What LeafGit does.** Each paper is an ordinary Git repository on your machine. LeafGit keeps it in step with GitHub and with an existing Overleaf project (free plan), compiles it with your TeX Live, and lets AI agents (Claude Code, Antigravity `agy`, Codex) work on it with rules about what they may do. Data, notes and agent files stay in the repository and never go to Overleaf.
 
-### Một lần trên mỗi máy
+**Who it is for.** Students, researchers and authors who write in LaTeX on Linux (Fedora, in a Toolbx), want to keep working with co-authors on Overleaf, and want Git history and AI help.
+
+**What it is not.** LeafGit never creates an Overleaf project or a NotebookLM notebook: you create them and pick them. It uses unofficial tools to reach Overleaf and NotebookLM; when those break, writing, compiling and Git keep working. A Toolbx is not a sandbox: LeafGit, its web terminal and the agents have the rights of your user.
+
+## Install
+
+LeafGit is an RPM installed **inside a Fedora Toolbx**, next to your agent CLIs. Nothing is installed on the host.
+
+Download `leafgit-<version>-1.noarch.rpm` from the project's GitHub Releases, then:
 
 ```bash
-toolbox enter ai-agents                   # toolbox chứa claude, agy
+toolbox enter ai-agents                   # your toolbox, for example the one with claude and agy
 sudo dnf install ./leafgit-*.noarch.rpm
 lgit up                                   # Web UI: http://127.0.0.1:8765
 ```
 
-Mở Web UI → **Accounts** → **Sign in with Firefox** cho GitHub, Overleaf và NotebookLM. Kết nối agent bằng cấu hình mà `lgit mcp-config` in ra. Sau khi khởi động lại máy, chạy lại `lgit up`.
+- `lgit up [--port N]` starts the server in the background, on `127.0.0.1` only. `lgit down` stops it (after a running sync), `lgit logs [-f]` shows its log.
+- It does not start by itself after a reboot: run `lgit up` again.
+- `lgit info` (also **Settings → Info**) shows the versions of LeafGit, TeX Live, plugins, tools and agents.
+- `dnf` pulls in what LeafGit needs, including TeX Live. The toolbox sees `/home`, `/mnt` and `/run/media` as the host does.
 
-### Một lần cho mỗi bài
+## Sign in
 
-Tạo sẵn project Overleaf (và notebook nếu dùng) bằng tay, rồi:
+Open the Web UI, press **⚙** (Settings), then **Accounts**, and use **Sign in with Firefox** for each service you need. All of them are optional.
 
-```bash
-cd ~/papers/ten-bai
-lgit repo init --title "Tên bài"     # luận văn: thêm --type thesis
-lgit register --name ten-bai
-lgit link overleaf -p ten-bai        # chọn từ danh sách, tự khóa
-lgit link notebooklm -p ten-bai      # tùy chọn
-lgit ps                              # kiểm tra: ok, đúng tên project, (locked)
-```
-
-### Hằng ngày
-
-```bash
-lgit ps                          # đang có những bài nào, bài nào đổi gì
-lgit sync -p ten-bai             # trước khi viết: lấy thay đổi từ Overleaf
-#   ... viết bằng Web UI, editor của bạn, hoặc nhờ agent ...
-lgit repo check -p ten-bai       # soát cấu trúc
-lgit compile -p ten-bai
-lgit sync -p ten-bai             # sau khi viết: đưa lên GitHub và Overleaf
-```
-
-Khi giao việc cho `claude` / `agy`, hãy nói rõ tên project (`-p ten-bai`) và yêu cầu đọc `AGENT.md`.
-
-### Đọc kết quả đồng bộ
-
-| Thông báo | Ý nghĩa | Việc cần làm |
+| Service | Command | How |
 |---|---|---|
-| `3-way synced: ...` | Xong | Không |
-| `Merge conflict in: <file>` | Hai bên sửa cùng chỗ; file của bạn còn nguyên | `git merge --allow-unrelated-histories leafgit/overleaf-remote`, sửa, commit, `sync` lại |
-| `edited on Overleaf during the sync ...` | Có người đang gõ liên tục | Chờ rồi `sync` lại |
-| `CONFLICT, changed on Overleaf and not overwritten` | Hình bị Git bỏ qua đã đổi trên Overleaf | Lấy bản của họ: xóa file ở máy rồi `sync`. Giữ bản của bạn: `lgit push --force` |
-| `git-ignored here but on Overleaf` | File bí mật hoặc nháp đã lỡ lên Overleaf | Xóa tay trên Overleaf |
-| `not synced (do it on Overleaf)` | LeafGit không gửi được file đó | Thao tác tay rồi `sync` lại |
-| `too large for Overleaf (2 MB)` | Tài liệu quá lớn | Tách file |
+| GitHub | `lgit auth github` | `gh auth login` with a device code; LeafGit uses your own `gh` and Git settings. `--logout` signs out of both |
+| Overleaf | `lgit auth overleaf` | The host's Firefox with a profile of LeafGit's own. You can instead pass `--cookie` with your `overleaf_session2` cookie |
+| NotebookLM | `lgit auth notebooklm` | The same Firefox profile |
 
----
+`lgit auth status` shows what is signed in, with secrets masked. Sessions are stored outside your papers.
 
-## 1. Cấu trúc chuẩn của một Paper Repository
+## Quick start
 
-Mỗi repo bài báo (hoặc luận văn) tách biệt hoàn toàn **nguyên liệu nghiên cứu, dữ liệu dự án & cấu hình AI** (chỉ lưu trên GitHub) với **mã nguồn LaTeX** (đồng bộ 2 chiều với Overleaf). Xem đặc tả đầy đủ (cả cây bài báo lẫn luận văn, bảng đồng bộ và toàn bộ luật `lgit repo check`) tại **[`docs/PROJECT_LAYOUT.md`](PROJECT_LAYOUT.md)**.
+Once per machine: **Install**, `lgit up`, **Sign in**.
+
+Once per paper, with a new paper:
+
+```bash
+lgit new my-paper --template article --parent ~/papers
+lgit link overleaf -p my-paper      # optional: pick an existing project, locks it
+```
+
+or with a paper you already have:
+
+```bash
+cd ~/papers/my-paper
+lgit register --name my-paper
+lgit repo init                      # adds only what is missing
+lgit link overleaf -p my-paper
+```
+
+Daily:
+
+```bash
+lgit ps                             # which papers exist and which changed
+lgit sync -p my-paper               # before writing
+#   write in the Web UI, in your editor, or with an agent
+lgit compile -p my-paper
+lgit sync -p my-paper               # after writing
+```
+
+When you give work to an agent, name the project (`-p my-paper`) and ask it to read `AGENT.md`.
+
+## Web interface
+
+Open `http://127.0.0.1:8765` while the server runs (`lgit ui` runs it in the foreground instead).
+
+- **Left bar:** **IDE**, **Git & Sync**, **VS Code**, **Research** (References, NotebookLM) and **Agents** (Sessions, Orchestra, Issues, Memory, MCP tools). `Ctrl+\` or the ☰ button hides it.
+- **Header:** the project name (switch paper or server), **+ New Project**, **▶ Compile**, **⇄ Sync**, **⚙** Settings. **Accounts**, **?** Help, the command palette (`Ctrl+K`) and the theme switch are there too, behind **⋯** when the window is narrow.
+- **IDE:** file tree (**Files** or `Ctrl+B`), editor, PDF. The **LaTeX | Both | PDF** buttons choose what is shown. Widths and modes are remembered by the browser.
+- **Help** (the **?** button) has two tabs. **Commands & skills** lists every chat command and skill, with what it does and when to use it, including the paper's own skills (also `lgit help [name]`). **User guide** is this guide, with a table of contents and a search box (also `lgit guide`, then `lgit guide <section>`, for example `lgit guide sync`).
+
+## Projects
+
+A project is a Git repository registered with LeafGit.
+
+### Create a paper
+
+Use **+ New Project** in the header, or:
+
+```bash
+lgit new NAME (--template article|ieee|thesis | --from-zip FILE | --from-overleaf ID)
+              [--parent FOLDER] [--language en|vi] [--no-memory] [--save-template NAME]
+```
+
+- Give exactly one source. Without one, `lgit new` lists the templates.
+- **Templates:** `article`, `ieee`, `thesis`. Your own, in `~/.config/leafgit/templates/<name>/`, hide a built-in one of the same name; `@TITLE@` in a `.tex` file becomes the paper's title. The `ieee` template has its bibliography commented out until you cite something.
+- **Template ZIP** (for example Overleaf's "Download source"): at most 100 MB, 300 MB unpacked and 2000 entries, with a `.tex` file at the top that has `\documentclass`. Unsafe paths and links are refused. Dot files, `__MACOSX`, `latexmkrc`, `AGENT.md`, `AGENTS.md`, `CLAUDE.md`, `GEMINI.md` and `skills/` folders are left out and listed. **Keep it as my template** (`--save-template`) saves it for later.
+- **From Overleaf:** copies a project that is already in your account. It does not link it; afterwards run `lgit link overleaf ID -p NAME`.
+- The first commit is on `main` and you work on `dev`. With agent memory (the default) the paper also gets `AGENTS.md` and `.agents/`.
+- **Where** chooses this computer or a connected server, and **Browse…** picks the folder. Every path field in the interface has a Browse button.
+
+### Open a paper you have
+
+```bash
+lgit register [PATH] [--name NAME] [--overleaf-id ID]
+lgit bootstrap <git_url> [--dir PATH] [--name NAME] [--overleaf-id ID]   # clone, then register
+```
+
+In the Web UI: **Settings → Projects → Open Project…** (a folder dialog), or type an absolute path with **Browse…** and **Add Project**. Names may use letters, digits, `.`, `_` and `-`. `lgit unregister` (or `lgit project remove NAME`) forgets a project and deletes no files.
+
+### Writing language
+
+A paper is written in English (`en`) or Vietnamese (`vi`). Choose it when you create the paper, in **Settings → Active paper**, or with `lgit language [en|vi] -p NAME`. Agents that write into the paper are told to use that language; it does not change the language they answer you in.
+
+Vietnamese needs LaTeX packages: **Add Vietnamese LaTeX packages to the main file**, or `lgit language vi --add-packages`. If the file already loads `babel` or `polyglossia`, LeafGit tells you to add `vietnamese` there yourself.
+
+### Link Overleaf and NotebookLM
+
+You pick a project and a notebook that already exist; LeafGit locks the choice.
+
+| Command | What it does |
+|---|---|
+| `lgit overleaf list` / `lgit nlm list` | List your Overleaf projects / notebooks and which paper uses each |
+| `lgit link overleaf [ID] -p NAME` | Pick from the list (or give the ID), link and lock |
+| `lgit link notebooklm [ID] -p NAME` | The same for a notebook |
+| `lgit unlock overleaf` / `lgit unlock notebooklm` | Unlock (you retype the paper name) to choose another |
+
+In the Web UI: **Settings → Active paper**, then **Link & lock**.
+
+- `link` and `unlock` need a real terminal, so an agent's shell cannot run them. The lock guards against mistakes; it is not access control.
+- The Overleaf link is stored on each machine, the notebook link in the paper (so it follows Git).
+- Switching to another Overleaf project drops the sync history: the first sync reports conflicts where the two differ.
+
+### Paper layout
 
 ```text
-paper-repo/
-├── .claude/                        # Chỉ GitHub — slash command /leafgit-remote & hooks
-│   ├── commands/leafgit-remote.md  # Lệnh /leafgit-remote đồng bộ song song Claude Web & LeafGit
-│   └── settings.local.json         # Hook chuẩn Claude Code (UserPromptSubmit, Stop, PreCompact)
-├── .paper_materials/               # Chỉ GitHub — nguyên liệu cho PaperOrchestra & AI agents
-│   ├── 01_idea_summary.md          # (I) Ý tưởng & đóng góp chính
-│   ├── 02_experimental_logs/       # (E) Kết quả CSV, JSON metrics, log train PyTorch/MATLAB
-│   ├── 03_latex_template/          # (T) Template gốc của hội nghị/tạp chí
-│   ├── 04_conference_guideline.md  # (G) Giới hạn trang, Double-Blind, format IEEE/ACM
-│   ├── agent_sessions/             # Lịch sử phiên zero-conflict (records/*.json) + active_remotes.json + hooks
-│   ├── reviews/                    # Phản biện nhiều vòng (round_1_stanford.md, round_2_ieee.md) + Matrix 4 cột
-│   ├── orchestra_state.json        # Trạng thái 5 bước PaperOrchestra & lịch sử AgentReview
-│   └── bib_knowledge.json          # Cache metadata Semantic Scholar / Crossref / PDF trích xuất
-├── others/                         # Chỉ GitHub — mọi dữ liệu, script, notebook, slide khác của dự án
-│   ├── data/                       # Dữ liệu thô / bảng kết quả (tự tạo bởi `lgit repo init`)
-│   └── <muc-dich>/                 # Tổ chức tự do theo mục đích (scripts/, slides/, notes/, ...)
-├── skills/                         # Chỉ GitHub — luật viết báo & vẽ hình bắt buộc cho AI
-│   ├── ieee_conference.md
-│   ├── acm_sigconf.md
-│   ├── thesis_monograph.md
-│   ├── tikz_diagram.md
-│   └── leafgit_remote.md
-├── images/                         # Đồng bộ Overleaf — ảnh & file TikZ .tex độc lập + .pdf đã biên dịch
-├── main.tex                        # Mã nguồn LaTeX chính đồng bộ Overleaf
-├── sections/                       # Các mục nội dung bài báo (luận văn dùng frontmatter/ & chapters/)
-├── refs.bib                        # Cơ sở dữ liệu trích dẫn chuẩn hóa
-└── AGENT.md / AGENTS.md / CLAUDE.md# Chỉ GitHub — hướng dẫn vận hành cho AI agent (không đẩy Overleaf)
+my-paper/
+├── main.tex              # preamble and \input of the parts
+├── sections/             # a thesis uses frontmatter/ and chapters/
+├── images/               # every figure
+├── refs.bib
+├── build/                # compile output, ignored by Git
+├── others/               # data, scripts, notes: GitHub only
+├── .paper_materials/     # materials and reviews for agents: GitHub only
+├── skills/               # writing rules for agents: GitHub only
+└── AGENT.md              # agent instructions: GitHub only
 ```
 
-**Quy tắc đồng bộ cốt lõi:**
-- Tệp bị Git bỏ qua (`.gitignore`) **không bao giờ** lên Overleaf — ngoại lệ duy nhất là **hình PDF được nhúng bằng `\includegraphics`**.
-- `others/`, `.paper_materials/`, `skills/`, `.claude/`, `AGENT.md`, `AGENTS.md`, `CLAUDE.md` **không bao giờ** lên Overleaf; tất cả chúng (trừ tệp bị `.gitignore`) đều lên **GitHub**.
+`lgit repo init [--type paper|thesis]` adds what is missing and never moves or overwrites. `lgit repo check [--all] [--strict]` reports secrets, broken references, files too large for Overleaf (2 MB) or GitHub, and misplaced files; it exits with 1 on errors. `lgit repo init-lfs` sets up Git LFS for large data files. The full specification is `docs/PROJECT_LAYOUT.md` in the LeafGit source repository.
 
----
+## Writing
 
-## ⚙ Settings và cập nhật
+Edit `.tex` and `.bib` files in the IDE. `Ctrl+S` saves and compiles.
 
-Nút **⚙** trên thanh trên cùng gom mọi cấu hình:
+### Completion
 
-| Mục | Nội dung |
-|---|---|
-| Accounts | Đăng nhập GitHub, Overleaf, NotebookLM (nút **Accounts** mở thẳng mục này) |
-| Active paper | Chọn và khóa project Overleaf / notebook |
-| Projects | Đăng ký hoặc **Open Project…** |
-| Auto-sync | Chu kỳ và bật/tắt daemon |
-| Agents | Tên máy, vai trò, cấu hình MCP để copy |
-| Appearance | Sáng / tối |
-| Updates | Version đang chạy, release mới nhất, **Check now** |
+Completion works in `.tex`, `.sty` and `.cls` files, as in Overleaf:
 
-**Cập nhật:** Web UI hỏi GitHub tối đa một lần mỗi ngày; có bản mới thì nút ⚙ hiện chấm vàng. Trong terminal của toolbox chạy `lgit update`: tải RPM, kiểm sha256, gọi `sudo dnf install` (hỏi mật khẩu toolbox) rồi khởi động lại server. `lgit update --check` chỉ xem.
+- Type `\` for commands, including those your paper defines; `\begin{` adds the matching `\end`.
+- Choose with `Tab` or `Enter`; `Tab` and `Shift-Tab` move between the fields of an inserted snippet. `Tab` otherwise indents.
+- `\ref{`, `\cite{`, file and image paths and package names are completed from your project. `Ctrl+Space` opens the list again.
 
-**TeX Live:** không khóa phiên bản. `lgit update` nâng luôn các gói `texlive*` của toolbox lên bản mới nhất mà Fedora phát hành (`--no-tex` để bỏ qua), và Settings → Updates báo khi có gói đang chờ. Năm TeX Live mới hơn chỉ đến cùng toolbox Fedora mới hơn. Sau khi cập nhật, bố cục bài có thể khác: biên dịch và xem lại trước khi nộp.
+The editor loads from a CDN; without a network you get a plain text box without completion.
 
-## 2. Hướng dẫn chi tiết Giao diện Web UI (7 Tab)
+### AI suggest
 
-- Khởi động bằng `lgit up`, mở **`http://127.0.0.1:8765`** (MCP HTTP tại `/mcp`). Dừng bằng `lgit down`, xem log bằng `lgit logs -f`.
-- Chạy ở tiền cảnh (khi phát triển): `lgit ui`.
+**👻 AI suggest** (on the small bar above the editor) is off by default. When on, grey text appears after you stop typing: `Tab` accepts, `Esc` dismisses. The text near the cursor is sent to the model you choose (Claude Haiku unless you change it), with the paper's writing language. The agent CLI runs without tools or in a read-only sandbox, from an empty folder. Requests are rate limited.
 
-#### Bố cục: thanh điều hướng bên trái, cây tệp, chế độ xem
+### Live problems
 
-- **Thanh trái (rail):** thay cho hàng tab phía trên. Mỗi mục là một biểu tượng, rê chuột để xem tên. Các tab liên quan gộp thành 4 mục: **IDE**, **Git & Sync**, **Research** (References, NotebookLM), **Agents** (Sessions, Orchestra, Issues, Memory, MCP). Mục gộp mở menu nhỏ bên phải; `Esc` hoặc bấm ra ngoài để đóng.
-- **Ẩn/hiện thanh trái:** nút ☰ ở góc trên trái hoặc `Ctrl+\`.
-- **Cây tệp (IDE):** kéo thanh dọc giữa cây tệp và trình soạn thảo để đổi độ rộng; nút **Files** trên thanh công cụ IDE hoặc `Ctrl+B` để ẩn/hiện.
-- **Chế độ xem kiểu Overleaf:** nhóm nút **LaTeX | Both | PDF** ở góc phải thanh công cụ IDE: chỉ trình soạn thảo, chia đôi (kéo thanh giữa để đổi tỉ lệ), hoặc chỉ PDF. Thu phóng PDF, compile và các nút khác vẫn dùng bình thường.
-- Độ rộng cây tệp, tỉ lệ chia, chế độ xem và trạng thái ẩn/hiện được nhớ theo trình duyệt (localStorage); nếu trình duyệt chặn lưu trữ thì bố cục vẫn chạy, chỉ không được nhớ.
+The **Problems** panel marks mistakes in the text you are typing, before you save or compile: unbalanced braces, environments and `$`, unknown `\ref` and `\cite` keys, and `chktex` warnings. Many carry a **Fix** button; **✨ AI** proposes a change to those lines, which you read and approve. The panel also lists errors and warnings of the last compile, with file and line. From a terminal: `lgit latex lint [FILE]` (without compiling) and `lgit latex problems` (last compile).
 
----
+### Other editor tools
 
-### Tab 1: LaTeX IDE & Live PDF Viewer (`1. LaTeX IDE`)
+- **☰ Outline:** sections, figures, tables and labels of the saved files; click to jump.
+- **⇄ PDF** (`Ctrl+Alt+J`) shows the cursor's line in the PDF; double-click the PDF to jump back to the source.
+- **Words: N**, also `lgit latex wordcount`.
+- **🔍 Find / Grep** (`Ctrl+F`): find, search the project, replace.
+- **📐 TikZ:** edits a `tikzpicture`, `tikzcd` or pgfplots block with a live preview; **Insert into document** or replace the old block.
+- **± Live Diff:** changes since the last commit, with revert per hunk.
 
-Cho phép soạn thảo trực tiếp các file `.tex`, `.bib`, biên dịch tức thì bằng `pdflatex` / `xelatex` / `lualatex` ngay trên máy cục bộ (`Ctrl+S`), xem PDF trực tiếp bằng PDF.js, tìm kiếm/thay thế toàn dự án kiểu Overleaf và hiển thị chẩn đoán lỗi biên dịch theo từng dòng. Nút **Open Project…** mở hộp chọn thư mục để đăng ký repo.
+### AI edit of a selection
 
-#### 1.1. Trình soạn thảo CodeMirror & Live PDF
-![Tab 1: LaTeX IDE và trình xem PDF trực tiếp](screenshots/leafgit_ide_pdf.png)
+Select lines of LaTeX (or text on the PDF), press **✨ AI Edit Selection** (`Ctrl+I`), and say what you want. You get a word-by-word diff: **Approve** writes it and recompiles, **Reject** leaves the file. Only the selected lines can change.
 
-#### 1.2. Tìm kiếm, Grep toàn dự án & Thay thế (`Find / Grep / Replace`)
-Nhấn biểu tượng kính lúp (`Find/Grep`) trên thanh công cụ để tìm chuỗi trong toàn bộ file `.tex` / `.bib` hoặc thay thế nhanh trong file đang mở.
-![Tìm kiếm toàn dự án và thay thế kiểu Overleaf](screenshots/leafgit_find_grep.png)
+## Compile
 
-#### 1.3. Chẩn đoán lỗi biên dịch trực quan (`Compile Diagnostics`)
-Khi có macro chưa khai báo hoặc lỗi cú pháp LaTeX, hệ thống phân tích log `pdflatex` và báo chính xác dòng lỗi ngay dưới khung editor.
-![Chẩn đoán lỗi biên dịch LaTeX trực quan](screenshots/leafgit_compile_error.png)
+Press **▶ Compile** (or `Ctrl+S`), or run `lgit compile -p NAME`.
 
-#### 1.4. Trình soạn TikZ có xem trước (`📐 TikZ`)
-Nút `📐 TikZ` trên thanh của editor mở cửa sổ soạn hình TikZ cho file `.tex` đang mở.
+- Engines: `pdflatex` (default), `xelatex`, `lualatex`, `latexmk` (`-e` on the command line). With a bibliography, `latexmk` runs all passes and ignores `.latexmkrc`.
+- Everything a build writes goes to `build/`, including `build/main.pdf`; it is not committed or sent to Overleaf.
+- **Recompile from scratch** (the ▾ next to Compile, or `lgit compile --clean`) starts without old build files. **Clear cached files** (`lgit clean`) only deletes them.
+- **Auto-compile** (off by default) compiles 2 seconds after you stop typing.
+- TeX Live is the toolbox's own and is not pinned: after an update, check the layout again.
 
-- LeafGit tìm các khối `tikzpicture`, `tikzcd` và pgfplots (khối trong dòng chú thích `%` bị bỏ qua). Khối nằm dưới con trỏ được chọn sẵn; chọn mục `+ New block at cursor` để vẽ khối mới từ mẫu.
-- Sửa code ở khung trái; khoảng 0,7 giây sau khi bạn ngừng gõ, khối được biên dịch riêng bằng TeX Live (`pdflatex`, không bật shell-escape, tối đa 30 giây) và ảnh hiện ở khung phải. Lỗi LaTeX hiện ngay dưới ảnh, ảnh tốt gần nhất được giữ lại. Các dòng `\usetikzlibrary` / `\usepgfplotslibrary` của tài liệu được dùng lại cho bản xem trước.
-- Hàng nút phía trên là bộ mẫu: node chữ nhật/tròn, mũi tên, đường cong, lưới, trục, `tikzcd`, pgfplots. Bấm một nút để thêm đoạn mã vào đúng chỗ (trước `\end{tikzpicture}`).
-- `Replace block in document` thay khối cũ tại chỗ (nếu khối đã bị đổi trong editor thì báo và không ghi); `Insert into document` chèn khối mới tại con trỏ. Việc chèn chỉ sửa nội dung editor, bạn vẫn lưu và biên dịch như thường lệ.
-#### 1.4. Tính năng kiểu LaTeX Workshop (thanh nhỏ dưới tên file)
-- **☰ Outline**: mở khung bên phải editor liệt kê section, hình, bảng và label (lọc theo Sections / Figures / Labels / All); bấm một dòng để nhảy tới file và dòng đó. Outline đọc file đã lưu; bấm ↻ sau khi lưu.
-- **Problems** (khung dưới PDF): sau mỗi lần biên dịch, đọc `.log` và liệt kê lỗi, cảnh báo, hộp tràn kèm `file:dòng`; lọc bằng các nút và bấm một dòng để nhảy tới nguồn. Cùng dữ liệu có ở CLI `lgit latex problems` (mã thoát 1 nếu có lỗi).
-- **⇄ PDF** (hoặc `Ctrl+Alt+J`): tìm dòng đang đặt con trỏ trong PDF (SyncTeX) và tô sáng vài giây. Chiều ngược lại: nháy đúp lên PDF để nhảy về nguồn. Máy không có `synctex` hoặc chưa biên dịch thì chỉ hiện thông báo lý do, các tính năng khác vẫn chạy.
-- **Gợi ý khi gõ**: gõ `\` cho lệnh, `\begin{` cho môi trường, `\ref{` cho label và `\cite{` cho khóa trong `.bib` của dự án (`Ctrl+Space` để gọi lại). Cần tải được thư viện CodeMirror từ CDN; không có mạng thì ô soạn thảo vẫn dùng được nhưng không có gợi ý.
-- **Words: N**: số từ của phần văn bản (bỏ toán, lệnh, trích dẫn, chú thích); rê chuột để xem theo từng file, bấm để xem trong thông báo. CLI: `lgit latex wordcount`.
-- **Auto-compile** (mặc định tắt): bật thì 2 giây sau khi bạn ngừng gõ, LeafGit lưu và biên dịch như `Ctrl+S`.
-- Agent đọc được cùng dữ liệu qua MCP: `latex_outline`, `latex_problems`, `latex_word_count` (chỉ đọc).
+## Git graph
 
----
+**Git & Sync** shows **GitTree**, the commit graph: branch lanes, branches and tags, date, author and short commit id, with a row for uncommitted changes. Click a commit to see the files it changed. **Load more commits** reads further back. A second panel lists the files of the worktree.
 
-### Tab 2: Giám sát Git & Đồng bộ Overleaf (`2. Git & Sync`)
-
-Hiển thị **Git Diff** trực quan, cây lịch sử commit (**GitTree**), trạng thái đồng bộ 3 chiều (**3-Way Sync** không ghi đè mất dữ liệu), đối chiếu **Worktree Parity** giữa Local Git và Overleaf, cùng luồng sự kiện WebSocket thời gian thực (`Event Log`). Thẻ **GitHub Commit & Push** liệt kê các file đã đổi (mỗi file một ô chọn, mặc định chọn hết): gõ commit message rồi nhấn **Commit** (chỉ commit), **Commit & Push** (commit rồi đẩy lên GitHub) hoặc **Push (N)** (đẩy N commit chưa lên GitHub). Nút Push tắt khi không có `origin` hoặc không còn gì để đẩy. Commit thành công mà push lỗi thì commit vẫn giữ và thông báo nêu lý do. Push không bao giờ `--force` và không động đến Overleaf (dùng **Sync** cho Overleaf).
-
-Cuối tab có thẻ **LeafGit for VS Code**: tải gói `.vsix` từ chính server này (`/api/vscode/extension.vsix`), cài bằng `code --install-extension <tên>.vsix`, rồi nhấn liên kết **open in VS Code** (`vscode://leafgit.leafgit/open?server=...`) để extension dùng địa chỉ server này (VS Code hỏi xác nhận trước khi đổi).
-
-![Tab 2: Giám sát Git Diff, GitTree và WebSocket Event Log](screenshots/leafgit_git_sync.png)
-
-#### Extension VS Code (`vscode-extension/`)
-
-Extension là một giao diện thứ tư trên cùng server đang chạy (`lgit up`); nó **chỉ gọi HTTP API của server**, không nói chuyện trực tiếp với Overleaf hay GitHub.
-
-- Thanh bên **LeafGit** có 5 khung: **Project files** (cây file tại bất kỳ nhánh, tag hoặc commit; mở chỉ-đọc), **Changes** (file khác HEAD, mở diff; nút Commit), **History** (mỗi commit liệt kê file đổi, mở diff với commit cha), **Branches** (đổi nhánh, tạo nhánh) và **GitHub** (repo, issue, pull request qua `gh` đã đăng nhập trên server).
-- Lệnh: `LeafGit: Sync now` (chạy thử trước, rồi hỏi xác nhận), `Compile`, `Open PDF`, `New GitHub issue`, `New GitHub pull request`.
-- Cài đặt `leafgit.serverUrl` (mặc định `http://127.0.0.1:8765`). Nếu server đặt `LEAFGIT_AUTH_TOKEN`, chạy `LeafGit: Set server token`: token nằm trong SecretStorage của VS Code.
-- Đổi nhánh, commit, tạo issue/PR đều hỏi bằng hộp thoại xác nhận. **Không có** thao tác hủy thay đổi, xóa file/nhánh, `push --force`, liên kết/mở khóa Overleaf hay quản lý server.
-- Server chạy trên PC, VS Code trên laptop: dùng `lgit connect <tên>` rồi trỏ `leafgit.serverUrl` tới cổng của relay.
-- Tự đóng gói gói `.vsix` (không cần mạng): `curl -o leafgit.vsix http://127.0.0.1:8765/api/vscode/extension.vsix`, hoặc `npx @vscode/vsce package` trong `vscode-extension/` nếu bạn muốn dùng vsce.
-
----
-
-### Tab 3: Kiểm thử MCP Server (`3. MCP`)
-
-Liệt kê toàn bộ **61 công cụ MCP chính thức** mà LeafGit cung cấp cho AI Agent (`list_projects`, `check_repo_layout`, `init_repo_layout`, `git_status_and_diff`, `write_latex_file`, `compile_project`, `create_and_compile_tikz_figure`, `apply_reviewer_revision`, `orchestra_get_stage_prompt`, `read_cited_paper`, `notebooklm_query`, ...). Bạn có thể chọn bất kỳ tool nào, truyền tham số JSON và chạy thử trực tiếp ngay trên trình duyệt, đồng thời sao chép cấu hình kết nối cho `claude`, `agy` và `codex`.
-
-![Tab 3: MCP Server Inspector và Playground](screenshots/leafgit_mcp_server.png)
-
----
-
-### Tab 4: Quản lý Tài liệu tham khảo trực quan (`4. Refs`)
-
-Quản lý toàn bộ file `refs.bib` dưới dạng thẻ trực quan:
-- **Tìm & đồng bộ Google Scholar BibTeX:** tìm kiếm và chuẩn hóa chuỗi BibTeX gốc từ nút `Cite -> BibTeX` của Google Scholar.
-- **Liên kết 1 chạm:** bấm trực tiếp vào link **Google Scholar**, **DOI**, hoặc **Open Access PDF**.
-- **Enrich Semantic Scholar & Read Paper:** làm giàu metadata (abstract, TLDR, số trích dẫn) và trích xuất nội dung PDF bài báo gốc qua `pypdf` để AI đọc kỹ trước khi viết *Introduction* / *Related Work*.
-- **Verify Citations:** đối chiếu mọi lệnh `\cite{...}` trong toàn bộ file `.tex` với `refs.bib` để phát hiện trích dẫn thiếu hoặc thừa.
-
-![Tab 4: Trình quản lý tài liệu tham khảo BibTeX và Google Scholar](screenshots/leafgit_references_bib.png)
-
----
-
-### Tab 5: Giao diện Chat AI chuẩn Claude Web & Gemini Web (`5. AI Sessions`)
-
-Trải nghiệm hội thoại toàn màn hình thiết kế theo chuẩn **Claude Web & Gemini Web** dành riêng cho viết bài báo khoa học:
-- **Thanh bên trái (Sidebar):** nút **+ New Chat Session**, danh sách hội thoại gần đây (phân biệt bằng chấm màu terracotta cho **Claude** và xanh cyan cho **Antigravity**), cụm **Remote Web Sessions** (`✦ Claude Web` & `◈ Antigravity`), và nút sao chép nhanh cấu hình MCP (`?agent=claude`, `?agent=agy`).
-- **Khung hội thoại trung tâm (`max-w-3xl`):**
-  - Chọn nhanh tác nhân (`Claude CLI` / `Antigravity`), nút **Open in Claude Web ↗** / **Open in Antigravity Web ↗**, xem **Git Diff** commit, và accordion thu gọn các công cụ MCP đã gọi.
-  - **Khung soạn thảo đa phương tiện (Multimodal Composer):** hỗ trợ **dán ảnh chụp màn hình trực tiếp bằng `Ctrl+V`**, **kéo-thả file (Drag & Drop)** hoặc bấm **`+ Attach` / `🖼 Image`** (PNG, JPG, PDF, CSV, `.tex`, `.bib`, `.md`), chọn nhanh `Skill` bắt buộc (`ieee_conference`, `tikz_diagram`, ...). Mọi file đính kèm tự động lưu vào `.paper_materials/chat_attachments/` (cô lập khỏi Overleaf) và tự chuyển tiếp `@path` vào PTY CLI khi terminal đang kết nối.
-  - **Kết nối Remote Web Session:** modal **Connect Remote Web Session** hỗ trợ kích hoạt `/remote-control` sang **Claude Web** (`https://claude.ai/code/...`) hoặc **Antigravity Web** (`https://antigravity.google/...`), tự động bắt URL từ PTY và gắn nút mở nhanh lên đầu phiên chat.
-- **Ngăn kéo CLI Terminal (`xterm.js` PTY bên phải):** có thể ẩn/hiện bằng nút `⌘ CLI Terminal`, chạy trực tiếp `claude`, `agy`, `shell`, gửi nhanh `/remote`, **Detach** (giữ phiên sống trên nền cho `/remote-control`), và **Kill**.
-
-![Tab 5: Giao diện Chat chuẩn Claude Web và Gemini Web kèm đính kèm ảnh và PTY](screenshots/leafgit_ai_sessions_pty.png)
-
-#### 5.1. Live Model Pool thời gian thực (Claude · Antigravity · OpenAI Codex)
-Bấm vào nút tên model trên thanh tiêu đề để mở **Live Model Pool** và bấm **↻ Sync Live** để truy vấn danh sách model mới nhất trực tiếp theo thời gian thực từ nhà cung cấp:
-- **✦ Claude:** truy vấn trực tiếp **Anthropic Models API** (`GET /v1/models` qua `ANTHROPIC_API_KEY`).
-- **◈ Antigravity:** truy vấn theo thứ tự **Antigravity Models API** (`ANTIGRAVITY_MODELS_URL`) -> CLI cục bộ **`agy models --json`** -> file cấu hình `~/.config/agy/models.json`.
-- **⬡ OpenAI Codex:** truy vấn trực tiếp **OpenAI Models API** (`GET /v1/models` qua `OPENAI_API_KEY`).
-- Tự động cache 5 phút và hiển thị rõ trạng thái nguồn live (`anthropic_api`, `agy_cli`, `openai_api`, hoặc `offline_default`) ngay chân popover.
-
-![Live Model Pool thời gian thực cho Claude, Antigravity và OpenAI Codex](screenshots/leafgit_model_pool.png)
-
-#### 5.2. Kiến trúc 1-Session dài hạn chuẩn Claude (Living Context Summary, `/compact` & Pinned Files)
-Mở tab **Context** ở ngăn kéo bên phải (hoặc bấm `Ctrl+K` -> *Compact Active AI Session Context*) để làm việc trên **1 phiên duy nhất xuyên suốt quá trình viết bài báo**:
-- **Context Window Meter:** hiển thị dung lượng ngữ cảnh đang dùng (`k / 200k`) và số lần nén.
-- **⚡ Compact Context:** nén lịch sử cũ thành thẻ thu gọn **`⚡ Context Compacted · Summary preserved`** ngay trong dòng hội thoại, giúp tiết kiệm token mà vẫn giữ nguyên các quyết định quan trọng.
-- **Pinned Context Files (`@file`):** ghim cố định `main.tex`, `skills/ieee_conference.md`, `.paper_materials/01_idea_summary.md` vào ngữ cảnh sống (đồng bộ qua 3 MCP tools: `get_session_context`, `compact_session_context`, `update_session_pins`).
-
-![Giao diện Claude Session Context Summary, Pinned Files và Compaction Divider](screenshots/leafgit_claude_session_context.png)
-
----
-
-### Tab 6: Quy trình PaperOrchestra, Skills & Ma trận Phản biện (`6. Orchestra`)
-
-Bảng điều phối toàn bộ vòng đời viết báo chuẩn học thuật:
-- **Thanh tiến trình 5 bước PaperOrchestra:** `0. Materials` -> `1. Outline Agent` -> `2-3. Plot & Lit` -> `4. Writing Agent` -> `5. AgentReview` (tự động tạo Git checkpoint và **Auto-Rollback** nếu điểm đánh giá bị `degradation`, giữ nguyên `.paper_materials/`, `.leafgit/` và `others/`).
-- **Kho `.paper_materials/` (Cô lập khỏi Overleaf):** tải lên file CSV/JSON log thí nghiệm, template, guideline hoặc sửa trực tiếp Markdown ngay trên Web UI.
-- **Trình sửa JSON Outline & AgentReview:** duyệt cấu trúc dàn ý bài báo và theo dõi lịch sử chấm điểm qua từng vòng review nội bộ.
-- **Kỹ năng viết báo & vẽ hình TikZ (`skills/`):** quản lý và chỉnh sửa trực tiếp các file luật bắt buộc (`ieee_conference`, `acm_sigconf`, `thesis_monograph`, `tikz_diagram`) mà AI phải đọc trước khi viết bài hoặc vẽ hình vào thư mục `images/`.
-- **Phản biện & Ma trận giải trình 4 cột (`.paper_materials/reviews/`):** hiển thị rõ ràng từng vòng review (`round_1_stanford.md`, `round_2_ieee_tgrs.md`) theo bảng 4 cột: **Ý kiến Reviewer | Mức độ (Major/Minor) | File/Dòng sửa | Nội dung giải trình**.
-
-![Tab 6: PaperOrchestra, kho nguyên liệu, Skills và Ma trận Phản biện 4 cột](screenshots/leafgit_paper_orchestra.png)
-
----
-
-### Tab 7: Google NotebookLM 3-Pane Studio (`NotebookLM`)
-
-Giao diện mô phỏng trực tiếp **Google NotebookLM Web UI (3 cột Sources | Chat | Studio)** gắn 1-1 với từng repo bài báo và đồng bộ thời gian thực qua WebSocket (`/ws/events`) khi Claude / Agy / Codex gọi MCP tool `notebooklm_query`:
-- **Cột trái (`Sources`):** gắn kết 1-1 NotebookLM theo ID có sẵn trong tài khoản, gắn xong tự khóa (`notebooklm_config.json`), bấm **`+ Add source`** (URL arXiv/DOI/PDF hoặc `.paper_materials/`), **`↻ Sync refs.bib`** tự trích xuất link từ `*.bib` và chống trùng lặp, tick chọn nguồn đồng bộ.
-- **Cột giữa (`Chat`):** thẻ tổng quan Notebook kèm 3 nút gợi ý câu hỏi nghiên cứu nhanh (`Compare baselines & metrics`, `Identify research gaps`, `Extract equations & notation`), luồng hỏi-đáp có trích dẫn nguồn, nhãn `cached` / `live`, nút **`📌 Save to Studio Note`** / **`📋 Copy`**, và thanh nhập nổi dạng pill (`Start typing...` + bộ đếm nguồn + nút gửi tròn `↑`).
-- **Định dạng câu trả lời** (NotebookLM, chat AI, Studio Notes): tiêu đề `#`–`######`, **đậm**, *nghiêng*, ~~gạch~~, danh sách lồng và đánh số, danh sách việc `[ ]`/`[x]`, bảng có căn lề, trích dẫn `>`, đường kẻ, liên kết (chỉ http/https), khối mã có nhãn ngôn ngữ và nút **Copy**, công thức `$…$` và `$$…$$` (KaTeX), và tên file trong dấu huyền như `main.tex` hiện thành nút bấm mở file trong IDE. Mọi nội dung được thoát ký tự HTML trước khi hiển thị.
-- **Hỏi và chờ trả lời:** câu hỏi gửi đi tức thì: ô nhập được xóa và câu hỏi hiện ngay trong khung chat, kèm ba chấm nhấp nháy trong lúc NotebookLM đọc nguồn. Gửi tiếp được nhiều câu, chúng được trả lời lần lượt. Câu lỗi hiện lý do và nút **Try again**.
-- **Cột phải (`Studio`):** 4 ô tác vụ tổng hợp (`Briefing Doc`, `Baseline Matrix`, `Reviewer FAQ`, `Study Outline`) + khu **Studio Notes** lưu bền vững tại `.paper_materials/notebooklm_studio_notes.json` (tạo mới `+ Add note`, lưu từ câu trả lời Chat, xóa nhanh).
-
-![Tab 7: Giao diện Google NotebookLM 3-Pane Studio (Sources, Chat, Studio) đồng bộ thời gian thực](screenshots/leafgit_notebooklm_studio.png)
-
----
-
-## 3. Sổ tay đầy đủ các dòng lệnh CLI (`leafgit` & `lgit`)
-
-Toàn bộ chức năng trên Web UI đều có lệnh CLI tương ứng thông qua `lgit` (`leafgit` là tên khác của cùng lệnh đó).
-
-### Cài đặt trong Toolbx
-
-Tải `leafgit-<version>-1.noarch.rpm` từ **GitHub Releases** và cài **bên trong** toolbox của agent. Không cài gì lên host.
+The **GitHub Commit & Push** card lists changed files with checkboxes: **Commit**, **Commit & Push** or **Push (N)**. Push is never forced and does not touch Overleaf. The same from a terminal:
 
 ```bash
-toolbox enter ai-agents
-sudo dnf install ./leafgit-*.noarch.rpm
+lgit git commit [file...] -m "message" [--push] -p NAME
+lgit git push -p NAME
 ```
 
-- **Server:** `lgit up [--port N]`, `lgit down` (chờ sync đang chạy), `lgit info` (phiên bản LeafGit, TeX Live, plugin, công cụ, agent; xem được cả ở **Settings → Info**), `lgit logs [-f]`. Chỉ nghe trên `127.0.0.1`. Không tự bật khi khởi động máy.
-- **Đường dẫn:** toolbox thấy `/home`, `/mnt`, `/run/media` giống host, nên không cần mount.
-- **Cách ly:** toolbox **không phải sandbox**. Web IDE, terminal và biên dịch LaTeX có mọi quyền của user bạn.
-- **Đăng nhập (`🔐 Accounts`):**
-  - **GitHub:** chỉ qua `gh auth login` (dùng chính phiên `gh` của bạn). Bấm **Sign in with Firefox** hoặc chạy `lgit auth github` (`--logout` để đăng xuất, đăng xuất cả `gh`).
-  - **Overleaf & NotebookLM:** **Sign in with Firefox** mở Firefox của host với profile riêng (`~/.local/share/leafgit/firefox`). Overleaf còn có thể dán cookie `overleaf_session2`.
-- **Gỡ cài đặt:**
-  ```bash
-  lgit down
-  /usr/share/leafgit/global-skills/install-global-skills.sh --uninstall   # nếu đã cài skill
-  sudo dnf remove leafgit        # gỡ luôn các gói đi kèm
-  ```
-  dnf không đụng vào home. Muốn xóa cả cấu hình và phiên đăng nhập: `rm -rf ~/.config/leafgit ~/.local/share/leafgit ~/.config/overleaf-cli`.
+## Sync
 
-### 3.1. Đăng nhập, Đăng ký & Quản lý Dự án
+`lgit sync` (or **⇄ Sync → 3-Way Sync**) keeps your repository, GitHub and Overleaf together:
 
-| Lệnh CLI | Chức năng & Tùy chọn |
+1. a backup commit,
+2. merge of GitHub,
+3. merge of the Overleaf copy into your branch,
+4. push of what changed to GitHub and Overleaf, then a check by downloading Overleaf again.
+
+If two sides changed the same place, the merge is aborted and your files stay as they were: see the **Conflicts** section.
+
+| Command | What it does |
 |---|---|
-| `lgit register [PATH] [--name N] [--overleaf-id ID]` | Đăng ký Git repo chứa thư mục này vào LeafGit. |
-| `lgit unregister [PATH]` | Bỏ dự án khỏi LeafGit (không xóa tệp). |
-| `lgit ps [--json]` | Liệt kê tất cả dự án đã đăng ký như `podman ps`: tên (`*` là dự án đang chọn), trạng thái (`ok`\|`missing`\|`no git`), nhánh Git, số tệp thay đổi, trạng thái liên kết Overleaf, đường dẫn. Dùng `--json` cho script/AI agent. |
-| `lgit auth status` | Xem trạng thái đăng nhập GitHub (`gh`) và Overleaf (đã ẩn giá trị nhạy cảm). |
-| `lgit auth github [--logout]` | Đăng nhập GitHub bằng `gh auth login` (device flow) để Git dùng chung, hoặc đăng xuất với `--logout`. |
-| `lgit plugin list` / `update [tên]` / `reset <tên>` | Xem, cập nhật plugin `overleaf` và `notebooklm` theo dự án gốc (hỏi trước khi cài), hoặc quay về bản đi kèm. |
-| `lgit --version` (`-V`) | Xem phiên bản LeafGit đang dùng. |
-| `lgit auth overleaf` / `lgit auth notebooklm` | Mở Firefox để bạn đăng nhập, lưu phiên khi dùng được. |
-| `lgit auth overleaf --cookie "<cookie>"` | Lưu cookie `overleaf_session2` và cập nhật trạng thái kết nối Overleaf. |
-| `lgit login --cookie "<overleaf_session2>"` | Xác thực trực tiếp `overleaf-cli` bằng cookie phiên Overleaf Free. |
-| `lgit project add <tên> <đường_dẫn> --overleaf-id <id> [--main-tex main.tex] [--engine pdflatex]` | Đăng ký dự án trực tiếp vào registry . |
-| `lgit project list` | Liệt kê toàn bộ dự án LaTeX đã đăng ký và dự án đang kích hoạt. |
-| `lgit project use <tên>` | Chuyển đổi sang dự án đang làm việc. |
-| `lgit project remove <tên>` | Gỡ dự án khỏi registry của LeafGit (không xóa file trên ổ cứng). |
-| `lgit status` | Xem dự án đang mở, trạng thái Git working tree và sức khỏe phiên Overleaf. |
+| `lgit sync -p NAME` | Two-way sync (`--dry-run` previews, `--no-github` skips GitHub, `-d pull` or `-d push` for one way) |
+| `lgit pull -p NAME` | Backup, then make your copy match Overleaf |
+| `lgit push -p NAME` | Send your changes to GitHub and Overleaf; files edited or deleted on Overleaf are left alone unless `--force` |
+| `lgit daemon` | Sync every 300 seconds (`-i`); also **Settings → Auto-sync** |
+| `lgit monitor` | Sync status, differences and Git graph in the terminal |
+| `lgit export-zip` | A zip of sources and figures to upload to Overleaf by hand |
 
-#### Chọn và khóa project Overleaf / notebook NotebookLM
+### What goes to Overleaf
 
-Đăng nhập xong, bạn tự chọn project và notebook **đã có sẵn** cho từng bài. LeafGit không bao giờ tạo mới, và chỉ nhận ID có trong tài khoản của bạn.
+- Never: Git-ignored files, `others/`, `.paper_materials/`, `skills/`, `.claude/`, `.agents/`, `AGENT.md`, `AGENTS.md`, `CLAUDE.md`.
+- Exception: PDF figures used by `\includegraphics` are sent even when ignored.
+- A file already on Overleaf by mistake is only named in the report; delete it there, and change any secret it held.
+- Text documents over 2 MB are skipped and named.
 
-| Lệnh | Việc làm |
+### Reading the result
+
+| Message | What to do |
 |---|---|
-| `lgit overleaf list [--json]` | Liệt kê project Overleaf, kèm bài nào đang dùng |
-| `lgit nlm list [--json]` | Liệt kê notebook NotebookLM, kèm bài nào đang dùng |
-| `lgit link overleaf [ID] [-p <tên>]` | Chọn từ danh sách (hoặc đưa ID), liên kết và **khóa** |
-| `lgit link notebooklm [ID] [-p <tên>]` | Như trên, cho notebook |
-| `lgit unlock overleaf\|notebooklm [-p <tên>]` | Mở khóa (phải gõ lại tên bài) để đổi sang cái khác |
-| `lgit ps` | Xem mỗi bài đang gắn với project/notebook nào, đã khóa chưa |
+| `3-way synced: ...` | Nothing |
+| `Merge conflict in: <file>` | Resolve it, see **Conflicts** |
+| `edited on Overleaf during the sync ...` | Someone is typing there: wait, sync again |
+| `CONFLICT, changed on Overleaf and not overwritten` | An ignored figure changed there. Take theirs: delete your file and sync. Keep yours: `lgit push --force` |
+| `git-ignored here but on Overleaf` | Delete it on Overleaf |
+| `not synced (do it on Overleaf)` | Do that change by hand, then sync |
+| `too large for Overleaf (2 MB)` | Split the file |
 
-Trên Web UI: mở **⚙ Settings → Active paper**, mục **Links of the active paper**, chọn rồi bấm **Link & lock**.
+## Conflicts
 
-- `link` và `unlock` cần terminal thật, nên shell không tương tác của agent không chạy được. Agent cũng không còn tool MCP `notebooklm_bind`.
-- Khóa là rào chắn chống làm nhầm, **không** phải phân quyền: một tiến trình có quyền ghi file của bạn vẫn sửa được cấu hình. LeafGit cũng không chặn được agent tạo project bằng công cụ khác nằm ngoài nó.
-- Liên kết notebook lưu trong repo (`.paper_materials/notebooklm_config.json`) nên theo Git sang máy khác. Liên kết Overleaf lưu theo từng máy.
-- Đổi sang project Overleaf khác thì lịch sử đồng bộ cũ bị bỏ: lần `sync` đầu sẽ báo xung đột ở file hai bên khác nhau.
+A conflict means your version and Overleaf's (or GitHub's) differ in the same place. Nothing is merged until you choose.
 
-### 3.2. Biên dịch, Đồng bộ 3-Way Git <-> Overleaf & Giám sát
+### In the Web UI
 
-| Lệnh CLI | Chức năng & Tùy chọn |
-|---|---|
-| `lgit compile [-p <project>] [-e pdflatex\|xelatex\|lualatex\|latexmk] [--clean]` | Biên dịch dự án LaTeX cục bộ bằng TeX Live; `--clean` xoá file build cũ (`.aux`, `.bbl`...) rồi dịch lại từ đầu. |
-| `lgit clean [-p <project>]` | Xoá file build (cache) mà không dịch, như "Clear cache" của Overleaf. |
-| `lgit compile [-p <project>] [-e pdflatex\|xelatex\|lualatex\|latexmk]` | Biên dịch dự án LaTeX cục bộ bằng TeX Live. |
-| `lgit latex outline\|problems\|wordcount [-p <project>]` | Outline (section, hình, bảng, label), lỗi/cảnh báo của lần biên dịch cuối, đếm từ. |
-| `lgit pull [-p <project>] [--no-backup]` | Tự động backup Git cục bộ rồi kéo bản mới nhất từ Overleaf (giữ nguyên `others/`, `.paper_materials/`, `skills/`, `AGENT.md`, `AGENTS.md`, `CLAUDE.md` và tệp bị `.gitignore`). |
-| `lgit git commit [file...] -m "<msg>" [--push] [-p <project>]` | Chỉ commit trên máy (không gửi gì lên Overleaf). Có `file...` thì chỉ commit các file đó, phần còn lại giữ nguyên. `--push` đẩy luôn nhánh lên GitHub. Báo còn bao nhiêu commit chưa lên GitHub. |
-| `lgit git push [-p <project>]` | Đẩy nhánh hiện tại lên `origin` (`push -u`, không bao giờ `--force`, không hỏi mật khẩu). Từ chối khi HEAD tách rời hoặc chưa có `origin`; mật khẩu trong URL bị che khỏi thông báo lỗi. `lgit status` cho biết số commit cần đẩy/kéo. |
-| `lgit push [-p <project>] [-m "<msg>"] [--no-github] [--force]` | Commit thay đổi cục bộ, đẩy lên GitHub và đẩy file LaTeX (kèm hình PDF được `\includegraphics`) lên Overleaf; bỏ qua tệp bị `.gitignore`, `others/`, `.paper_materials/`, `skills/`, `AGENT.md`, `AGENTS.md`, `CLAUDE.md`. File đã bị sửa/xóa trên Overleaf được giữ nguyên và báo lại (nên chạy `lgit sync`; `--force` để ghi đè). File văn bản > 2 MB bị bỏ qua và báo tên. |
-| `lgit sync [-p <project>] [-d 3way\|pull\|push\|both] [-m "<msg>"] [--dry-run] [--no-github]` | Đồng bộ 2 chiều an toàn bằng thuật toán **3-way Git merge** giữa GitHub và Overleaf. |
-| `lgit export-zip [-o <file.zip>] [-p <project>]` | Đóng gói nguồn và hình thành zip để tải tay lên Overleaf (không gồm `others/`, ghi chú agent, file bị Git bỏ qua, file ẩn). Mặc định lưu ở `~/Downloads`. |
-| `lgit daemon [-i <giây>] [--once] [--no-github]` | Chạy nền Auto-Sync Daemon (mặc định 300 giây/lần). |
-| `lgit monitor [-p <project>] [-n <số_sự_kiện>]` | Hiển thị dashboard trạng thái đồng bộ, đối chiếu Worktree Parity và đồ thị GitTree ngay trên terminal. |
+**Git & Sync → Resolve conflicts…** (also offered after a conflicting sync). Pick per piece **local**, **Overleaf**, **both** or edit by hand, press **Review result**, then **Apply and sync**.
 
-#### Những gì không được gửi lên Overleaf
-
-- **File bị Git bỏ qua** (`.gitignore`, `.git/info/exclude`) và chưa được track thì không bao giờ được `push`/`sync` lên Overleaf. File đã track (kể cả thêm bằng `git add -f`) vẫn được gửi.
-- **Ngoại lệ:** hình PDF được `\includegraphics` vẫn được gửi dù bị ignore, vì Overleaf cần nó để biên dịch. File `.tex`/dữ liệu bị ignore mà bài báo cần thì hãy track nó (`git add -f`).
-- **File đã lỡ lên Overleaf:** LeafGit không tự xóa, chỉ nêu tên (`git-ignored here but on Overleaf`). Hãy xóa tay trên Overleaf và đổi mật khẩu/token nếu file chứa bí mật.
-- **Hình PDF bị ignore mà người khác thay trên Overleaf:** Git không merge được, nên mỗi lần `sync` đều báo `CONFLICT` và không bên nào bị ghi đè. Lấy bản của họ: xóa file ở máy rồi `lgit sync`. Giữ bản của bạn: `lgit push --force` (ghi đè mọi file đang bị chặn).
-- **Bạn đang sửa trên Overleaf trong lúc `sync`/`push`:** LeafGit chỉ gửi những từ đã đổi (comment ở phần khác được giữ), và chỉ ghi khi tài liệu vẫn đúng như bản vừa tải về. Nếu đã khác, `sync` tải lại, merge rồi gửi tiếp (tối đa thêm 2 lần); sửa trùng chỗ thì báo xung đột. Ảnh và thao tác xóa được kiểm tra bằng một lần tải ngay trước khi ghi, nên vẫn còn khe hở vài giây.
-
-### 3.3. Khởi chạy Web UI & MCP Server
-
-| Lệnh CLI | Chức năng & Tùy chọn |
-|---|---|
-| `lgit ui [--host 127.0.0.1] [--port 8765]` | Khởi động Web IDE (7 tab) đồng thời mở cổng MCP Streamable HTTP (`/mcp`, `/mcp/http`) và SSE (`/mcp/sse`). |
-| `lgit mcp` | Khởi động LeafGit FastMCP server ở chế độ `stdio`. |
-
-### 3.4. Quản lý BibTeX, Google Scholar & Đọc Paper gốc (`lgit bib`)
-
-| Lệnh CLI | Chức năng & Ví dụ |
-|---|---|
-| `lgit bib list [-b refs.bib] [-p <project>]` | Liệt kê các mục trong `.bib` kèm liên kết Google Scholar. |
-| `lgit bib search "<tên bài báo>" [--add] [-b refs.bib]` | Truy vấn và lấy chuỗi BibTeX chuẩn từ Google Scholar (`Cite -> BibTeX`). |
-| `lgit bib normalize [-b refs.bib] [--no-scholar] [-k <key>]` | Đồng bộ và chuẩn hóa file `.bib` theo nguồn Google Scholar. |
-| `lgit bib enrich [-b refs.bib] [-k <key>]` | Làm giàu metadata (abstract, TLDR, citation count, open-access PDF) qua Semantic Scholar API chính thức. |
-| `lgit bib read <citation_key> [-b refs.bib]` | Đọc tóm tắt xác thực, TLDR và nội dung trích xuất từ PDF gốc của bài báo được trích dẫn. |
-| `lgit bib verify [-b refs.bib]` | Kiểm tra toàn bộ `\cite{...}` trong các file `.tex` đối chiếu với `.bib` để tránh trích dẫn ảo/thiếu. |
-
-### 3.5. Kho nguyên liệu `.paper_materials/` & Quy trình PaperOrchestra
-
-| Lệnh CLI | Chức năng & Ví dụ |
-|---|---|
-| `lgit materials import <file> --kind <idea\|experiment\|template\|guideline> [-p <project>]` | Nhập ý tưởng, log thí nghiệm (CSV/JSON), template LaTeX hoặc guideline hội nghị vào `.paper_materials/`. |
-| `lgit materials list [-k <kind>] [-p <project>]` | Liệt kê nguyên liệu nghiên cứu đang lưu trong `.paper_materials/`. |
-| `lgit materials remove <kind> <filename> [-p <project>]` | Xóa một file nguyên liệu trong `.paper_materials/`. |
-| `lgit orchestra status [-p <project>]` | Xem tiến độ 5 giai đoạn PaperOrchestra của dự án hiện tại. |
-| `lgit orchestra prompt <outline\|plotting\|literature\|writing\|refinement>` | In ra prompt chuẩn chính thức của PaperOrchestra cho từng giai đoạn. |
-| `lgit orchestra reset [-p <project>]` | Đặt lại trạng thái quy trình PaperOrchestra về giai đoạn `materials`. |
-
-### 3.6. Kỹ năng viết báo & vẽ TikZ (`lgit skills`) và Phản biện (`lgit review`)
-
-| Lệnh CLI | Chức năng & Ví dụ |
-|---|---|
-| `lgit skills init [-p <project>]` | Khởi tạo bộ 9 kỹ năng mặc định (`ieee_conference`, `acm_sigconf`, `thesis_monograph`, `tikz_diagram`, ...) vào `<repo>/skills/`. |
-| `lgit skills list [-p <project>]` | Liệt kê tất cả kỹ năng bắt buộc hiện có trong `<repo>/skills/`. |
-| `lgit skills show <skill_name>` | Xem toàn bộ nội dung hướng dẫn Markdown của một skill (vd: `lgit skills show tikz_diagram`). |
-| `lgit skills add <skill_name> [-f <file>\|-c <content>]` | Tạo/cập nhật custom skill riêng của repo (không ghi đè Core MCP skills). |
-| `lgit skills remove <skill_name>` | Xóa một custom skill riêng của repo. |
-| `lgit review import <file.md> [--name round_1_stanford.md]` | Nạp file phản biện từ Stanford Agentic Reviewer hoặc tạp chí IEEE/Scopus vào `.paper_materials/reviews/`. |
-| `lgit review list [-p <project>]` | Liệt kê các vòng phản biện và trạng thái bảng **Point-by-Point Revision Matrix 4 cột**. |
-
-### Bộ skill viết bài toàn cục (`global-skills/`)
-
-7 skill dùng chung cho mọi dự án (6 skill viết bài cùng `/ask`), cài một lần trên máy chạy agent (từ mã nguồn LeafGit):
+### In a terminal
 
 ```bash
-global-skills/install-global-skills.sh          # chép vào ~/.agents/global-skills và tạo symlink cho từng agent
-global-skills/verify_global_skills.py           # kiểm tra frontmatter, bản cài và symlink (cần PyYAML)
-global-skills/verify_global_skills.py --live    # hỏi thêm CLI claude và agy xem có nhận skill (tốn ít quota)
+lgit conflicts -p NAME                 # files in conflict and what is chosen
+lgit conflicts show [FILE] [--hunk N]  # last common version, yours, theirs
+lgit resolve                           # ask piece by piece
 ```
 
-| Skill | Việc |
-|---|---|
-| `paper-workflow-orchestrator` | Bắt viết theo 5 bước, nạp `proj-*` và tài liệu dự án trước |
-| `academic-prose-guard` | Văn phong, khẳng định kèm số liệu, viết tắt, ký pháp LaTeX |
-| `fact-and-citation-lock` | Số liệu khớp dữ liệu, không bịa trích dẫn, trình bày toán |
-| `latex-figure-craft` | Float, caption, booktabs, hình vector, cỡ chữ |
-| `critical-peer-reviewer` | Phản biện, kiểm tra log/PDF, chặn hack template, ghi `.paper_materials/release_gate.md` |
-| `git-overleaf-release-guard` | Dọn file build, giới hạn dung lượng, ẩn danh, chặn sync khi chưa đạt |
+Keys in `lgit resolve`: `l` local, `o` the other side, `b` both (yours first), `r` both (theirs first), `e` edit in `$EDITOR`, `L`/`O` rest of this file, `s` skip, `p` previous, `q` quit. Choices are saved, so you can come back.
 
-Quy ước: repo theo chuẩn LeafGit để hình trong `images/`; repo đã dùng `image/` + `tikz_src/` (hoặc chưa có gì) theo kiểu đó. Chạy lại script cài sau khi cập nhật; bản cũ bị sửa tay được chuyển vào `~/.agents/global-skills-backup/`.
-
-### 3.7. Chuẩn hóa repo, Git LFS & Đa thiết bị (`lgit repo`, `lgit remote`, `lgit bootstrap`, `lgit config`)
-
-| Lệnh CLI | Chức năng & Ví dụ |
-|---|---|
-| `lgit repo init [PATH] [-p <project>] [--title T] [--type paper\|thesis]` | Tạo các tệp/thư mục còn thiếu của cây chuẩn (`main.tex`, `refs.bib`, `sections/` hoặc `frontmatter/`+`chapters/`, `images/`, `others/data/`, `.paper_materials/`, `skills/`, `.gitignore`); không ghi đè tệp đã có. |
-| `lgit repo check [PATH] [-p <project>] [--all] [--strict]` | Kiểm tra cấu trúc repo, tệp bí mật, đường dẫn import, tệp > 2 MB (Overleaf) và tệp > 50/100 MB chưa bật LFS; trả về mã thoát `1` khi có lỗi. |
-| `lgit repo init-lfs [-p <project>]` | Tự động cấu hình `.gitattributes` cho Git LFS với các tệp lớn trong `.paper_materials/` và `others/`. |
-| `lgit config [--device home-pc\|laptop] [--role primary\|secondary]` | Đặt tên thiết bị và vai trò đồng bộ Overleaf (PC ở nhà làm `primary`, Laptop làm `secondary`). |
-| `lgit remote list` | Liệt kê tất cả phiên `/remote-control` đang sống trong `.paper_materials/agent_sessions/active_remotes.json`. |
-| `lgit remote publish <claude\|agy\|codex> <url> [--model <id>] [--push]` | Công bố link `/remote-control` từ PC ở nhà vào repo GitHub để Laptop mở ngay 1 chạm. |
-| `lgit remote open [claude\|agy\|codex] [--pull]` | Kéo link mới nhất từ GitHub và in link phiên **Claude Web / Antigravity Web / Codex Web** đang chạy trên PC ở nhà. |
-| `lgit remote init-hooks [--url http://localhost:8765]` | Cài slash command `/leafgit-remote` + stdlib hook + `.claude/settings.local.json` cho repo. |
-| `lgit bootstrap <git_repo_url> [--dir <path>] [--name <tên>]` | 1 lệnh để `git clone`, đăng ký project và hydrate lịch sử phiên. |
-
----
-
-### 3.8. Làm việc trên laptop, chạy trên PC ở nhà (SSH)
-
-PC và laptop cài LeafGit giống nhau trong toolbox. Mã nguồn, TeX Live, Git, plugin và agent chạy trên PC; laptop chỉ hiện giao diện. Hai máy nối qua Tailscale hoặc ZeroTier của bạn, đăng nhập SSH bằng khóa.
-
-| Máy | Lệnh | Việc |
-|---|---|---|
-| PC | `lgit serve on` / `off` | Bật / tắt chế độ server (bắt buộc token) |
-| PC | `lgit serve status` | Liệt kê điều kiện còn thiếu (sshd, linger, tmux), không tự sửa |
-| PC | `lgit serve open` | Mở giao diện trên chính PC |
-| Laptop | `lgit connect scan` | Quét máy trên Tailscale / ZeroTier |
-| Laptop | `lgit connect add <tên>` | Lưu server (từ danh sách quét, hoặc `--address`, `--user`) |
-| Laptop | `lgit connect <tên>` | Mở đường hầm và giao diện (cổng 8801 trở đi) |
-| Laptop | `lgit connect list`, `stop <tên>`, `remove <tên>` | Xem, ngắt, xóa |
-
-- Chạy `lgit serve on` từ terminal thường, không phải terminal trong Web UI.
-- Nút tên project trên header liệt kê **This machine** và từng server. Ở server, header đổi màu và ghi tên máy. Project đang chọn trên server dùng chung cho mọi người đang mở.
-- Terminal và agent chạy trong tmux trên PC: gập laptop, mất mạng hay khởi động lại server thì job vẫn chạy; PC ngủ hoặc khởi động lại thì không. Qua SSH: `tmux -L leafgit ls`, `tmux -L leafgit attach -t <phiên>`.
-- `lgit down` và gỡ cài đặt không tắt phiên tmux đang chạy (`tmux -L leafgit kill-server` để tắt).
-- Đứt đường hầm thì trang báo lỗi, không chạy thay trên laptop; đường hầm tự nối lại. **Disconnect** / `lgit connect stop` thì giữ nguyên trạng thái ngắt. Khóa SSH có mật khẩu mà không có ssh-agent thì không tự nối được.
-- Đăng nhập Overleaf/NotebookLM khi đang ở server (Settings → Accounts, hoặc `lgit connect login <tên> overleaf|notebooklm`): Firefox mở trên laptop với profile trống, xóa sau khi xong; cookie đi qua SSH, được kiểm tra và chỉ lưu trên PC. Hai máy cần cùng phiên bản.
-- Thêm project trên server: để trống đường dẫn, bấm **Open Project...** rồi chọn thư mục (repo Git được đánh dấu; thư mục ẩn thì gõ đường dẫn).
-- Khi bật chế độ server, MCP qua HTTP trên PC cần `Authorization: Bearer <token>`; MCP stdio không đổi.
-- Ai SSH được vào PC thì dùng được, và giao diện có terminal, nên coi quyền đó như quyền shell.
-
-### 3.9. Tạo bài mới (`lgit new`)
-
-`lgit new <tên> (--template article|ieee|thesis | --from-overleaf <ID>) [--parent <thư mục>] [--with-memory|--no-memory]`, hoặc nút **+ New Project**.
-
-- Template của bạn đặt ở `~/.config/leafgit/templates/<tên>/` được ưu tiên hơn bản đi kèm; `@TITLE@` trong file `.tex` được thay bằng tên bài.
-- Commit đầu trên `main`, làm việc trên `dev`. Cấu trúc: `sections/`, `.paper_materials/`, `others/raw_outputs/`, `images/exp/`; với memory có thêm `AGENTS.md` và `.agents/{skills,memory,issues}` (không bao giờ lên Overleaf).
-- LeafGit không tạo và không tự liên kết project Overleaf. `--from-overleaf` chỉ chép file; sau đó bạn chạy `lgit link overleaf <ID> -p <tên>`.
-- Template `ieee` để phần thư mục tham khảo ở dạng chú thích; bỏ chú thích khi đã có trích dẫn.
-
-### 3.10. Revision Ticket (`lgit issue`)
-
-Mỗi nhận xét là một file `.agents/issues/REV-xxx.md`. Giữ nguyên ba tiêu đề trong file.
-
-| Lệnh | Việc |
-|---|---|
-| `lgit issue list [--status] [--source]` | Danh sách |
-| `lgit issue new --source … --type … --target "file#L1-L9" [--request --conflicts-with --depends-on]` | Tạo (`minor-wording`, `major-method`, `new-exp`, `figure`) |
-| `lgit issue show <ID> [--diff]` | Chi tiết, kèm diff theo từ của commit sửa |
-| `lgit issue approve <ID>`, `reject <ID> --note …` | Chỉ chạy trong terminal |
-| `lgit issue export-rebuttal [--with-latexdiff <commit>]` | Ra `response_to_reviewers.tex` (và `manuscript_diff.tex`) |
-
-- Trạng thái: `open`/`blocked` → `in_progress` → `needs_review` → `resolved`. Agent (MCP `leafgit_issue_*`) chỉ nộp tới `needs_review`.
-- Ticket có conflict bị khóa cho tới khi bạn viết mục **Hướng dẫn sửa** (trong file hoặc ở tab Issues).
-- Thư rebuttal chỉ lấy phản hồi của ticket `resolved`; văn bản được escape nên công thức LaTeX trong phản hồi in ra nguyên chữ.
-- Tab **Issues**: lọc, cảnh báo đỏ khi conflict, bôi đen dòng LaTeX rồi bấm **+ Ticket**, xem diff cạnh PDF, **Approve** / **Request Changes**.
-- Đây là rào quy trình, không phải rào bảo mật: agent có terminal vẫn sửa được file.
-
-### 3.10b. Chat với agent: `/ask`
-
-Agent trong chat (tab **Sessions**) **không bị chặn quyền nào**: nó sửa file, chạy lệnh, dùng mạng như agent chạy trong terminal. Mỗi lượt chat sửa file đều hiện diff với nút **Undo** để quay lại.
-
-- Gõ bình thường: agent làm điều bạn nhờ (sửa, build, tìm lỗi...).
-- `/ask <câu hỏi>`: AI chỉ trả lời, không sửa file nào. Skill `ask` nằm trong bộ skill toàn cục (mục 3.7).
-- `/fix` đã bỏ; bản cũ để lại skill `fix` thì `install-global-skills.sh` tự xoá.
-- Chỉ phiếu sửa bài (`.agents/issues/`) được giữ nguyên: duyệt/từ chối phải do bạn.
-
-Lệnh tương tác của CLI (`/remote-control`, `/leafgit-remote`, `/compact`, `/model`, `/cost`, `/status`, `/clear`, `/memory`, `/review`, `/mcp`, `/help`, `/plan`, `/approvals`, `/diff`) chỉ chạy trong **CLI Terminal** (agent mở sẵn trong terminal), không chạy trong khung chat vì chat gọi agent không có terminal. Gõ chúng trong chat sẽ nhận thông báo chỉ sang CLI Terminal; chọn chúng ở menu `/` cũng vậy. Skill và lệnh tuỳ biến (ví dụ `/critical-peer-reviewer`) vẫn dùng được trong chat.
-
-### 3.10c. Bộ nhớ của agent (`.agents/`): `lgit memory` và tab Memory
-
-`lgit memory [tên] [--json] [-p <project>]` liệt kê các file nhớ (ví dụ `DECISIONS`), dòng thời gian các mục có ngày, skill của bài và số ticket. Tab **Memory** trên Web UI hiển thị cùng nội dung có biểu đồ đếm; bấm một file hoặc skill để mở trong IDE. Nhấn **Refresh** sau khi agent ghi thêm.
-
-### 3.10d. Kiểm thử tự động (ma trận và agent eval)
-
-- `python tests/qa/run_matrix.py --out matrix-report --doc qa/TEST_MATRIX.md` chạy CLI, HTTP/MCP và Playwright trong sandbox (tài khoản giả, không mạng). Job sẽ fail nếu có lệnh, route, công cụ MCP hay handler của trang chưa có ca. Kết quả: [TEST_MATRIX.md](TEST_MATRIX.md).
-- `tests/evals/` dùng UiPath `coder_eval` (bản ghim) để chấm agent thật trên một bài mẫu; `coder_eval plan` không tốn token, `run` cần `ANTHROPIC_API_KEY` hoặc `CLAUDE_CODE_OAUTH_TOKEN` (tạo bằng `claude setup-token` với gói Pro/Max). CI chỉ chạy `plan` trừ khi kích hoạt tay.
-
-### 3.11. Bôi đen rồi nhờ AI sửa
-
-1. Tab **IDE**: bôi đen đoạn LaTeX (hoặc chữ trên PDF), bấm **✨ AI Edit Selection**.
-2. Khung chat nhỏ hiện cạnh đoạn đã chọn. Gõ yêu cầu hoặc chọn mẫu sẵn.
-3. AI trả về diff theo từng từ. **Approve** ghi vào file và biên dịch lại; **Reject** hoặc ✕ giữ nguyên file.
-4. Chưa ưng thì gõ tiếp ("ngắn hơn") để nhận đề xuất mới, hoặc hỏi một câu mà không sửa gì.
-
-Chỉ các dòng đã chọn có thể đổi. Claude chạy không có công cụ và không có MCP; Codex chạy với sandbox chỉ đọc, Agy với `--sandbox`. Ô **Auto** áp dụng ngay, không hỏi.
-
-## 4. Hai phương thức (2 Options) sử dụng AI Agent với LeafGit
-
-LeafGit hỗ trợ song song **2 cách làm việc** tùy theo thói quen của bạn — cả hai đều dùng chung bộ **61 công cụ MCP chính thức**, MCP Prompt `/leafgit-remote`, chung kho `.paper_materials/` và đồng bộ lịch sử phiên thời gian thực qua WebSocket:
-
-| Tiêu chí | Option 1: Kết nối MCP trực tiếp qua AI CLI (`ai-agents` / host) | Option 2: Dùng Chatbox MCP ngay trên Web UI (Tab 5) |
-|---|---|---|
-| **Cách tương tác** | Chat trực tiếp trong session `claude` CLI, `agy` CLI, hoặc `codex` CLI; chạy `lgit ps --json` (hoặc `list_projects`) để chọn dự án rồi truyền `-p <name>`; gõ **`/leafgit-remote`** để đồng bộ real-time sang Tab 5. | Chat trực quan ngay trên khung hội thoại chuẩn Claude Web / Antigravity của LeafGit Tab 5. |
-| **Chọn Model** | Theo cấu hình CLI (`--model ...`). | Chọn tức thì từ **Live Model Pool** (cập nhật thời gian thực từ **Claude · Antigravity · Codex** qua nút `↻ Sync Live`). |
-| **Đính kèm ảnh / file** | Kéo-thả hoặc gõ `@path` trong CLI. | **Dán ảnh chụp màn hình (`Ctrl+V`)**, kéo-thả PDF/CSV/LaTeX hoặc bấm `+ Attach` / `🖼 Image` -> tự lưu `.paper_materials/chat_attachments/` và chuyển tiếp `@path`. |
-| **Remote Web Session** | Gõ `/remote-control` + `/leafgit-remote <url>` trong CLI -> tự stream từng turn sang LeafGit Tab 5 qua Hook/MCP. | Bấm `✦ Claude` / `◈ Agy` / `⬡ Codex` hoặc nút **`⚡ Setup /leafgit-remote & Hooks`** -> tự bắt URL và gắn nút **Open in Claude/Antigravity/Codex Web ↗**. |
-
-### Option 1 — Kết nối MCP trực tiếp & `/leafgit-remote` Real-Time Sync
-
-Chạy `lgit mcp-config` để in cấu hình:
+Without questions:
 
 ```bash
-# 1. Kết nối AI CLI vào LeafGit MCP (stdio, không cần server)
+lgit resolve --local | --overleaf | --github | --both | --both-reversed [--file F] [--hunk N]
+lgit resolve --text-file P --file F --hunk N
+lgit resolve --reset
+```
+
+`--source overleaf|github` picks which conflict, `--yes` does not ask again, `--no-github` does not push afterwards.
+
+- Applying needs a terminal (or the Web UI), and no agent tool can do it.
+- The list reflects your last sync. Applying downloads Overleaf again and refuses if anything moved.
+- Your choice settles the conflicting pieces only; other edits of both sides are kept. Both versions stay in the Git history.
+- Conflicting symlinks or submodules must be solved with Git.
+
+## Agents
+
+LeafGit works with Claude Code (`claude`), Antigravity (`agy`) and Codex (`codex`). They must be installed in the same toolbox and signed in.
+
+### Connect an agent over MCP
+
+`lgit mcp-config` prints the settings, for example:
+
+```bash
 claude mcp add leafgit -- lgit mcp
-# Antigravity (agy): thêm vào mcp_config.json
-#   {"mcpServers": {"leafgit": {"command": "lgit", "args": ["mcp"]}}}
-
-# 2. Xem danh sách dự án đã đăng ký để chọn đúng `-p <name>`
-lgit ps --json
-
-# 3. (Tùy chọn, chạy 1 lần mỗi repo) Cài slash command /leafgit-remote & Claude Code Hooks
-lgit remote init-hooks
 ```
 
-Trong phiên `claude` / `agy` / `codex` đang sống:
-1. Gõ `/remote-control` (nếu muốn dùng song song Claude Web / Antigravity Web).
-2. Gõ `/leafgit-remote <url_remote_control>` (hoặc `/mcp__leafgit__leafgit-remote` qua MCP Prompt).
-3. Mọi lượt hội thoại (`UserPromptSubmit`, `Stop`, `PreCompact`) và link `/remote-control` sẽ tự động stream real-time qua `POST /api/remote-sync/event` -> WebSocket `/ws/events` lên **Tab 5 LeafGit Web UI** mà không cần reload trang.
+For other clients: `{"mcpServers": {"leafgit": {"command": "lgit", "args": ["mcp"]}}}`. While the server runs, MCP is also at `http://127.0.0.1:8765/mcp?agent=<name>`. LeafGit has 64 MCP tools (files, compile, layout, Git and sync, references, NotebookLM, reviews, tickets, skills, session log) and 4 MCP prompts: `leafgit-remote`, `leafgit-scoped-edit`, `leafgit-revise`, `leafgit-notebooklm-research`. **Agents → MCP tools** lists and runs them.
 
-### Option 2 — Dùng trực tiếp Chatbox MCP trên LeafGit Web UI (Tab 5)
+No tool can link or unlock Overleaf or a notebook, approve a ticket or resolve a conflict.
 
-1. Mở **Tab `5. AI Sessions`** -> bấm **`+ New Chat Session`**.
-2. Mở **Live Model Pool** trên thanh tiêu đề (bấm **`↻ Sync Live`** để kéo danh sách model mới nhất từ nhà cung cấp) và chọn model phù hợp thuộc **Claude**, **Antigravity**, hoặc **Codex**.
-3. Chọn `Skill` bắt buộc (`ieee_conference`, `acm_sigconf`, `thesis_monograph`, `tikz_diagram`), dán ảnh (`Ctrl+V`) hoặc kéo-thả tài liệu thí nghiệm, rồi nhấn **Enter**. Server chạy CLI của bạn ở chế độ không tương tác (`claude -p`, `agy -p`, `codex exec`) trong thư mục paper và đưa câu trả lời vào khung chat. Quyền dùng công cụ theo cấu hình của chính CLI đó; ở chế độ này CLI không hỏi lại được. Lệnh bắt đầu bằng `/` được gửi vào terminal đang mở (nếu có).
-4. Nếu muốn chuyển sang giao diện web gốc của nhà cung cấp, bấm **`🔗 Remote`** (hoặc gõ `/remote` trên PTY Drawer) và bấm **Detach** để phiên tiếp tục sống trên nền.
+### Chat in the Web UI
 
-> [!TIP]
-> File [AGENT.md](../AGENT.md) trong thư mục gốc đã quy định sẵn quy trình bắt buộc cho cả 2 Option: chạy `lgit ps --json` / `list_projects` để chọn đúng dự án, đọc `skills/` trước khi viết, vẽ mọi hình bằng TikZ độc lập vào `images/` qua `create_and_compile_tikz_figure`, xuất bảng 4 cột qua `apply_reviewer_revision` trước khi sửa phản biện, chạy `check_repo_layout()` trước khi sync, và gọi `log_agent_session` sau mỗi phiên làm việc.
+**Agents → Sessions**: press **＋ New Mapped Session**, choose Claude, Agy or Codex and a model, and type. You can paste screenshots (`Ctrl+V`) and attach files; they are kept in `.paper_materials/chat_attachments/`.
 
----
+- The agent in the chat can edit files and run commands in your paper like one in a terminal (Claude and Codex run without permission prompts; agy accepts edits). Every turn that changes files shows the diff with **Undo**.
+- `/leafgit-ask <question>` only answers and changes no file (`/ask` still works).
+- Skills and the CLI's custom commands, such as `/critical-peer-reviewer`, work in the chat.
 
-## 5. Chuyển từ bản container cũ
+### Native sessions and the CLI Terminal
 
-1. Sao lưu và đưa các repo bài báo ra thư mục thường (với named volume: `podman volume export leafgit-papers -o papers.tar` rồi giải nén).
-2. Trên **host**: bản RPM 1.5–1.7 thì `leafgit down` rồi `sudo dnf remove leafgit`; container chạy tay thì `podman rm -f leafgit` (nó giữ cổng 8765). Volume giữ lại đến khi bạn chắc chắn. Nút **Update** của 1.7.0 không lên được bản này: nó lỗi ở bước tải image và không cài gì.
-3. Trong **toolbox**: nếu từng tạo symlink theo hướng dẫn cũ, `sudo rm -f /usr/local/bin/lgit /usr/local/bin/leafgit` (chúng đứng trước `/usr/bin`; RPM tự gỡ những link trỏ vào `/run/host`).
-4. Cài bản mới trong toolbox, `lgit register` lại từng repo và đăng nhập lại.
+Each chat keeps one session of the agent CLI, per provider, so the agent remembers the conversation.
 
----
+Commands that only work in an interactive CLI (`/model`, `/compact`, `/status`, `/permissions`, `/mcp`, `/clear`, `/help` and others; the `/` menu marks them **terminal**) open the **CLI Terminal** on that chat's session and run there. The menu offers only what each CLI has.
 
-## 6. Xử lý sự cố thường gặp (Troubleshooting)
+- Claude can open the terminal before your first message; for agy and Codex send one message first.
+- While the terminal is open, the chat does not write to the same session: close it to continue in the chat.
+- `/clear` in the terminal starts a new CLI session that the chat does not follow.
+- Web terminals run in tmux: they survive closing the page; only **Kill** ends them.
 
-- **Web UI (`http://127.0.0.1:8765`) không phản hồi:** `lgit info`, `lgit logs`, rồi `lgit up`. Cổng bận thì `lgit up --port <khác>`.
-- **Overleaf hỏng sát hạn nộp:** vẫn biên dịch và commit bình thường; `lgit sync` vẫn đẩy GitHub trước khi báo lỗi. Chạy `lgit export-zip` (hoặc **Sync → Download zip**) rồi trên Overleaf chọn **New Project → Upload Project**.
-- **NotebookLM hỏng:** `lgit nlm ask` và tool `notebooklm_query` tự chuyển sang đọc file `.bib` và `materials/REFERENCES.md` (hoặc `.paper_materials/REFERENCES.md`) trong repo, kèm lý do.
-- **`lgit register` từ chối:** thư mục phải nằm trong một Git repo; tên dự án chỉ gồm chữ, số, `.`, `_`, `-`.
-- **`lgit ps` báo `missing` hoặc `no git`:** thư mục đã bị xóa/di chuyển, hoặc không còn là Git repo. `lgit project remove <tên>` rồi đăng ký lại.
-- **Nút "Sign in with Firefox" bị khóa:** server không có phiên đồ họa. Chạy `lgit down && lgit up` từ terminal trên desktop. GitHub vẫn đăng nhập được bằng `lgit auth github`.
-- **Open Project báo thiếu `zenity`:** `sudo dnf reinstall leafgit`, hoặc `lgit register` trong terminal.
-- **Tệp không lên Overleaf hoặc bị cảnh báo khi `lgit push` / `lgit sync`:**
-  Kiểm tra xem tệp có nằm trong `others/`, `.paper_materials/`, `skills/`, bị `.gitignore` chặn, là tệp `.pdf` chưa được `\includegraphics`, hoặc là tệp văn bản vượt giới hạn **2 MB** của Overleaf hay không. Chạy `lgit repo check` để phát hiện trước khi đồng bộ.
+### Remote control
+
+- **Claude:** `/remote-control` opens the chat's terminal with Claude Code's Remote Control, and the link to continue on claude.ai appears on the chat.
+- **agy:** `/remote-control` is passed to agy's own Remote Control.
+- **Codex:** has no per-session web link; `/rc` manages Codex's background server.
+- Remote Control needs an account that has the feature; if the CLI refuses, LeafGit shows what it said.
+- **`/leafgit-remote`** (Claude) also installs, after asking, a command and hooks into the paper (`.claude/`), so turns made elsewhere are copied into the chat. `lgit remote init-hooks` installs them from a terminal.
+- `lgit remote publish <claude|agy|codex> <url>` stores a session link in the paper so another machine can open it with `lgit remote open`; `lgit remote list` shows them.
+
+### Agent memory
+
+A paper with memory has `AGENTS.md` and `.agents/` (decisions, handoff, pitfalls, skills, tickets). **Agents → Memory** or `lgit memory [name]` shows them.
+
+## Skills
+
+Skills are written rules that agents follow.
+
+**Paper skills** are Markdown files in the paper's `skills/` folder, such as `ieee_conference`, `acm_sigconf`, `thesis_monograph`, `tikz_diagram`. `lgit skills init` creates the 9 defaults; `lgit skills list`, `show`, `add` and `remove` manage them. The built-in core skills cannot be overwritten or deleted.
+
+**Global skills** are for the agent CLIs on your machine and are installed once:
+
+```bash
+/usr/share/leafgit/global-skills/install-global-skills.sh   # --uninstall removes them
+```
+
+| Skill | Job |
+|---|---|
+| `paper-workflow-orchestrator` | Writes in five gated steps, reading the project first |
+| `academic-prose-guard` | Academic style and typography |
+| `fact-and-citation-lock` | Numbers match your data; no invented citations |
+| `latex-figure-craft` | Figures and tables |
+| `critical-peer-reviewer` | Strict review before submission |
+| `git-overleaf-release-guard` | Checks before pushing or submitting |
+| `leafgit-ask` | Answers without changing files |
+
+## Research
+
+### References
+
+**Research → References** shows `refs.bib` as cards: open Google Scholar, DOI or PDF links, fetch Scholar BibTeX, enrich with Semantic Scholar, read the cited paper, and verify citations.
+
+| Command | What it does |
+|---|---|
+| `lgit bib list` / `search "title" [--add]` | List entries; fetch BibTeX from Google Scholar |
+| `lgit bib normalize` / `enrich` | Clean up entries; add abstract and citation data |
+| `lgit bib read KEY` | Abstract and PDF text of a cited paper |
+| `lgit bib verify` | Check every `\cite` against `refs.bib` |
+
+Google Scholar and Semantic Scholar may limit requests; LeafGit says so.
+
+### NotebookLM
+
+**Research → NotebookLM** has the paper's notebook in three columns: sources, chat with citations, and studio notes. Link a notebook first. From a terminal: `lgit nlm status`, `lgit nlm sync`, `lgit nlm ask "question"`. When NotebookLM is unavailable, answers come from your `.bib` files and `REFERENCES.md`, and say so.
+
+### Materials and PaperOrchestra
+
+`.paper_materials/` holds your idea, experiment logs, venue template and guideline: `lgit materials import FILE --kind idea|experiment|template|guideline`, then `list` or `remove`. **Agents → Orchestra** (and `lgit orchestra status|prompt|reset`) follows a five-step writing workflow with these materials.
+
+## Reviews
+
+### Review rounds
+
+`lgit review import review.md` stores a review in `.paper_materials/reviews/`; `lgit review list` shows the rounds. In the Web UI, **Orchestra** turns a review into a table of comment, severity, location and response, and exports a response letter.
+
+### Revision tickets
+
+One ticket per comment, in `.agents/issues/REV-xxx.md`. Keep the three headings.
+
+| Command | What it does |
+|---|---|
+| `lgit issue new --source "..." --type TYPE --target "file#L1-L9"` | Types: `minor-wording`, `major-method`, `new-exp`, `figure` |
+| `lgit issue list` / `show ID [--diff]` | List; details with the fix's word diff |
+| `lgit issue approve ID` / `reject ID --note "..."` | Your decision; needs a terminal |
+| `lgit issue export-rebuttal [--with-latexdiff COMMIT]` | Writes `response_to_reviewers.tex` (and `manuscript_diff.tex`) |
+
+- Statuses: `open` or `blocked`, `in_progress`, `needs_review`, `resolved`. An agent can only submit up to `needs_review`.
+- A ticket that conflicts with another stays locked until you write its **Revision guidance**.
+- The **Issues** tab does the same, and **＋ Ticket** creates one from selected lines.
+- This guards the process; an agent with a terminal can still edit the files.
+
+## VS Code
+
+There are two separate things.
+
+### VS Code inside the Web IDE
+
+```bash
+lgit vscode install     # once: about 260 MB to download, 750 MB on disk; asks first
+lgit vscode status
+lgit vscode remove
+```
+
+Then the **VS Code** button in the left bar opens VS Code (code-server) with LaTeX Workshop on the active paper. The first time in a browser, VS Code asks whether you trust the folder; LaTeX Workshop stays off until you do. While the tab is open the IDE editor lets go of its file (unsaved text is saved first) and reloads it when you return. It stops with the server.
+
+### LeafGit for your own VS Code
+
+Under **Git & Sync**, the **LeafGit for VS Code** card gives you the `.vsix` package. Install it with `code --install-extension leafgit.vsix`, then use **open in VS Code** (opens the paper's folder) and **set server address**.
+
+The extension shows project files at any commit, changes, history, branches and GitHub issues and pull requests, and can sync, compile and commit. It only talks to your LeafGit server (setting `leafgit.serverUrl`; for a server with a token run **LeafGit: Set server token**). It cannot discard changes, force push or change links.
+
+## Remote servers
+
+Write on a laptop while the files, TeX Live, Git and agents run on a PC at home. Install LeafGit the same way on both, connect them over your Tailscale or ZeroTier network, and use SSH keys.
+
+| Where | Command | What it does |
+|---|---|---|
+| PC | `lgit serve on` / `off` | Server mode, which requires a token |
+| PC | `lgit serve status` | Lists what is missing (sshd, linger, tmux); changes nothing |
+| PC | `lgit serve open` | Opens the interface on the PC |
+| Laptop | `lgit connect scan` | Finds machines on Tailscale and ZeroTier |
+| Laptop | `lgit connect add NAME` | Saves one (from the scan, or `--address`, `--user`) |
+| Laptop | `lgit connect NAME` | Opens the tunnel and the interface (port 8801 and up) |
+| Laptop | `lgit connect list`, `stop NAME`, `remove NAME` | Show, disconnect, forget |
+| Laptop | `lgit connect login NAME overleaf` or `notebooklm` | Signs the server in with the laptop's Firefox |
+
+- Run `lgit serve on` from an ordinary terminal, not the one in the Web UI.
+- The project button in the header lists **This machine** and each server. On a server the header changes colour and names it. The active project there is shared by everyone who has it open.
+- Jobs run in tmux on the PC: closing the laptop does not stop them; the PC sleeping or rebooting does.
+- If the tunnel drops, the page shows an error and reconnects; nothing runs on the laptop instead.
+- Anyone who can SSH into the PC can use it, with a terminal: treat it as shell access.
+
+## Terminal
+
+`lgit ps` lists your papers like `podman ps`: name (`*` is the active one), state, branch, changed files, Overleaf and notebook links, path. `--json` is for scripts and agents.
+
+```bash
+lgit attach my-paper      # a shell in the paper's folder
+lgit compile              # lgit commands now act on my-paper
+exit                      # leave
+```
+
+Without attaching, pass `-p NAME`, or set the active paper with `lgit project use NAME`.
+
+## Settings and updates
+
+**⚙ Settings** has: Accounts, Active paper, Projects, Remote, Auto-sync, Agents (machine name, role, MCP configuration), Appearance, Updates and Info.
+
+`lgit update` downloads the new release, checks its sha256, installs it with `sudo dnf` and restarts the server; it also upgrades the `texlive*` packages (`--no-tex` to skip) and offers plugin updates (`--no-plugins`). `lgit update --check` only looks. The Web UI only tells you that a release exists.
+
+`lgit plugin list`, `update` and `reset` manage the Overleaf and NotebookLM tools LeafGit bundles. An update is third-party code that uses your sign-ins; you are asked before anything runs.
+
+## Commands
+
+Every command accepts `--help`. `-p NAME` chooses the paper; without it, the attached or active one.
+
+| Command | What it does |
+|---|---|
+| `lgit up [--port]` | Start the server in the background |
+| `lgit down` | Stop it |
+| `lgit ui [--host] [--port]` | Run the server in the foreground |
+| `lgit logs [-f]` | Server log |
+| `lgit info` | Versions and server state |
+| `lgit guide [TOPIC]` | This guide, by section |
+| `lgit help [NAME]` | Chat commands and skills |
+| `lgit mcp` | MCP server over stdio |
+| `lgit mcp-config` | How to connect agents |
+| `lgit update [--check] [--no-tex] [--no-plugins]` | Update LeafGit |
+| `lgit auth status` | Sign-in status |
+| `lgit auth github [--logout]` | GitHub sign-in |
+| `lgit auth overleaf [--cookie]` | Overleaf sign-in |
+| `lgit auth notebooklm` | NotebookLM sign-in |
+| `lgit login --cookie C` | Sign `overleaf-cli` in with a cookie |
+| `lgit new NAME` | Create a paper (`--template`, `--from-zip`, `--from-overleaf`, `--parent`, `--language`, `--with-memory/--no-memory`, `--save-template`) |
+| `lgit register [PATH]` | Register a repository (`--name`, `--overleaf-id`) |
+| `lgit unregister [PATH]` | Forget it |
+| `lgit bootstrap URL` | Clone and register |
+| `lgit project add NAME PATH` | Register with `--overleaf-id`, `--main-tex`, `--engine` |
+| `lgit project list` | List projects |
+| `lgit project use NAME` | Set the active one |
+| `lgit project remove NAME` | Forget one |
+| `lgit ps [--json]` | Projects and their state |
+| `lgit attach NAME` | Shell for one paper |
+| `lgit status` | Active paper, Git and Overleaf health |
+| `lgit config [--device] [--role]` | Machine name and sync role |
+| `lgit language [CODE] [--add-packages]` | Writing language (`en` or `vi`) |
+| `lgit overleaf list [--json]` | Overleaf projects |
+| `lgit link SERVICE [ID]` | Link and lock (`overleaf` or `notebooklm`) |
+| `lgit unlock SERVICE` | Unlock |
+| `lgit compile [-e ENGINE] [--clean]` | Compile |
+| `lgit clean` | Delete build files |
+| `lgit latex outline` | Sections, figures, labels |
+| `lgit latex lint [FILE]` | Check sources without compiling |
+| `lgit latex problems` | Errors and warnings of the last compile |
+| `lgit latex wordcount` | Word count |
+| `lgit repo init [PATH] [--title] [--type]` | Create the standard layout |
+| `lgit repo check [PATH] [--all] [--strict]` | Check the layout |
+| `lgit repo init-lfs` | Git LFS for large files |
+| `lgit git commit [FILE...] -m MSG [--push]` | Commit |
+| `lgit git push` | Push to GitHub |
+| `lgit worktrees` | Git worktrees and newer edits elsewhere |
+| `lgit sync [-d] [-m] [--dry-run] [--no-github]` | Two-way sync |
+| `lgit pull [--no-backup]` | Copy Overleaf here |
+| `lgit push [-m] [--no-github] [--force]` | Send to GitHub and Overleaf |
+| `lgit daemon [-i] [--once] [--no-github]` | Automatic sync |
+| `lgit monitor [-n]` | Status dashboard |
+| `lgit export-zip [-o FILE]` | Zip for Overleaf |
+| `lgit conflicts [--source]` | List conflicts |
+| `lgit conflicts show [FILE] [--hunk]` | Show both versions |
+| `lgit resolve` | Pick and merge |
+| `lgit memory [NAME] [--json]` | Agent memory |
+| `lgit skills init` | Create default skills |
+| `lgit skills list` | List skills |
+| `lgit skills show NAME` | Read one |
+| `lgit skills add NAME [-f FILE] [-c TEXT]` | Add or change one |
+| `lgit skills remove NAME` | Delete one |
+| `lgit bib list` | References |
+| `lgit bib search QUERY [--add]` | Search Google Scholar |
+| `lgit bib normalize` | Clean up `.bib` |
+| `lgit bib enrich` | Add metadata |
+| `lgit bib read KEY` | Read a cited paper |
+| `lgit bib verify` | Check citations |
+| `lgit nlm list [--json]` | Notebooks |
+| `lgit nlm status` | The paper's notebook |
+| `lgit nlm bind ID` | Same as `lgit link notebooklm ID` |
+| `lgit nlm sync` | Sync sources |
+| `lgit nlm ask QUESTION [--no-cache]` | Ask the notebook |
+| `lgit materials import FILE --kind K` | Add a material |
+| `lgit materials list [-k K]` | List materials |
+| `lgit materials remove KIND NAME` | Delete one |
+| `lgit orchestra status` | Workflow progress |
+| `lgit orchestra prompt STAGE` | Prompt of a stage |
+| `lgit orchestra reset` | Start over |
+| `lgit review import FILE` | Add a review |
+| `lgit review list` | Review rounds |
+| `lgit issue list` | Tickets |
+| `lgit issue new` | New ticket |
+| `lgit issue show ID` | One ticket |
+| `lgit issue approve ID` | Accept a fix |
+| `lgit issue reject ID --note TEXT` | Send it back |
+| `lgit issue export-rebuttal` | Response letter |
+| `lgit remote list` | Published session links |
+| `lgit remote publish PROVIDER URL` | Publish a link |
+| `lgit remote open [PROVIDER]` | Print the latest link |
+| `lgit remote init-hooks` | `/leafgit-remote` command and hooks |
+| `lgit orca status` | External Orca box |
+| `lgit orca connect URL [--token]` | Connect to it |
+| `lgit orca export-sidecar` | Its sidecar script |
+| `lgit orca dispatch PROMPT` | Send it a task |
+| `lgit orca send ID MESSAGE` | Follow-up to a worker |
+| `lgit plugin list` | Overleaf and NotebookLM tools in use |
+| `lgit plugin update [NAME]` | Update, after asking |
+| `lgit plugin reset NAME` | Back to the bundled one |
+| `lgit vscode install` | Install VS Code for the Web IDE |
+| `lgit vscode status` | Its state |
+| `lgit vscode remove` | Delete it |
+| `lgit serve on` | Server mode |
+| `lgit serve off` | Leave server mode |
+| `lgit serve open` | Open the UI on this PC |
+| `lgit serve status [--json]` | Check prerequisites |
+| `lgit connect NAME` | Connect to a saved server |
+| `lgit connect scan` | Find machines |
+| `lgit connect add NAME` | Save a server |
+| `lgit connect list` | Saved servers |
+| `lgit connect stop NAME` | Close the tunnel |
+| `lgit connect remove NAME` | Forget a server |
+| `lgit connect login NAME SERVICE` | Sign a server in |
+
+## Troubleshooting
+
+- **The Web UI does not answer:** `lgit info`, `lgit logs`, `lgit up`. If the port is busy: `lgit up --port 8766`.
+- **Sign in with Firefox is disabled:** the server has no graphical session. Run `lgit down && lgit up` from a desktop terminal.
+- **Open Project says `zenity` is missing:** `sudo dnf reinstall leafgit`, or use `lgit register`.
+- **`lgit register` refuses:** the folder must be inside a Git repository; check the name.
+- **`lgit ps` shows `missing` or `no git`:** the folder moved or is no longer a repository. `lgit project remove NAME`, then register again.
+- **Compile fails:** read the Problems panel or `lgit latex problems`; try **Recompile from scratch**.
+- **Overleaf fails close to a deadline:** you can still compile and commit, and sync still pushes GitHub. Run `lgit export-zip` and on Overleaf choose **New Project → Upload Project**.
+- **A file does not reach Overleaf:** see **What goes to Overleaf** under **Sync** and run `lgit repo check`.
+- **NotebookLM fails:** answers come from your local references; sign in again with `lgit auth notebooklm`.
+- **The chat says the terminal holds the session:** close the CLI Terminal of that chat.
+- **No Remote Control link:** look at the CLI Terminal; the CLI may ask you something or your account may not have the feature.
+- **The VS Code tab is empty:** run `lgit vscode install`, then **Check again**.
+
+## Uninstall
+
+```bash
+lgit down
+lgit vscode remove                                          # if you installed it
+/usr/share/leafgit/global-skills/install-global-skills.sh --uninstall   # if you installed them
+sudo dnf remove leafgit
+```
+
+Disconnect servers first (`lgit connect stop NAME`); running tmux sessions are not stopped (`tmux -L leafgit kill-server`). Your papers and home folder are untouched. To also delete settings and sign-ins: `rm -rf ~/.config/leafgit ~/.local/share/leafgit ~/.config/overleaf-cli`.
+
+If you come from the old container version: move your papers into ordinary folders, remove the old container or host package (it holds port 8765), then register each paper again.

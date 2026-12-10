@@ -31,6 +31,7 @@ from leafgit.event_bus import EventBus, SyncEvent
 from leafgit.git_ops import GitError, GitManager
 from leafgit.overleaf_wrapper import IGNORED_DIRS, OverleafAuthError, OverleafClient, OverleafError
 from leafgit.registry import (
+    Language,
     LatexEngine,
     ProjectAlreadyExistsError,
     ProjectConfig,
@@ -193,6 +194,23 @@ class ResolveSelectionRequest(BaseModel):
     x_pt: float = 72.0
     y_pt: float = 72.0
     selected_text: str = ""
+
+
+class LanguageRequest(BaseModel):
+    language: Language
+    add_packages: bool = False
+
+
+class LatexLintRequest(BaseModel):
+    file: str
+    text: str = Field(max_length=2_000_000)
+
+
+class AiSuggestRequest(BaseModel):
+    provider: str = Field("claude", max_length=20)
+    model: str = Field("", max_length=100)
+    before: str = Field(max_length=2000)  # ai_suggest.MAX_BEFORE: only a window is sent
+    after: str = Field("", max_length=500)
 
 
 class ScopedEditCreateRequest(BaseModel):
@@ -448,11 +466,14 @@ def create_app(config_dir: Path | None = None, auth_token: str | None = None) ->
     from leafgit.agent_sessions import AgentSessionStore
     from leafgit.mcp_server import create_mcp_http_manager, create_mcp_sse_app
     from leafgit.sync_engine import AutoSyncDaemon, SyncEngine
+    from leafgit.web.chat_terminal_routes import chat_terminal_router, holds_session
+    from leafgit.web.conflict_routes import conflicts_router
     from leafgit.web.hosts import hosts_router
     from leafgit.web.issue_routes import issues_router
     from leafgit.web.new_routes import new_router
     from leafgit.web.pty_manager import PtyManager
     from leafgit.web.scm_routes import scm_router
+    from leafgit.web.vscode_routes import vscode_router
 
     mcp_http = create_mcp_http_manager()
 
@@ -461,10 +482,10 @@ def create_app(config_dir: Path | None = None, auth_token: str | None = None) ->
         async with mcp_http.run():
             yield
         pty_manager.detach_all()  # tmux sessions go on for the next server
+        stop_vscode()  # not tmux: code-server stops with the server that started it
 
     agent_tasks: set[asyncio.Task[None]] = set()
     agent_locks: dict[str, asyncio.Lock] = {}
-    agy_conversations: dict[str, str] = {}
 
     def _start_agent_turn(turn: Coroutine[Any, Any, None]) -> None:
         task = asyncio.create_task(turn)
@@ -472,7 +493,7 @@ def create_app(config_dir: Path | None = None, auth_token: str | None = None) ->
         task.add_done_callback(agent_tasks.discard)
 
     fastapi_app = FastAPI(
-        title="LeafGit Web IDE & Sync Dashboard", version="1.14.1", lifespan=lifespan
+        title="LeafGit Web IDE & Sync Dashboard", version="1.15.0", lifespan=lifespan
     )
     bus = EventBus(config_dir=config_dir)
     session_store = AgentSessionStore(config_dir=config_dir)
@@ -506,7 +527,7 @@ def create_app(config_dir: Path | None = None, auth_token: str | None = None) ->
         if request.method not in _SAFE_METHODS and not _same_origin(request.headers):
             return JSONResponse(status_code=403, content={"detail": "Cross-origin request."})
         path = request.url.path
-        protected = path == "/mcp" or path.startswith(("/api/", "/mcp/"))
+        protected = path in ("/mcp", "/vscode") or path.startswith(("/api/", "/mcp/", "/vscode/"))
         if resolved_token and protected:
             bearer = request.headers.get("authorization", "")
             header_tok = request.headers.get("x-leafgit-token", "")
@@ -578,6 +599,18 @@ def create_app(config_dir: Path | None = None, auth_token: str | None = None) ->
     fastapi_app.include_router(new_router(config_dir))
     fastapi_app.include_router(issues_router(_active_project))
     fastapi_app.include_router(scm_router(_active_project))
+    # VS Code (code-server) under /vscode/: a full shell, so the same checks as /ws.
+    vscode_proxy, stop_vscode = vscode_router(_active_project, _websocket_allowed)
+    fastapi_app.include_router(vscode_proxy)
+
+    def _chat_busy(session_uid: str) -> bool:
+        lock = agent_locks.get(session_uid)
+        return lock is not None and lock.locked()
+
+    fastapi_app.include_router(
+        chat_terminal_router(_active_project, pty_manager, session_store, _chat_busy)
+    )
+    fastapi_app.include_router(conflicts_router(_active_project, bus, lambda: OverleafClient()))
 
     @fastapi_app.get("/api/projects")
     def list_projects() -> dict[str, Any]:
@@ -900,6 +933,31 @@ def create_app(config_dir: Path | None = None, auth_token: str | None = None) ->
         proj = _active_project()
         return latex_tools.problems(proj.path, proj.main_tex)
 
+    @fastapi_app.post("/api/latex/lint")
+    def latex_lint_api(req: LatexLintRequest) -> dict[str, Any]:
+        from leafgit.latex_lint import lint
+
+        proj = _active_project()
+        return {"problems": lint(proj.path, proj.main_tex, req.file, req.text)}
+
+    # ---- Ghost-text suggestions while typing (off until the viewer turns it on) ----
+    from leafgit.ai_suggest import Suggester
+
+    suggester = Suggester()
+
+    @fastapi_app.post("/api/ai/suggest")
+    def ai_suggest(req: AiSuggestRequest) -> dict[str, str]:
+        try:
+            language = _registry().get_project(None).language
+        except RegistryError:
+            language = "en"
+        return suggester.suggest(req.provider, req.model, req.before, req.after, language)
+
+    @fastapi_app.post("/api/ai/suggest/cancel")
+    def ai_suggest_cancel() -> dict[str, bool]:
+        suggester.cancel()
+        return {"cancelled": True}
+
     @fastapi_app.get("/api/latex/wordcount")
     def latex_wordcount() -> dict[str, Any]:
         from leafgit import latex_tools
@@ -963,14 +1021,14 @@ def create_app(config_dir: Path | None = None, auth_token: str | None = None) ->
         }
 
     @fastapi_app.get("/api/git/tree")
-    def git_tree() -> dict[str, Any]:
+    def git_tree(limit: int = Query(150, ge=1, le=2000)) -> dict[str, Any]:
         proj = _active_project()
         gm = GitManager(proj.path)
         bt = gm.branches_and_tags()
         return {
             "project": proj.name,
             **bt,
-            "graph": gm.graph(limit=25),
+            "graph": gm.graph(limit=limit),
             "worktree_tree": gm.worktree_tree(),
         }
 
@@ -1257,6 +1315,46 @@ def create_app(config_dir: Path | None = None, auth_token: str | None = None) ->
 
         proj = _active_project()
         return {"project": proj.name, "state": PaperOrchestra(proj.path).reset().model_dump()}
+
+    @fastapi_app.get("/api/guide")
+    def guide_api() -> dict[str, Any]:
+        from leafgit import guide
+
+        return {"sections": guide.sections()}
+
+    @fastapi_app.get("/api/help")
+    def help_api() -> dict[str, Any]:
+        from leafgit.help import help_groups
+
+        try:
+            repo = ProjectRegistry(config_dir).get_project(None).path
+        except (RegistryError, ValueError):
+            repo = None
+        return {"groups": help_groups(repo)}
+
+    def _language_state(proj: ProjectConfig) -> dict[str, Any]:
+        from leafgit.language import has_vietnamese_setup
+
+        return {
+            "project": proj.name,
+            "language": proj.language,
+            "main_tex": proj.main_tex,
+            "packages": has_vietnamese_setup(proj.path, proj.main_tex),
+        }
+
+    @fastapi_app.get("/api/project/language")
+    def language_api() -> dict[str, Any]:
+        return _language_state(_active_project())
+
+    @fastapi_app.put("/api/project/language")
+    def set_language_api(req: LanguageRequest) -> dict[str, Any]:
+        from leafgit.language import add_vietnamese_packages
+
+        proj = _registry().update_project(_active_project().name, language=req.language)
+        problem = ""
+        if req.add_packages and proj.language == "vi":
+            problem = add_vietnamese_packages(proj.path, proj.main_tex, proj.engine)
+        return {**_language_state(proj), "problem": problem}
 
     @fastapi_app.get("/api/skills")
     def list_skills_api() -> dict[str, Any]:
@@ -1907,6 +2005,10 @@ def create_app(config_dir: Path | None = None, auth_token: str | None = None) ->
         from leafgit.remote_bridge import process_remote_sync_event
 
         proj = _active_project()
+        # A chat turn runs `claude -p`, whose hooks report it too; the chat has it already.
+        chat_uid = (req.native_session_id or "").replace("-", "")
+        if req.hook_event and _chat_busy(chat_uid):
+            return {"project": proj.name, "skipped": "chat turn"}
         result = process_remote_sync_event(
             payload=req.model_dump(),
             session_store=session_store,
@@ -1939,6 +2041,7 @@ def create_app(config_dir: Path | None = None, auth_token: str | None = None) ->
     async def _chat_turn(proj: ProjectConfig, req: RemoteDispatchRequest, sid: int) -> None:
         from leafgit import chat_changes
         from leafgit.agent_runner import AgentError, run_agent, split_command
+        from leafgit.language import writing_rule
 
         changes: list[dict[str, Any]] = []
         # One turn at a time per chat (the CLI continues one conversation), and one editing turn
@@ -1946,12 +2049,17 @@ def create_app(config_dir: Path | None = None, auth_token: str | None = None) ->
         async with agent_locks.setdefault(req.session_uid or str(sid), asyncio.Lock()):
             try:
                 mode, prompt = split_command(req.prompt)
+                prompt = f"{prompt}\n\n[{writing_rule(proj.language)}]"
                 fixing = agent_locks.setdefault(f"fix:{proj.path}", asyncio.Lock())
                 async with fixing if mode == "agent" else contextlib.nullcontext():
                     before = None  # what to show as changes; a folder without Git has none
                     if mode == "agent":
                         with contextlib.suppress(ValueError):
                             before = chat_changes.snapshot(proj.path)
+                    provider = "agy" if req.provider == "antigravity" else req.provider
+                    # The native session this chat continues, kept per chat and CLI.
+                    known = session_store.native_session(sid, provider)
+                    conversations = {req.session_uid: known} if known else {}
                     try:
                         reply = await asyncio.to_thread(
                             run_agent,
@@ -1961,9 +2069,11 @@ def create_app(config_dir: Path | None = None, auth_token: str | None = None) ->
                             session_uid=req.session_uid,
                             model=req.model_name,
                             mode=mode,
-                            conversations=agy_conversations,
+                            conversations=conversations,
                         )
                     finally:  # a turn that failed half way has still changed files
+                        if (native := conversations.get(req.session_uid, "")) != known:
+                            session_store.set_native_session(sid, provider, native)
                         if before is not None and (done := chat_changes.record(proj.path, before)):
                             changes.append(done)
             except (AgentError, ValueError, OSError) as exc:
@@ -1988,8 +2098,16 @@ def create_app(config_dir: Path | None = None, auth_token: str | None = None) ->
 
         proj = _active_project()
         if req.run:
-            if req.session_id is None or session_store.get_session_detail(req.session_id) is None:
+            detail = None
+            if req.session_id is not None:
+                detail = session_store.get_session_detail(req.session_id)
+            if req.session_id is None or detail is None:
                 raise HTTPException(status_code=404, detail="Chat session not found.")
+            # One chat, one native session: its own id, whatever the page sent.
+            req.session_uid = detail["session"]["session_uid"]
+            provider = "agy" if req.provider == "antigravity" else req.provider
+            if held := holds_session(pty_manager, provider, req.session_uid):
+                raise HTTPException(status_code=409, detail=held)
             _start_agent_turn(_chat_turn(proj, req, req.session_id))
             return {"project": proj.name, "running": True}
         entry = enqueue_outbound_prompt(
@@ -2041,7 +2159,11 @@ def create_app(config_dir: Path | None = None, auth_token: str | None = None) ->
         try:
             context = store.get_task_with_context(edit_id, context_lines=20)
             reply = await asyncio.to_thread(
-                run_agent, context["provider"], edit_prompt(context), proj.path, mode="text"
+                run_agent,
+                context["provider"],
+                edit_prompt(context, proj.language),
+                proj.path,
+                mode="text",
             )
             replacement, note = parse_edit_reply(reply)
             current = store.get_task(edit_id)
@@ -2334,11 +2456,11 @@ def create_app(config_dir: Path | None = None, auth_token: str | None = None) ->
         return {"provider": provider, **Desktop(config_dir).status(f"login-{provider}")}
 
     @fastapi_app.get("/api/host/folders")
-    def folders_api(path: str = "") -> dict[str, Any]:
+    def folders_api(path: str = "", files: Literal["", "pdf"] = "") -> dict[str, Any]:
         from leafgit.desktop import DesktopError, list_folders
 
         try:
-            return list_folders(path)
+            return list_folders(path, f".{files}" if files else "")
         except DesktopError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
 

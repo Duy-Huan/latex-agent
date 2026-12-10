@@ -174,7 +174,9 @@ def process_remote_sync_event(
     )
 
     sessions = session_store.list_sessions(project=project, limit=100)
-    existing = next((s for s in sessions if native_uid and s.session_uid == native_uid), None)
+    # Claude writes its session id with dashes; a LeafGit chat is the same id without them.
+    same = {native_uid, native_uid.replace("-", "")} if native_uid else set()
+    existing = next((s for s in sessions if s.session_uid in same), None)
 
     if existing is None:
         session = session_store.log_session(
@@ -222,6 +224,22 @@ def process_remote_sync_event(
         "remote_url": remote_url or (detail["session"]["remote_url"] if detail else None),
         "compacted": is_compaction,
     }
+
+
+def remote_command_installed(repo_path: Path) -> bool:
+    """Whether /leafgit-remote and its hooks are in this repo."""
+    root = repo_path.resolve()
+    try:
+        settings = (root / ".claude" / "settings.local.json").read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError):
+        return False
+    return "leafgit_hook_sync.py" in settings and all(
+        (root / name).is_file()
+        for name in (
+            ".claude/commands/leafgit-remote.md",
+            ".paper_materials/agent_sessions/leafgit_hook_sync.py",
+        )
+    )
 
 
 def install_remote_command_and_hooks(

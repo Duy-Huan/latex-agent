@@ -167,12 +167,16 @@ def complete(provider: str, cookies: list[dict[str, Any]]) -> bool:
     return bool(names) if provider == "overleaf" else {"SID", "__Secure-1PSIDTS"} <= names
 
 
-def list_folders(path: str = "") -> dict[str, Any]:
-    """The directories in a directory, Git repositories marked, for choosing a project."""
+def list_folders(path: str = "", suffix: str = "") -> dict[str, Any]:
+    """The directories in a directory, Git repositories marked, for choosing a project.
+
+    With a suffix (".pdf") the files that end with it are listed too, for choosing one.
+    """
     folder = Path(path).expanduser() if path else Path.home()
     if not folder.is_absolute():
         raise DesktopError("Type the full path of the folder.")
     found = []
+    files = []
     try:
         folder = folder.resolve()
         with os.scandir(folder) as entries:
@@ -181,17 +185,29 @@ def list_folders(path: str = "") -> dict[str, Any]:
                     if not entry.name.startswith(".") and entry.is_dir():
                         git = os.path.exists(os.path.join(entry.path, ".git"))
                         found.append({"name": entry.name, "path": entry.path, "git": git})
+                    elif (
+                        suffix
+                        and not entry.name.startswith(".")
+                        and entry.name.lower().endswith(suffix)
+                        and entry.is_file()
+                    ):
+                        files.append({"name": entry.name, "path": entry.path})
         is_repo = (folder / ".git").exists()
     except (OSError, ValueError) as exc:
         raise DesktopError(f"Cannot open this folder: {exc}") from exc
     found.sort(key=lambda row: str(row["name"]).lower())
-    return {
+    files.sort(key=lambda row: row["name"].lower())
+    listing: dict[str, Any] = {
         "path": str(folder),
         "parent": "" if folder.parent == folder else str(folder.parent),
         "git": is_repo,
         "folders": found[:MAX_FOLDERS],
         "truncated": len(found) > MAX_FOLDERS,
     }
+    if suffix:
+        listing["files"] = files[:MAX_FOLDERS]
+        listing["truncated"] = listing["truncated"] or len(files) > MAX_FOLDERS
+    return listing
 
 
 class Desktop:

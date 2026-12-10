@@ -3,10 +3,13 @@
 from __future__ import annotations
 
 import asyncio
+import io
+import os
 import socket
 import sys
 import threading
 import time
+import zipfile
 from collections.abc import AsyncIterator, Iterator
 from pathlib import Path
 from typing import Any
@@ -367,3 +370,27 @@ def test_the_running_relay_keeps_watching(
     monkeypatch.setattr(fake_remote, "reconnect", lambda folder, name: looked.append(name))
     serve(relay.create_relay("home-pc", 1, token_file, config_dir))
     _wait_for(lambda: len(looked) > 2)
+
+
+def test_uploads_a_template_zip_through_the_tunnel(
+    serve: Any, token_file: Path, config_dir: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    for who in ("AUTHOR", "COMMITTER"):
+        monkeypatch.setenv(f"GIT_{who}_NAME", "Researcher")
+        monkeypatch.setenv(f"GIT_{who}_EMAIL", "researcher@example.com")
+    data = io.BytesIO()
+    with zipfile.ZipFile(data, "w") as zf:  # stored, so the upload is really this large
+        zf.writestr("main.tex", "\\documentclass{article}\n")
+        zf.writestr("figure.bin", os.urandom(8 * 1024 * 1024))
+    far = serve(create_app(config_dir=config_dir, auth_token=TOKEN))
+    port = serve(relay.create_relay("home-pc", far, token_file, config_dir))
+    base = f"http://127.0.0.1:{port}"
+    made = httpx.post(
+        f"{base}/api/projects/new-zip",
+        data={"name": "p", "parent": str(tmp_path)},
+        files={"file": ("t.zip", data.getvalue(), "application/zip")},
+        headers={"origin": base},
+        timeout=60,
+    )
+    assert made.status_code == 201, made.text
+    assert (tmp_path / "p" / "figure.bin").stat().st_size == 8 * 1024 * 1024

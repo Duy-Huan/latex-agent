@@ -43,6 +43,7 @@ depends:
   - texlive-luatex
   - texlive-biblatex
   - biber
+  - texlive-chktex
   - texlive-latexdiff
   - texlive-ieeetran
   - texlive-acmart
@@ -59,6 +60,7 @@ depends:
   - texlive-subfig
   - texlive-xcolor
   - texlive-vntex
+  - texlive-babel-vietnamese
   - texlive-collection-fontsrecommended
 scripts:
   postinstall: packaging/postinstall.sh

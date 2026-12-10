@@ -15,6 +15,7 @@ export LEAFGIT_VERSION
 rm -rf build dist
 mkdir -p build/plugins/notebooklm build/plugins/overleaf build/node dist
 cp -R leafgit build/leafgit
+cp docs/USER_GUIDE.md build/leafgit/USER_GUIDE.md  # `lgit guide` and the Help window
 find build/leafgit -name __pycache__ -type d -prune -exec rm -rf {} +
 
 # Not in Fedora; its own dependencies are, and nfpm.yaml names them.

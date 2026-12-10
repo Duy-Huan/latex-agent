@@ -5,12 +5,15 @@
 
 from __future__ import annotations
 
+import io
 import json
+import zipfile
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-from sandbox import OL_ID, git
+import fake_code_server
+from sandbox import OL_ID, OTHER_ID, git, make_paper
 from ui_kit import NO, STUB, UI
 
 Paths = dict[str, Path]
@@ -181,6 +184,49 @@ def new_project(ui: UI, paths: Paths) -> None:
         ui.click("#npCreate")
         ui.api("POST", "/api/projects/new", 200, timeout=40)
         ui.until(lambda: (paths["papers"] / "from-ui" / "main.tex").is_file(), "the new paper")
+    ui.home()
+    with ui.case("New project", "Browse walks the folders and picks one"):
+        open_form()
+        ui.fill("#npParent", str(paths["papers"]))
+        ui.click("#npBrowse")
+        ui.shown('#npBrowser [onclick^="chooseParent"]')
+        ui.click('#npBrowser button:has-text("↑ Up")')
+        ui.click(f'#npBrowser button:has-text("📁 {paths["papers"].name}")')
+        ui.click('#npBrowser button:has-text("Create it here")')
+        ui.gone("#npBrowser")
+        ui.true(f"document.getElementById('npParent').value === '{paths['papers']}'")
+    with ui.case("New project", "Browse starts at home for a missing folder, and closes"):
+        ui.fill("#npParent", str(paths["papers"] / "nowhere"))
+        ui.click("#npBrowse")
+        ui.shown("#npBrowser button")
+        ui.click("#npBrowse")
+        ui.gone("#npBrowser")
+    template = io.BytesIO()
+    with zipfile.ZipFile(template, "w") as zf:
+        zf.writestr(
+            "conf/main.tex", "\\documentclass{article}\n\\begin{document}x\\end{document}\n"
+        )
+        zf.writestr("conf/CLAUDE.md", "x\n")
+    upload = {"name": "My Conf.zip", "mimeType": "application/zip", "buffer": template.getvalue()}
+    with ui.case("New project", "a ZIP switches the other sources off, Clear brings them back"):
+        ui.page.locator("#npZip").set_input_files(upload)
+        ui.true("document.getElementById('npTemplate').disabled")
+        ui.true("document.getElementById('npOverleaf').disabled")
+        ui.click("#npSaveTemplate")
+        ui.true("document.getElementById('npTemplateName').value === 'My-Conf'")
+        ui.click("#npZipClear")
+        ui.gone("#npZipOptions")
+        ui.true("!document.getElementById('npTemplate').disabled")
+    with ui.case("New project", "import a ZIP, keep it as a template, show what was left out"):
+        ui.fill("#npName", "from-zip-ui")
+        ui.fill("#npParent", str(paths["papers"]))
+        ui.page.locator("#npZip").set_input_files(upload)
+        ui.click("#npSaveTemplate")
+        ui.click("#npCreate")
+        ui.api("POST", "/api/projects/new-zip", 201, timeout=40)
+        ui.has("#npNoticeText", "conf/CLAUDE.md")
+        ui.click('#npNotice button:has-text("Close")')
+        ui.gone("#npNotice")
     ui.home()
     ui.click("#btnProjectPicker")
     ui.click('#projectPickerList button:has-text("matrix")')
@@ -616,6 +662,65 @@ def editor_and_pdf(ui: UI, paths: Paths) -> None:
 
 
 @flow
+def help_window(ui: UI, paths: Paths) -> None:
+    def open_help() -> None:
+        ui.click("#layoutMoreBtn")
+        ui.click("#btnHelp")
+
+    with ui.case("Help", "the ? button explains commands and skills"):
+        open_help()
+        ui.api("GET", "/api/help")
+        ui.has("#helpBody", "latex-figure-craft")
+        ui.has("#helpBody", "/leafgit-remote")
+    with ui.case("Help", "the user guide has a table of contents"):
+        ui.click("#helpTabGuide")
+        ui.api("GET", "/api/guide")
+        ui.shown("#helpToc button")
+        ui.click("#helpToc button")
+        ui.shown("#helpBody section")
+        ui.fill("#helpSearch", "zzzzzz")
+        ui.has("#helpBody", "Nothing found")
+        ui.fill("#helpSearch", "")
+        ui.click("#helpTabSkills")
+        ui.has("#helpBody", "latex-figure-craft")
+    with ui.case("Help", "search narrows the list"):
+        ui.fill("#helpSearch", "tikz_diagram")
+        ui.has("#helpBody", "tikz_diagram")
+        ui.true("!document.getElementById('helpBody').textContent.includes('acm_sigconf')")
+        ui.fill("#helpSearch", "zzzz")
+        ui.has("#helpBody", "Nothing found")
+    with ui.case("Help", "the close button, Escape and the backdrop close it"):
+        ui.click(ui.on("closeHelp()"))
+        ui.gone("#helpModal")
+        open_help()
+        ui.shown("#helpModal")
+        ui.page.keyboard.press("Escape")
+        ui.gone("#helpModal")
+        open_help()
+        ui.shown("#helpModal")
+        ui.page.mouse.click(5, 300)
+        ui.gone("#helpModal")
+
+
+@flow
+def writing_language(ui: UI, paths: Paths) -> None:
+    main = paths["paper"] / "main.tex"
+    original = main.read_bytes()
+    with ui.case("Language", "choosing Vietnamese is saved and offers the packages"):
+        settings(ui, "paper")
+        ui.page.select_option("#paperLanguage", "vi")
+        ui.api("PUT", "/api/project/language")
+        ui.shown("#btnAddVietnamese")
+    with ui.case("Language", "the button adds the packages to the main file"):
+        ui.click("#btnAddVietnamese")
+        ui.toast("Added to main.tex")
+        ui.until(lambda: b"[vietnamese]{babel}" in main.read_bytes(), "packages in main.tex")
+        ui.gone("#btnAddVietnamese")
+    main.write_bytes(original)
+    ui.page.select_option("#paperLanguage", "en")
+
+
+@flow
 def latex_workshop(ui: UI, paths: Paths) -> None:
     original = (paths["paper"] / "main.tex").read_text(encoding="utf-8")
 
@@ -668,7 +773,7 @@ def latex_workshop(ui: UI, paths: Paths) -> None:
         ui.api("GET", "/api/latex/problems")
         ui.has("#diagnosticsPanel", "Undefined control sequence")
         open_file(ui, "refs.bib")
-        ui.click(".lw-problem-row.text-rose-400")
+        ui.click("#diagnosticsPanel .text-rose-400 .lw-problem-row")
         ui.has("#currentFileLabel", "main.tex")
         ui.true("lwCursorLine() === 8")
     with ui.case("Problems", "the filters and the reload button"):
@@ -691,6 +796,70 @@ def latex_workshop(ui: UI, paths: Paths) -> None:
         ui.click(ui.on("lwLoadProblems()"))
         ui.has("#diagnosticsPanel", "No compile log yet")
         ui.page.unroute("**/api/latex/problems")
+    ui.js("t => window.setEditorValue(t)", original)
+    ui.click("#btnCompile")
+    ui.has("#compileStatusLabel", "Compiled in", 90)
+
+    broken = original.replace("We study it here.", r"We study $x \ref{sec:nope}")
+    with ui.case(
+        "Problems",
+        "typing a mistake marks it in the editor and lists it",
+        listener="editor: typing marks problems",
+    ):
+        ui.js("t => window.setEditorValue(t)", broken)
+        ui.has("#diagnosticsPanel", "While typing", 30)
+        ui.has("#diagnosticsPanel", "Math mode opened with $ is never closed")
+        ui.has("#diagnosticsPanel", "Label 'sec:nope' is not defined")
+        ui.shown(".cm-lintRange")
+        ui.shown(".cm-lint-marker")
+    with ui.case("Problems", "a live problem: click jumps to its line"):
+        ui.click("#diagnosticsPanel button[onclick*=\"'go'\"]")
+        ui.true("lwCursorLine() === 8")
+    with ui.case("Problems", "✨ AI asks for a correction of that line"):
+        ui.click("#diagnosticsPanel button[onclick*=\"'ai'\"]")
+        ui.shown("#inlineAiPopup")
+        ui.true(
+            "document.getElementById('inlineAiPromptInput').value.startsWith('Fix this LaTeX problem on line 8')"
+        )
+        ui.page.keyboard.press("Escape")
+        ui.js("window.closeInlineAiPopup && closeInlineAiPopup()")
+    with ui.case("Problems", "Fix puts the mistake right"):
+        ui.click("#diagnosticsPanel button[onclick*=\"'fix'\"]")
+        ui.until(lambda: ui.js("window.getEditorValue()").count("$") == 2, "the $ is closed")
+    with ui.case(
+        "Problems",
+        "the panel is resized by dragging, double click and arrows",
+        listener="problems panel: dragging, double click and arrows resize it",
+    ):
+        height = "document.getElementById('diagnosticsPanel').getBoundingClientRect().height"
+        before = ui.js(height)
+        box = ui.page.locator("#lwDiagResizer").bounding_box()
+        assert box
+        ui.page.mouse.move(box["x"] + 60, box["y"] + 3)
+        ui.page.mouse.down()
+        ui.page.mouse.move(box["x"] + 60, box["y"] - 120, steps=4)
+        ui.page.mouse.up()
+        assert ui.js(height) > before + 80
+        ui.page.locator("#lwDiagResizer").press("ArrowDown")
+        ui.page.locator("#lwDiagResizer").press("ArrowUp")
+        ui.page.locator("#lwDiagResizer").dblclick()
+        assert ui.js(height) < 40
+        ui.page.locator("#lwDiagResizer").dblclick()
+        assert ui.js(height) > 100
+    with ui.case("Problems", "LaTeX only keeps the panel under the editor"):
+        ui.click("#layoutModeLatex")
+        ui.shown("#editorPane #diagnosticsPanel")
+        ui.click("#layoutModeBoth")
+        ui.shown("#pdfPane #diagnosticsPanel")
+    with ui.case("Problems", "✨ AI on an error of the compile log", NO):
+        ui.js(
+            "t => window.setEditorValue(t)", original.replace("We study it here.", r"\nosuchmacro")
+        )
+        ui.click("#btnCompile")
+        ui.has("#compileStatusLabel", "Compile failed", 90)
+        ui.click('#diagnosticsPanel button[onclick^="lwAiForCompile"]')
+        ui.shown("#inlineAiPopup")
+        ui.js("window.closeInlineAiPopup && closeInlineAiPopup()")
     ui.js("t => window.setEditorValue(t)", original)
     ui.click("#btnCompile")
     ui.has("#compileStatusLabel", "Compiled in", 90)
@@ -763,6 +932,262 @@ def latex_workshop(ui: UI, paths: Paths) -> None:
         edit()
         ui.page.wait_for_timeout(3500)
         assert len([r for r in ui.responses if r[1] == "/api/compile"]) == before
+    ui.js("t => window.setEditorValue(t)", original)
+
+
+# ---- Completion typed key by key, and AI ghost text -----------------------------------
+TYPING_DOC = r"""\documentclass{article}
+\newcommand{\vect}[1]{\mathbf{#1}}
+\begin{document}
+\section{Intro}\label{sec:intro}
+
+\end{document}
+"""
+
+
+@flow
+def completion_typing(ui: UI, paths: Paths) -> None:
+    ready = "!!(window.lwCompletionOpen && window.lwGhostShow)"  # editor modules from the CDN
+    ui.true(ready, 30)
+    keys = ui.page.keyboard
+    original = (paths["paper"] / "main.tex").read_text(encoding="utf-8")
+    popup = ".cm-tooltip-autocomplete"
+
+    def start() -> None:
+        """The test document, with the cursor on the empty line of the body."""
+        ui.js(
+            """t => { window.setEditorValue(t); const v = window.cmView;
+            v.dispatch({selection: {anchor: t.indexOf('\\n\\\\end{document}')}}); v.focus(); }""",
+            TYPING_DOC,
+        )
+
+    def typed() -> str:
+        """What now stands between the section line and the end of the document."""
+        text = ui.js("window.getEditorValue()")
+        return text.split("{sec:intro}\n", 1)[1].rsplit("\n\\end{document}", 1)[0]
+
+    def type_(text: str) -> None:
+        keys.type(text, delay=15)
+
+    def offered(label: str) -> None:
+        ui.until(
+            lambda: label in ui.page.locator(f"{popup} .cm-completionLabel").all_text_contents(),
+            f"{label!r} offered",
+        )
+
+    def accept(label: str, key: str = "Tab") -> None:
+        offered(label)
+        ui.until(
+            lambda: (
+                label in (ui.page.locator(f"{popup} li[aria-selected]").first.text_content() or "")
+            ),
+            f"{label!r} selected",
+        )
+        keys.press(key)
+
+    def expect(text: str) -> None:
+        ui.until(lambda: typed() == text, f"{text!r}, got {typed()!r}", 5)
+
+    ui.js("() => lwLoadRefs()")
+    ui.api("GET", "/api/latex/completions")
+    with ui.case("Completion", "typing a backslash opens the list", listener="editor: completion"):
+        start()
+        type_("\\")
+        offered("\\section")
+        ui.page.screenshot(path=str(ui.shots / "completion-backslash.png"))
+        keys.press("Escape")
+        ui.gone(popup)
+    with ui.case("Completion", "Tab accepts, Tab leaves the braces"):
+        start()
+        type_("\\sec")
+        accept("\\section")
+        type_("Title")
+        keys.press("Tab")
+        type_("x")
+        expect("\\section{Title}x")
+    with ui.case("Completion", "Tab and Shift-Tab move between placeholders"):
+        start()
+        type_("\\fra")
+        accept("\\frac")
+        type_("a")
+        keys.press("Tab")
+        type_("b")
+        keys.press("Shift+Tab")
+        type_("c")
+        keys.press("Tab")
+        keys.press("Tab")
+        type_("!")
+        expect("\\frac{c}{b}!")
+    with ui.case("Completion", "an environment name brings its \\end and one brace"):
+        start()
+        type_("\\begin{itemi")
+        accept("itemize", "Enter")
+        type_("one")
+        expect("\\begin{itemize}\n  \\item one\n\\end{itemize}")
+    with ui.case("Completion", "a typed \\begin{x} gets its \\end{x} with Enter"):
+        start()
+        type_("\\begin{claim}")
+        keys.press("Enter")
+        type_("body")
+        expect("\\begin{claim}\n  body\n\\end{claim}")
+    with ui.case("Completion", "\\fig offers the whole figure, Tab goes to the caption"):
+        (paths["paper"] / "plot.png").write_bytes(b"png")
+        ui.js("() => lwLoadRefs()")
+        start()
+        type_("\\figu")
+        accept("\\begin{figure}")
+        ui.page.screenshot(path=str(ui.shots / "completion-figure.png"))
+        accept("plot.png")  # the list of image files opens by itself
+        keys.press("Tab")
+        type_("Cap")
+        text = typed()
+        assert "\\includegraphics[width=\\linewidth]{plot.png}" in text, text
+        assert "\\caption{Cap}" in text and text.endswith("\\end{figure}"), text
+        (paths["paper"] / "plot.png").unlink()
+    with ui.case("Completion", "\\end{ offers the open environment"):
+        start()
+        type_("\\begin{center}")
+        keys.press("Enter")
+        type_("x")
+        ui.js(
+            "() => { const v = window.cmView, at = v.state.selection.main.head;"
+            " v.dispatch({changes: {from: at, to: at + '\\n\\\\end{center}'.length}}); }"
+        )
+        keys.press("Enter")
+        type_("\\end{cen")
+        accept("center")
+        assert typed().endswith("\\end{center}"), typed()
+    with ui.case("Completion", "Enter after a complete command is a new line"):
+        start()
+        type_("\\alpha")
+        offered("\\alpha")
+        keys.press("Enter")
+        type_("y")
+        expect("\\alpha\ny")
+    with ui.case("Completion", "a line break \\\\ offers nothing", NO):
+        start()
+        type_("a \\\\")
+        ui.page.wait_for_timeout(300)
+        ui.gone(popup)
+        keys.press("Enter")
+        type_("b")
+        expect("a \\\\\nb")
+    with ui.case("Completion", "labels inside \\ref{ and keys inside \\cite"):
+        start()
+        type_("\\ref{")
+        accept("sec:intro", "Enter")
+        expect("\\ref{sec:intro}")
+        start()
+        type_("\\cit")
+        accept("\\cite")
+        accept("vaswani2017")  # the key list opens by itself
+        keys.press("Tab")
+        type_(".")
+        expect("\\cite{vaswani2017}.")
+    with ui.case("Completion", "files inside \\input{ and packages inside \\usepackage{"):
+        start()
+        type_("\\input{sec")
+        accept("sections/intro")
+        expect("\\input{sections/intro}")
+        start()
+        type_("\\usepackage{amsma")
+        accept("amsmath")
+        expect("\\usepackage{amsmath}")
+    with ui.case("Completion", "commands of the paper are offered with their braces"):
+        start()
+        type_("\\vect")
+        accept("\\vect")
+        type_("v")
+        keys.press("Tab")
+        type_(".")
+        expect("\\vect{v}.")
+    with ui.case("Completion", "Tab and Shift-Tab indent when nothing is open"):
+        start()
+        keys.press("Tab")
+        type_("z")
+        expect("  z")
+        keys.press("Shift+Tab")
+        expect("z")
+
+    asked: list[str] = []
+    ui.page.on(
+        "request",
+        lambda r: asked.append(r.url) if r.url.endswith("/api/ai/suggest") else None,
+    )
+    ghost = ".cm-lw-ghost"
+
+    def sentence(text: str = "We show") -> None:
+        ui.page.wait_for_timeout(2100)  # the server accepts one request every 2 s
+        start()
+        type_(text)
+
+    with ui.case("AI suggest", "off by default: typing sends nothing", NO):
+        assert (
+            ui.js("document.getElementById('btnAiSuggest').getAttribute('aria-pressed')") == "false"
+        )
+        sentence()
+        ui.page.wait_for_timeout(2000)
+        assert not asked and ui.js(f"!document.querySelector('{ghost}')")
+    with ui.case("AI suggest", "on: the bar says what is sent and to which model"):
+        ui.click("#btnAiSuggest")
+        ui.shown("#aiSuggestBar")
+        ui.has("#aiSuggestBar", "Text near the cursor is sent to")
+        ui.toast("text near the cursor is sent")
+        ui.until(lambda: ui.page.locator("#aiSuggestModel option").count() > 3, "model list")
+        ui.page.locator("#aiSuggestModel").select_option("claude|haiku")
+    with ui.case("AI suggest", "a pause shows grey text, Tab accepts it", listener="editor: ghost"):
+        sentence()
+        ui.has(ghost, "suggested words", 20)
+        ui.api("POST", "/api/ai/suggest")
+        expect("We show")  # only shown, not yet part of the document
+        ui.page.screenshot(path=str(ui.shots / "ai-ghost.png"))
+        keys.press("Tab")
+        expect("We show suggested words")
+    with ui.case("AI suggest", "Esc dismisses it"):
+        sentence()
+        ui.shown(ghost, 20)
+        keys.press("Escape")
+        ui.gone(ghost)
+        expect("We show")
+    with ui.case("AI suggest", "it never covers the completion list", NO):
+        sentence()
+        ui.shown(ghost, 20)
+        type_(" \\sec")
+        ui.shown(popup)
+        ui.page.wait_for_timeout(2500)
+        assert ui.js(f"!document.querySelector('{ghost}')")
+    with ui.case("AI suggest", "remembered after a reload"):
+        ui.home()
+        ui.true(ready, 30)
+        ui.shown("#aiSuggestBar")
+        assert (
+            ui.js("document.getElementById('btnAiSuggest').getAttribute('aria-pressed')") == "true"
+        )
+    with ui.case("AI suggest", "no model available is said once", STUB):
+        stub(
+            ui,
+            "**/api/ai/suggest",
+            {"status": "unavailable", "suggestion": "", "message": "no model here"},
+        )
+        sentence()
+        ui.toast("AI suggestions unavailable: no model here")
+        before = len(asked)
+        sentence()
+        ui.page.wait_for_timeout(2000)
+        assert len(asked) == before and ui.js(f"!document.querySelector('{ghost}')")
+        ui.page.unroute("**/api/ai/suggest")
+    with ui.case("AI suggest", "typing on drops the request in flight"):
+        ui.page.locator("#aiSuggestModel").select_option("agy|")  # also ends the back-off
+        sentence("We go slowly")
+        # asked as soon as the typing paused; the next key cancels it
+        ui.until(lambda: ui.js("!!lwAiRequest"), "a request in flight")
+        type_(" more")
+        ui.api("POST", "/api/ai/suggest/cancel")
+    with ui.case("AI suggest", "turned off again"):
+        ui.click("#btnAiSuggest")
+        ui.gone("#aiSuggestBar")
+        ui.toast("AI suggestions off")
+    ui.js("() => localStorage.removeItem('lwAiSuggestModel')")
     ui.js("t => window.setEditorValue(t)", original)
 
 
@@ -918,13 +1343,64 @@ def vscode_card(ui: UI, paths: Paths) -> None:
             "document.getElementById('gitsyncVscodeDownload').getAttribute('href') === '/api/vscode/extension.vsix'"
         )
         ui.has("#gitsyncVscodeInstall", "code --install-extension leafgit-")
-    with ui.case("VS Code", "the open link is a vscode:// URL carrying this server"):
+    with ui.case("VS Code", "the open link opens the paper's folder, not the window in front"):
         ui.true(
-            "document.getElementById('gitsyncVscodeOpen').href.startsWith('vscode://leafgit.leafgit/open?server=')"
+            "document.getElementById('gitsyncVscodeOpen').href.startsWith('vscode://file/')"
+            " && document.getElementById('gitsyncVscodeOpen').href.endsWith('/matrix/?windowId=_blank')"
         )
+    with ui.case("VS Code", "the extension link carries this server"):
         ui.true(
-            "decodeURIComponent(document.getElementById('gitsyncVscodeOpen').href.split('server=')[1]) === location.origin"
+            "decodeURIComponent(document.getElementById('gitsyncVscodeConnect').href.split('server=')[1]) === location.origin"
         )
+
+
+@flow
+def vscode_tab(ui: UI, paths: Paths) -> None:
+    frame = "document.getElementById('vscodeFrame')"
+    shows = frame + ".contentDocument?.getElementById('folder')?.textContent.endsWith('{}')"
+    with ui.case("VS Code tab", "not installed: the command to run"):
+        tab(ui, "Vscode")
+        ui.has("#vscodeCommand", "lgit vscode install")
+        ui.gone("#vscodeFrame")
+    fake_code_server.plant(paths["base"] / "app")
+    with ui.case("VS Code tab", "installed: opens on the active paper", STUB):
+        ui.click('button[onclick="openVscodeTab()"]')
+        ui.shown("#vscodeFrame")
+        ui.true(shows.format("/matrix"), 20)
+    with ui.case("VS Code tab", "reload", STUB):
+        ui.click("#vscodeReload")
+        ui.true(shows.format("/matrix"), 20)
+    with ui.case("VS Code tab", "follows the active project", STUB):
+        ui.js("switchProject('other')")
+        ui.true(shows.format("/other"), 20)
+        ui.js("switchProject('matrix')")
+        ui.true(shows.format("/matrix"), 20)
+    main_tex = paths["paper"] / "main.tex"
+    original = main_tex.read_text(encoding="utf-8")
+    try:
+        ui.home()
+        open_file(ui, "main.tex")
+        with ui.case("VS Code tab", "a file changed there is reloaded in the editor"):
+            tab(ui, "Vscode")
+            ui.page.wait_for_timeout(800)
+            main_tex.write_text(original + "% from VS Code\n", encoding="utf-8")
+            tab(ui, "Ide")
+            ui.true("window.getEditorValue().includes('% from VS Code')")
+            ui.has("#currentFileLabel", "main.tex")
+        with ui.case(
+            "VS Code tab", "typing is saved first; Compile there keeps what VS Code wrote"
+        ):
+            ui.js("window.setEditorValue(window.getEditorValue() + '% typed in the IDE\\n')")
+            tab(ui, "Vscode")
+            ui.until(lambda: "% typed in the IDE" in main_tex.read_text("utf-8"), "typing on disk")
+            main_tex.write_text(original + "% newer\n", encoding="utf-8")
+            ui.click("#btnCompile")
+            ui.api("POST", "/api/compile", timeout=60)
+            assert main_tex.read_text("utf-8").endswith("% newer\n")
+            tab(ui, "Ide")
+            ui.true("window.getEditorValue().endsWith('% newer\\n')")
+    finally:
+        main_tex.write_text(original, encoding="utf-8")
 
 
 @flow
@@ -936,6 +1412,18 @@ def git_and_sync(ui: UI, paths: Paths) -> None:
         ui.api("GET", "/api/git/status")
         ui.click(ui.on("loadGitTree()"))
         ui.api("GET", "/api/git/tree")
+    with ui.case("Git", "the graph draws lanes and a commit opens its files"):
+        ui.shown("#gitTreeGraph .gt-row svg circle")
+        ui.click("#gitTreeGraph button.gt-row:not([disabled])")
+        ui.api("GET", "/api/scm/commit")
+        ui.has("#gitTreeGraph", "file")
+        ui.click("#gitTreeGraph button.gt-row:not([disabled])")
+        ui.true("document.querySelectorAll('[id^=gtFiles-]:not(.hidden)').length === 0")
+    with ui.case("Git", "a long history offers to load more commits"):
+        ui.js("() => { gtLimit = 1; return loadGitTree(); }")
+        ui.click(ui.on("gtMore()"))
+        ui.true("gtLimit === 3")
+        ui.js("() => { gtLimit = 150; return loadGitTree(); }")
     with ui.case("Git", "an empty commit message is refused", NO):
         ui.fill("#commitMessage", "")
         ui.click("#btnGitCommit")
@@ -1138,6 +1626,12 @@ def settings_projects(ui: UI, paths: Paths) -> None:
         ui.click(ui.on("addProject()"))
         ui.toast("Added project")
     settings(ui, "projects")
+    with ui.case("Settings projects", "Browse… lists folders for the path field"):
+        ui.fill("#newProjPath", str(papers))
+        ui.click("#btnBrowseProjPath")
+        ui.shown('#folderBrowser button:has-text("unregistered")')
+        ui.click("#btnBrowseProjPath")
+        ui.gone("#folderBrowser")
     with ui.case("Settings projects", "Open Project browses folders when no window can open"):
         ui.fill("#newProjPath", "")
         ui.fill("#newProjName", "")
@@ -1471,11 +1965,11 @@ def chat(ui: UI, paths: Paths) -> None:
             prompts.nth(index).click()
             ui.until(lambda: ui.page.locator(composer).input_value(), "filled")
             ui.fill(composer, "")
-    with ui.case("Chat", "slash menu lists /ask; picking fills the composer"):
+    with ui.case("Chat", "slash menu lists /leafgit-ask; picking fills the composer"):
         ui.fill(composer, "/")
-        ui.shown('#slashCommandMenu [data-slash-cmd="/ask"]')
-        ui.click('#slashCommandMenu [data-slash-cmd="/ask"]')
-        ui.true("document.getElementById('chatComposerInput').value === '/ask '")
+        ui.shown('#slashCommandMenu [data-slash-cmd="/leafgit-ask"]')
+        ui.click('#slashCommandMenu [data-slash-cmd="/leafgit-ask"]')
+        ui.true("document.getElementById('chatComposerInput').value === '/leafgit-ask '")
     with ui.case("Chat", "the / button opens the menu; Escape closes it"):
         ui.fill(composer, "")
         ui.click("#btnSlashPalette")
@@ -1492,8 +1986,8 @@ def chat(ui: UI, paths: Paths) -> None:
         send("What is this paper about?")
         ui.has("#agentChatTimeline", "Reply from the fake agent", 40)
         assert (paper / "main.tex").read_bytes() == head
-    with ui.case("Chat", "Enter sends /ask", listener="chat: Enter sends"):
-        ui.fill(composer, "/ask and the title?")
+    with ui.case("Chat", "Enter sends /leafgit-ask", listener="chat: Enter sends"):
+        ui.fill(composer, "/leafgit-ask and the title?")
         ui.page.locator(composer).press("Enter")
         ui.api("POST", "/api/remote-sync/dispatch")
         ui.until(
@@ -1519,19 +2013,33 @@ def chat(ui: UI, paths: Paths) -> None:
         ui.until(
             lambda: "fixed by fake agent" not in (paper / "main.tex").read_text("utf-8"), "undone"
         )
-    with ui.case("Chat", "/ask without words is refused", NO):
-        send("/ask")
+    with ui.case("Chat", "/leafgit-ask without words is refused", NO):
+        send("/leafgit-ask")
         ui.has("#agentChatTimeline", "Write what you want", 40)
-    with ui.case("Chat", "a command of the CLI terminal is refused in the chat", NO):
+    with ui.case("Chat", "/remote-control opens the terminal and shows the link"):
         send("/remote-control")
-        ui.has("#agentChatTimeline", "only works in a live terminal", 40)
-    with ui.case("Chat", "picking a terminal command in the menu sends nothing", NO):
-        ui.fill("#chatComposerInput", "/rem")
-        ui.click('#slashCommandMenu [data-slash-cmd="/remote-control"]')
-        ui.toast("runs in the CLI Terminal")
+        ui.has("#terminalStatus", "Open on claude.ai", 40)
+        ui.has("#agentDetailLinks", "Open on claude.ai", 20)
+    with ui.case("Chat", "the chat waits while the terminal holds the session", NO):
+        ui.js(
+            "() => { window.__confirm = window.confirm; window.confirm = text =>"
+            " text.includes('Close that terminal') ? false : window.__confirm(text); }"
+        )
+        send("hello")
+        ui.has("#terminalStatus", "open in the CLI Terminal", 20)
+    with ui.case("Chat", "closing that terminal sends the message in the chat"):
+        ui.js("() => { window.confirm = window.__confirm; }")
+        send("hello again")
+        ui.api("DELETE", "/api/pty/sessions/native_claude_.*")
+        ui.has("#agentChatTimeline", "Reply from the fake agent", 40)
+    with ui.case("Chat", "picking a terminal command in the menu runs it in the terminal"):
+        ui.fill("#chatComposerInput", "/mod")
+        ui.click('#slashCommandMenu [data-slash-cmd="/model"]')
+        ui.has("#terminalStatus", "Sent /model", 40)
         ui.until(
             lambda: ui.page.locator("#chatComposerInput").input_value() == "", "composer empty"
         )
+        ui.click(ui.on("killPty()"))
     with ui.case("Chat", "an agent failure appears in the chat", NO):
         send("boom")
         ui.has("#agentChatTimeline", "fake agent failure", 40)
@@ -1668,8 +2176,6 @@ def session_list(ui: UI, paths: Paths) -> None:
             ui.click(f"#btnRemote{provider.capitalize()}")
             ui.shown("#remoteConnectModal")
             ui.click(f"[onclick^=\"launchRemoteProvider('{provider}')\"]")
-            ui.true("document.getElementById('remoteUrlInput').value.startsWith('https://')")
-            ui.click('#remoteConnectModal button:has-text("✕")')
             ui.gone("#remoteConnectModal")
     with ui.case("Remote web", "saving an empty address is refused; Cancel closes", NO):
         ui.click("#btnRemoteClaude")
@@ -1761,9 +2267,12 @@ def processes_and_terminal(ui: UI, paths: Paths) -> None:
         ui.page.keyboard.type("echo mat''rix-ok", delay=40)
         ui.page.keyboard.press("Enter")
         ui.has("#ptyTerminalHost .xterm-rows", "matrix-ok", 20)
-    with ui.case("Terminal", "/remote types the command"):
+    with ui.case("Terminal", "/remote opens Remote Control, never typing into the shell"):
         ui.click(ui.on("sendRemoteControlCommand()"))
-        ui.toast("remote-control")
+        ui.has("#terminalStatus", "Remote Control", 40)
+        ui.has("#ptyTerminalHost .xterm-rows", "remote-control", 20)
+    ui.click("#btnPtyBash")
+    ui.page.wait_for_timeout(2500)
     with ui.case("Terminal", "the fallback input (used without xterm) sends", STUB):
         ui.js("document.getElementById('ptyFallbackControls').classList.remove('hidden')")
         ui.fill("#ptyFallbackInput", "echo fall''back-ok")
@@ -1954,6 +2463,23 @@ def notebooklm(ui: UI, paths: Paths) -> None:
     with ui.case("NotebookLM", "show the add-source box; add and 2-way sync report why", NO):
         ui.click("#btnNlmToggleAddSource")
         ui.shown("#nlmAddSourceBox")
+        stub(
+            ui,
+            "**/api/host/folders**",
+            {
+                "path": "/home/me",
+                "parent": "",
+                "git": False,
+                "folders": [{"name": "refs", "path": "/home/me/refs", "git": False}],
+                "files": [{"name": "a.pdf", "path": "/home/me/a.pdf"}],
+            },
+        )
+        ui.click("#btnNlmBrowse")
+        ui.click('#nlmBrowser button:has-text("refs")')
+        ui.click('#nlmBrowser button:has-text("a.pdf")')
+        ui.gone("#nlmBrowser")
+        ui.true("document.getElementById('nlmManualSourceInput').value === '/home/me/a.pdf'")
+        ui.page.unroute("**/api/host/folders**")
         ui.fill("#nlmManualSourceInput", "https://example.invalid/a.pdf")
         ui.click("#btnNlmPushSource")
         ui.api("POST", "/api/notebooklm/sync-sources", None, 40)
@@ -2113,10 +2639,22 @@ def tickets(ui: UI, paths: Paths) -> None:
         ui.gone("#issueForm")
     with ui.case("Issues", "a ticket without selection is refused", NO):
         ui.home()
+        ui.true("!!window.cmView", 30)  # the editor comes from the CDN
         ui.js("window.cmView.dispatch({selection: {anchor: 0}})")
         ui.click("#btnTicketFromSelection")
         ui.toast("Select the LaTeX lines first")
     tab(ui, "Issues")
+    with ui.case("Issues", "Browse… picks the target among the files of the paper"):
+        ui.click(ui.on("showIssueForm()"))
+        ui.click("#btnIssueBrowse")
+        ui.fill("#issueTargetFilter", "intro")
+        ui.page.locator("#issueTargetFilter").press("Enter")
+        ui.click('#issueTargetList button:has-text("sections/intro.tex")')
+        ui.gone("#issueTargetPicker")
+        ui.true("document.getElementById('issueFormTarget').value === 'sections/intro.tex'")
+        ui.click("#btnIssueBrowse")
+        ui.click("#btnIssueBrowse")
+        ui.gone("#issueTargetPicker")
     with ui.case("Issues", "create a ticket"):
         ui.click(ui.on("showIssueForm()"))
         ui.fill("#issueFormSource", "reviewer 1")
@@ -2225,3 +2763,113 @@ def tikz_editor(ui: UI, paths: Paths) -> None:
     main.write_text(original, "utf-8")
     open_file(ui, "refs.bib")
     open_file(ui, "main.tex")
+
+
+@flow
+def conflicts(ui: UI, paths: Paths) -> None:
+    paper = make_paper(paths["papers"] / "clash", {"main.tex": "one\n", "b.tex": "two\n"})
+    remote = paths["base"] / "overleaf" / OTHER_ID
+    for name in ("main.tex", "b.tex"):
+        (remote / name).write_text((paper / name).read_text("utf-8"), "utf-8")
+    post = """async ([url, body]) => (await fetch(url, {method: 'POST',
+      headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)})).status"""
+    project = {"name": "clash", "local_path": str(paper), "overleaf_id": OTHER_ID}
+    ui.js(post, ["/api/projects", project])
+    ui.js(post, ["/api/projects/clash/activate", {}])
+    ui.js(post, ["/api/sync/3way", {"push_github": False}])
+    ui.home()
+
+    def collide(word: str) -> None:
+        for name in ("main.tex", "b.tex"):
+            (paper / name).write_text(f"mine {word}\n", "utf-8")
+            (remote / name).write_text(f"theirs {word}\n", "utf-8")
+        ui.home()
+        tab(ui, "Sync")
+        ui.click(ui.on("run3WaySync(false)"))
+        ui.shown("#conflictBanner", 30)
+
+    def pressed(take: str) -> str:
+        return f'#cfMain [data-take="{take}"][aria-pressed="true"]'
+
+    with ui.case("Conflicts", "nothing in conflict: the button says so", NO):
+        tab(ui, "Sync")
+        ui.click("#btnResolveConflicts")
+        ui.toast("No conflict with Overleaf")
+    with ui.case("Conflicts", "a conflicting sync shows the pill, which opens the resolver"):
+        collide("first")
+        ui.click("#conflictBanner")
+        ui.shown("#cfMain article")
+        ui.has("#cfProgress", "0/2 resolved")
+    with ui.case("Conflicts", "the file list switches files"):
+        ui.click('[onclick="cfSelectFile(1)"]')
+        ui.has("#cfMain h3", "main.tex")
+    with ui.case("Conflicts", "pick buttons and an edited result"):
+        ui.click("#cfMain article h3")
+        ui.click('#cfMain [data-take="local"]')
+        ui.shown(pressed("local"))
+        ui.click('#cfMain [data-take="edit"]')
+        ui.fill("#cfMain textarea", "by hand")
+        ui.shown(pressed("edit"))
+        ui.has("#cfProgress", "1/2 resolved")
+    keys = "conflicts: keys move, pick, edit and close"
+    with ui.case("Conflicts", "keyboard: move, pick, edit and close", listener=keys):
+        ui.click("#cfTitle")
+        for key in ("[", "2"):
+            ui.page.keyboard.press(key)
+        ui.shown(pressed("remote"))
+        for key in ("j", "k", "]", "n", "3"):
+            ui.page.keyboard.press(key)
+        ui.page.keyboard.press("e")
+        ui.true("document.activeElement.tagName === 'TEXTAREA'")
+        ui.page.keyboard.press("Escape")
+        ui.page.keyboard.press("Escape")
+        ui.gone("#conflictModal")
+    with ui.case("Conflicts", "reload, cancel, and the sync card button"):
+        ui.click("#btnResolveConflicts")
+        ui.shown("#cfMain article")
+        ui.click("#cfReload")
+        ui.api("GET", "/api/conflicts")
+        ui.click("#cfCancel")
+        ui.gone("#conflictModal")
+    with ui.case("Conflicts", "all Overleaf, all local, review and back"):
+        ui.click("#conflictBanner")
+        ui.click("#cfAllRemote")
+        ui.has("#cfProgress", "2/2 resolved")
+        ui.click("#cfAllLocal")
+        ui.click("#cfReview")
+        ui.shown("#cfApply")
+        ui.click("#cfBack")
+        ui.gone("#cfApply")
+    with ui.case("Conflicts", "apply is refused when Overleaf moved", NO):
+        (remote / "main.tex").write_text("theirs again\n", "utf-8")
+        ui.click("#cfReview")
+        ui.click("#cfApply")
+        ui.api("POST", "/api/conflicts/apply", 409, 60)
+        ui.toast("Overleaf changed")
+    with ui.case("Conflicts", "apply merges and syncs the chosen versions"):
+        ui.click("#cfAllLocal")
+        ui.click("#cfReview")
+        ui.click("#cfApply")
+        ui.gone("#conflictModal", 60)
+        ui.toast("Conflicts resolved", 60)
+        ui.until(lambda: (remote / "main.tex").read_text("utf-8") == "mine first\n", "sent")
+        ui.gone("#conflictBanner")
+    with ui.case("Conflicts", "the other source is a link away"):
+        other = {"source": "overleaf", "label": "Overleaf", "token": "t", "branch": "main"}
+        file = {"path": "main.tex", "kind": "renamed", "binary": False, "segments": []}
+        stub(ui, "**/api/conflicts*", {**other, "files": [file], "other_sources": ["github"]})
+        tab(ui, "Sync")
+        ui.click("#btnResolveConflicts")
+        ui.click("#cfOtherSource")
+        ui.api("GET", "/api/conflicts")
+        ui.click("#cfCancel")  # first: an answer without the stub would close the window itself
+        ui.gone("#conflictModal")
+        ui.page.unroute_all()
+    with ui.case("Conflicts", "unsaved text in the editor must be saved first", NO):
+        collide("second")
+        ui.has("#currentFileLabel", "main.tex")
+        ui.js("window.setEditorValue('typed, not saved')")
+        ui.click("#conflictBanner")
+        ui.toast("Save main.tex first")
+        ui.gone("#conflictModal")
+    ui.js(post, ["/api/projects/matrix/activate", {}])

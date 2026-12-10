@@ -47,7 +47,7 @@ RECORDER = """
 # Actions that share one template button: each of them is a handler of its own.
 GENERIC = {
     "hostButton": ["openHost", "disconnectHost", "removeHost"],
-    "folderButton": ["chooseFolder"],
+    "folderButton": ["chooseFolder", "chooseParent", "browseFolders"],
 }
 
 # Listeners bound from script: found by hand, each needs a case that names it.
@@ -78,9 +78,14 @@ LISTENERS = [
     "resizer: dragging resizes the PDF pane",
     "key: Ctrl+Alt+J shows the line in the PDF",
     "editor: typing schedules auto-compile",
+    "editor: typing marks problems",
+    "editor: completion",
+    "editor: ghost",
+    "problems panel: dragging, double click and arrows resize it",
     "layout: dragging the file tree splitter resizes the tree",
     "layout: Ctrl+\\ hides the rail and Ctrl+B hides the file tree",
     "layout: Escape and a click outside close the rail group menu",
+    "conflicts: keys move, pick, edit and close",
 ]
 
 
@@ -254,6 +259,7 @@ class UI:
         self.true(
             "document.getElementById('currentFileLabel').textContent !== 'No file selected'", 20
         )
+        self.true("Boolean(window.cmView)", 30)  # the editor's modules come from a CDN
         self.page.wait_for_timeout(500)
         self.toast_mark = 0  # a reload empties the page's toast record
         self.js("window.__toasts.push('')")
@@ -262,7 +268,8 @@ class UI:
         """The tab and the settings section that are open, as buttons that lead back there."""
         return self.js(
             """() => { const shown = el => el && !el.classList.contains('hidden');
-            const tab = ['Sync','Mcp','Bib','Agents','Orchestra','NotebookLM','Memory','Issues']
+            const tab = ['Sync','Vscode','Mcp','Bib','Agents',
+              'Orchestra','NotebookLM','Memory','Issues']
               .find(name => shown(document.getElementById('tab' + name)));
             const out = tab ? ['#tabBtn' + tab] : [];
             if (shown(document.getElementById('authModal'))) {

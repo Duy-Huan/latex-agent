@@ -217,6 +217,7 @@ def down() -> bool:
     state = running()
     if not state:
         _state_file().unlink(missing_ok=True)
+        _stop_vscode()  # `lgit ui` in a terminal may have left one
         return False
     pid = int(state["pid"])
     with no_sync():
@@ -228,7 +229,14 @@ def down() -> bool:
                 break
             time.sleep(0.2)
     _state_file().unlink(missing_ok=True)
+    _stop_vscode()  # in its own process group, so it survives a killed server
     return True
+
+
+def _stop_vscode() -> None:
+    from leafgit import vscode_server  # it imports this module
+
+    vscode_server.stop()
 
 
 def serve_on() -> int:

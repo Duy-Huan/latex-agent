@@ -6,15 +6,20 @@ built-in ones. LeafGit never creates an Overleaf project and does not link one h
 
 from __future__ import annotations
 
+import re
 import shutil
+import tempfile
 from pathlib import Path
+from typing import IO, Any
 
 from leafgit.fsutil import atomic_write_bytes
 from leafgit.git_ops import GitError, GitManager
+from leafgit.language import add_vietnamese_packages
 from leafgit.links import choices
 from leafgit.overleaf_wrapper import DATA_DIR, OverleafClient, OverleafError
 from leafgit.registry import PROJECT_NAME, ProjectRegistry, RegistryError, register_repo
 from leafgit.repo_layout import RepoLayoutError, init_layout
+from leafgit.zip_import import unpack_template
 
 DATA = Path(__file__).parent / "templates"
 DEFAULT_TEMPLATE = "article"
@@ -47,10 +52,19 @@ def create_project(
     template: str | None = None,
     overleaf_id: str | None = None,
     memory: bool = True,
-) -> dict[str, str]:
-    """Create <parent>/<name>, commit it on main, switch to dev, register and activate it."""
-    if template and overleaf_id:
-        raise ScaffoldError("Give a template or an Overleaf project, not both.")
+    zip_file: Path | IO[bytes] | None = None,
+    save_template: str | None = None,
+    language: str = "en",
+) -> dict[str, Any]:
+    """Create <parent>/<name>, commit it on main, switch to dev, register and activate it.
+
+    With zip_file the template comes out of an untrusted ZIP, "skipped" in the answer lists
+    what was left out, and save_template keeps the rest as a user template.
+    """
+    if sum(map(bool, (template, overleaf_id, zip_file))) > 1:
+        raise ScaffoldError("Give only one of a template, an Overleaf project or a ZIP file.")
+    if save_template and not zip_file:
+        raise ScaffoldError("Only an imported ZIP file can be saved as a template.")
     try:
         registry = ProjectRegistry(config_dir)
         if any(p.name == name for p in registry.list_projects()):
@@ -65,28 +79,47 @@ def create_project(
         existed = target.exists() or target.is_symlink()
         if existed and (target.is_symlink() or not target.is_dir() or any(target.iterdir())):
             raise ScaffoldError(f"{target} already exists and is not an empty folder.")
-        source = None
-        if not overleaf_id:
-            wanted = template or DEFAULT_TEMPLATE
-            found = _templates(config_dir)
-            if wanted not in found:
+        saved = _new_template(config_dir, save_template) if save_template else None
+        with tempfile.TemporaryDirectory(prefix="leafgit-new-") as scratch:
+            source, skipped = None, []
+            if zip_file:
+                source = Path(scratch) / "template"
+                skipped = unpack_template(zip_file, source)
+                if not _documents(source):
+                    raise ScaffoldError(
+                        "No .tex file at the top of the ZIP file has \\documentclass."
+                    )
+            elif not overleaf_id:
+                wanted = template or DEFAULT_TEMPLATE
+                found = _templates(config_dir)
+                if wanted not in found:
+                    raise ScaffoldError(
+                        f"No template '{wanted}'. Available: {', '.join(sorted(found))}."
+                    )
+                source = found[wanted][1]
+            client = OverleafClient()
+            if overleaf_id and overleaf_id not in {
+                c["id"] for c in choices(registry, "overleaf", client)
+            }:
                 raise ScaffoldError(
-                    f"No template '{wanted}'. Available: {', '.join(sorted(found))}."
+                    f"Your Overleaf account has no '{overleaf_id}'. LeafGit never creates one."
                 )
-            source = found[wanted][1]
-        client = OverleafClient()
-        if overleaf_id and overleaf_id not in {
-            c["id"] for c in choices(registry, "overleaf", client)
-        }:
-            raise ScaffoldError(
-                f"Your Overleaf account has no '{overleaf_id}'. LeafGit never creates one."
-            )
-        target.mkdir(exist_ok=existed)
-        try:
-            return _fill(registry, target, source, overleaf_id, client, memory)
-        except BaseException:
-            _remove(target, keep_folder=existed)
-            raise
+            target.mkdir(exist_ok=existed)
+            kept = False
+            try:
+                if saved and source:
+                    saved.mkdir(parents=True)
+                    kept = True
+                    shutil.copytree(source, saved, dirs_exist_ok=True)
+                done: dict[str, Any] = _fill(
+                    registry, target, source, overleaf_id, client, memory, language
+                )
+            except BaseException:
+                _remove(target, keep_folder=existed)
+                if saved and kept:
+                    shutil.rmtree(saved, ignore_errors=True)
+                raise
+            return {**done, "skipped": skipped} if zip_file else done
     except (OSError, ValueError, GitError, OverleafError, RegistryError, RepoLayoutError) as exc:
         raise ScaffoldError(str(exc)) from exc
 
@@ -98,6 +131,7 @@ def _fill(
     overleaf_id: str | None,
     client: OverleafClient,
     memory: bool,
+    language: str,
 ) -> dict[str, str]:
     name = target.name
     git = GitManager(target)
@@ -110,6 +144,8 @@ def _fill(
         shutil.copytree(source, target, dirs_exist_ok=True, ignore=shutil.ignore_patterns(".git"))
         _set_title(target, name)
     main_tex = _main_tex(target)
+    if language == "vi":  # a preamble that loads its own language package is left alone
+        add_vietnamese_packages(target, main_tex, "pdflatex")
     init_layout(target, main_tex=main_tex)
     for rel in _FOLDERS:
         (target / rel).mkdir(parents=True, exist_ok=True)
@@ -119,7 +155,7 @@ def _fill(
     git.create_branch("dev")
     register_repo(registry, target, name)
     try:
-        registry.update_project(name, main_tex=main_tex)
+        registry.update_project(name, main_tex=main_tex, language=language)
         registry.set_active(name)
     except BaseException:
         registry.remove_project(name)
@@ -136,14 +172,28 @@ def _set_title(root: Path, name: str) -> None:
             atomic_write_bytes(path, data.replace(b"@TITLE@", title))
 
 
+def _new_template(config_dir: Path, name: str) -> Path:
+    if not PROJECT_NAME.fullmatch(name):
+        raise ScaffoldError("The template name may only have letters, digits, '.', '_' and '-'.")
+    path = config_dir / "templates" / name
+    if path.exists() or path.is_symlink():
+        raise ScaffoldError(f"You already have a template '{name}'.")
+    return path
+
+
+def _documents(root: Path) -> list[str]:
+    """The top-level files that are documents of their own, main.tex first."""
+    found = [
+        path.name
+        for path in sorted(root.glob("*.tex"))
+        if path.is_file() and re.search(rb"(?m)^[^%\n]*\\documentclass", path.read_bytes())
+    ]
+    return sorted(found, key=lambda name: name != "main.tex")
+
+
 def _main_tex(root: Path) -> str:
-    """main.tex, else the first top-level file that is a document of its own."""
-    if (root / "main.tex").is_file():
-        return "main.tex"
-    for path in sorted(root.glob("*.tex")):
-        if rb"\documentclass" in path.read_bytes():
-            return path.name
-    return "main.tex"
+    """The document of the paper: main.tex if it is one or there is no other."""
+    return next(iter(_documents(root)), "main.tex")
 
 
 def _add_memory(target: Path, name: str) -> None:

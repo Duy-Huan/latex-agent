@@ -153,7 +153,7 @@ def test_without_memory_and_into_empty_folder(papers: Path, config_dir: Path) ->
         ({"name": "file"}, "not an empty folder"),
         ({"name": "link"}, "not an empty folder"),
         ({"template": "../../etc"}, "No template"),
-        ({"template": "article", "overleaf_id": "abc"}, "not both"),
+        ({"template": "article", "overleaf_id": "abc"}, "only one of"),
         ({"parent": Path("relative")}, "No such folder"),
         ({"parent": Path("/nonexistent")}, "No such folder"),
     ],

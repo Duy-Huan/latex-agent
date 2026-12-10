@@ -100,11 +100,21 @@ else:
 FAKE_AGENT = """
 import sys, json, os
 from pathlib import Path
+if "-p" not in sys.argv and sys.argv[1:2] != ["exec"]:  # a terminal: draw the CLI's screen
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("fake_tui", __FAKE_TUI__)
+    fake = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(fake)
+    sys.exit(fake.main())
 prompt = sys.argv[sys.argv.index("-p") + 1] if Path(sys.argv[0]).name == "agy" else sys.argv[-1]
 asked = prompt.split("Instruction from the author:")[-1]  # not the earlier turns
 if "boom" in asked:
     sys.exit("fake agent failure")
-if "<selected" in prompt:
+if "<before>" in prompt:
+    import time
+    time.sleep(8 if "slowly" in prompt else 0)
+    reply = "<insert> suggested words</insert>"
+elif "<selected" in prompt:
     selected = prompt.split("<selected", 1)[1].split(">\\n", 1)[1].split("\\n</selected>")[0]
     reply = ("<note>Only an answer</note>" if "question" in asked else
              "<replacement>\\n" + selected + " Revised.\\n</replacement><note>Revised</note>")
@@ -211,7 +221,8 @@ def make(base: Path) -> dict[str, str]:
     _script(fake / "overleaf", FAKE_OVERLEAF)
     _script(fake / "gh", FAKE_GH)
     for name in ("claude", "agy", "codex"):
-        _script(fake / name, FAKE_AGENT)
+        tui = repr(str(REPO / "tests" / "fake_tui.py"))
+        _script(fake / name, FAKE_AGENT.replace("__FAKE_TUI__", tui))
     for name, message in REFUSING.items():
         _script(fake / name, f"import sys\nsys.exit({message!r})\n")
     (home / ".gitconfig").write_text(

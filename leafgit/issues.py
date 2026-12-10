@@ -39,11 +39,17 @@ _SHA_RE = re.compile(r"[0-9a-f]{7,64}")
 _TARGET_RE = re.compile(r"(?P<path>[^#]*)(?:#L[0-9]+(?:-L?[0-9]+)?)?")
 _CONTROL_RE = re.compile(r"[\x00-\x08\x0b-\x1f\x7f-\x9f  ]")
 _SECTIONS = {
+    "request": "## Original request",
+    "guidance": "## Revision guidance (set by the author)",
+    "response": "## Reviewer response (drafted by the agent after the fix)",
+}
+# Headings of ticket files written up to 1.14: still read, rewritten in English on a change.
+_LEGACY = {
     "request": "## Yêu cầu gốc",
     "guidance": "## Hướng dẫn sửa (User chốt)",
     "response": "## Phản hồi Reviewer (Agent nháp sau khi sửa)",
 }
-_ANY_HEADING = "|".join(re.escape(h) for h in _SECTIONS.values())
+_ANY_HEADING = "|".join(re.escape(h) for h in [*_SECTIONS.values(), *_LEGACY.values()])
 # A line of ticket text that looks like a section heading is stored with one more backslash.
 _ESCAPE_RE = re.compile(rf"^(?=\\*(?:{_ANY_HEADING})[ \t]*$)", re.MULTILINE)
 _UNESCAPE_RE = re.compile(rf"^\\(?=\\*(?:{_ANY_HEADING})[ \t]*$)", re.MULTILINE)
@@ -167,6 +173,9 @@ class IssueStore:
             return [_check_id(item) for item in items]
 
         body = found[2]
+        if not re.search(rf"^{re.escape(_SECTIONS['request'])}[ \t]*$", body, re.MULTILINE):
+            for key, old in _LEGACY.items():
+                body = re.sub(rf"^{re.escape(old)}(?=[ \t]*$)", _SECTIONS[key], body, flags=re.M)
         marks = []
         for key, heading in _SECTIONS.items():
             hits = list(re.finditer(rf"^{re.escape(heading)}[ \t]*$", body, re.MULTILINE))

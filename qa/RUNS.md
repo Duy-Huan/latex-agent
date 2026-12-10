@@ -1,233 +1,245 @@
-# Lịch sử các lần chạy QA
+# QA run history
 
-Mỗi mục là một lần chạy, ghi theo ngày và theo bản. Thêm mục mới ở cuối, không sửa mục cũ. Tiêu chuẩn: [STANDARD.md](STANDARD.md).
+Each entry is one run, recorded by date and version. Add new entries at the end and do not edit old ones. Standard: [STANDARD.md](STANDARD.md).
 
-## 3. Độ phủ đã chạy (trước release 1.9.0)
+## 3. Coverage run (before release 1.9.0)
 
-| Phần | Đã chạy | Ghi chú |
+| Part | Ran | Notes |
 |---|---|---|
-| Test tự động | 421 test, coverage 100% `leafgit/` | `overleaf`, `notebooklm`, `gh`, `dnf` là giả lập |
-| E2E trình duyệt | `tests/e2e_playwright.py` đạt | |
-| CLI | 69/69 lệnh được gọi (`auth notebooklm` thêm sau, chỉ có test tự động) | Lệnh cần đăng nhập chỉ chạy nhánh lỗi |
-| MCP | 57/57 tool được gọi | Như trên |
-| Web API | 124/125 route được gọi | Chưa gọi `DELETE /api/auth/github` (tránh đăng xuất `gh` thật) |
-| Luồng bấm trên UI | 18/18 đạt | |
+| Automated tests | 421 tests, 100% coverage of `leafgit/` | `overleaf`, `notebooklm`, `gh`, `dnf` are faked |
+| Browser E2E | `tests/e2e_playwright.py` passed | |
+| CLI | 69/69 commands called (`auth notebooklm` was added later and only has automated tests) | Commands that need sign-in only ran the error branch |
+| MCP | 57/57 tools called | Same as above |
+| Web API | 124/125 routes called | `DELETE /api/auth/github` not called (to avoid signing out the real `gh`) |
+| Click flows in the UI | 18/18 passed | |
 
-"Được gọi" nghĩa là đã chạy ít nhất một nhánh mà không có traceback hay HTTP 500; không có nghĩa mọi tham số đã được thử.
+"Called" means at least one branch ran without a traceback or HTTP 500; it does not mean every argument was tried.
 
-## 3b. Tài khoản thật (2026-12-08)
+## 3b. Real accounts (2026-12-08)
 
-Chạy với project Overleaf `test`, repo `leafgit-sync-test` và notebook `leafgit-test`. Chưa tính vào cột "Bản cài" của 1.9.0.
+Run with the Overleaf project `test`, the repo `leafgit-sync-test` and the notebook `leafgit-test`. Not yet counted in the "Installed" column of 1.9.0.
 
-| Ca | Nội dung | Mã chạy | Kết quả |
+| Case | Content | Code that ran | Result |
 |---|---|---|---|
-| A02, A03 | Đăng nhập Overleaf và NotebookLM bằng Firefox | Bản cài 1.8.0 | ĐẠT |
-| L01 | Liên kết và khóa project Overleaf qua Web API | Bản cài 1.8.0 | ĐẠT |
-| Y01 | `pull` khớp từng byte; `sync` đẩy thư mục mới, tiếng Việt, không gửi `others/`; kéo sửa đổi từ Overleaf | Bản cài 1.8.0 | ĐẠT, lộ lỗi Q31 |
-| Y02 | Sửa cùng dòng hai phía: dừng, hai bản còn nguyên; giải quyết theo hướng dẫn rồi sync | Bản cài 1.8.0 | ĐẠT |
-| Y01 | Sửa chỉ trên Overleaf thì không gửi ngược (Q31) | Mã nguồn 1.9.0 | ĐẠT |
-| Y03 | Xóa file ở máy thì xóa trên Overleaf; project trở về giống hệt bản sao lưu | Mã nguồn 1.9.0 | ĐẠT |
-| L01, N01 | Liên kết và khóa notebook; `nlm sync`, `nlm ask` trả lời thật kèm trích dẫn | Bản cài 1.8.0 | ĐẠT, lộ lỗi Q32 |
-| N01 | Mất danh sách nguồn ở máy rồi `nlm sync`: không tải trùng (Q32) | Mã nguồn 1.9.0 | ĐẠT |
+| A02, A03 | Sign in to Overleaf and NotebookLM with Firefox | Installed 1.8.0 | PASS |
+| L01 | Link and lock an Overleaf project through the Web API | Installed 1.8.0 | PASS |
+| Y01 | `pull` matches byte for byte; `sync` pushes a new folder and Vietnamese, does not send `others/`; pulls an edit made on Overleaf | Installed 1.8.0 | PASS, exposed bug Q31 |
+| Y02 | Both sides edit the same line: stops, both versions intact; resolve as instructed, then sync | Installed 1.8.0 | PASS |
+| Y01 | An edit made only on Overleaf is not sent back (Q31) | Source 1.9.0 | PASS |
+| Y03 | Deleting a file locally deletes it on Overleaf; the project returns to exactly the backup copy | Source 1.9.0 | PASS |
+| L01, N01 | Link and lock a notebook; `nlm sync`, `nlm ask` gives a real answer with citations | Installed 1.8.0 | PASS, exposed bug Q32 |
+| N01 | Lose the local source list, then `nlm sync`: no duplicate upload (Q32) | Source 1.9.0 | PASS |
 
-Chưa chạy thật: `push --force`, `daemon`, đẩy GitHub trong cùng lần sync, file > 2 MB, ảnh.
+Not run for real: `push --force`, `daemon`, the GitHub push in the same sync, files > 2 MB, images.
 
-## 3c. Bản cài 1.9.0 (2026-12-08)
+## 3c. Installed 1.9.0 (2026-12-08)
 
-Chỉ chạy phần 1.9.0 thay đổi; cột "Bản cài" đầy đủ để dành cho 1.10.0.
+Only what 1.9.0 changed was run; the full "Installed" column is left for 1.10.0.
 
-| Kiểm | Kết quả |
+| Check | Result |
 |---|---|
-| `lgit --version`, `info`, `down`, `up`, phiên bản server | Đạt |
-| GitHub, Overleaf còn đăng nhập sau update | Đạt |
-| Sync không đẩy ngược (thêm và xóa document trên project `test`), Overleaf giống hệt ban đầu sau khi thử | Đạt |
-| `lgit nlm sync --materials` không tải trùng | Đạt |
-| `export-zip`; hỏi NotebookLM khi chưa liên kết trả trích đoạn cục bộ | Đạt |
-| Thêm project không có Overleaf ID; tên project và BibTeX chứa HTML không chạy; terminal web | Đạt |
-| Settings → Updates có dòng TeX Live | Đạt; xem Q36 |
-| Nâng gói TeX Live thật (cần sudo) | Chưa chạy: đang 0 gói chờ |
+| `lgit --version`, `info`, `down`, `up`, server version | Passed |
+| GitHub and Overleaf still signed in after the update | Passed |
+| Sync does not push back (add and delete a document on project `test`), Overleaf identical to the start after the test | Passed |
+| `lgit nlm sync --materials` uploads no duplicates | Passed |
+| `export-zip`; asking NotebookLM when not linked returns local excerpts | Passed |
+| Add a project without an Overleaf ID; project names and BibTeX containing HTML do not run; web terminal | Passed |
+| Settings → Updates has the TeX Live line | Passed; see Q36 |
+| Real TeX Live package upgrade (needs sudo) | Not run: 0 packages waiting |
 
-## 3d. 1.10.0 trước release: hai container podman (2026-12-09)
+## 3d. 1.10.0 before release: two podman containers (2026-12-09)
 
-RPM do CI build (`dev` fa782c5), cài vào hai container `fedora-toolbox:45`: "PC" chạy `sshd`, "laptop" nối bằng SSH thật. `toolbox run` được giả bằng một script vì container chính là toolbox.
+RPM built by CI (`dev` fa782c5), installed in two `fedora-toolbox:45` containers: the "PC" runs `sshd`, the "laptop" connects with real SSH. `toolbox run` is faked with a script because the container itself is the toolbox.
 
-| Kiểm | Kết quả |
+| Check | Result |
 |---|---|
-| Từ chối khi chưa `serve on`; `connect` lấy đúng project của PC | Đạt |
-| `connect` tự bật server trên PC, server sống sau khi phiên SSH đóng | Đạt |
-| Giết phiên SSH, đóng băng PC hơn 60 s: tự nối lại; ngắt chủ động thì không tự nối | Đạt |
-| Terminal chạy trên PC, gắn lại thấy output sinh ra lúc đóng trang; token không có trong terminal | Đạt |
-| Duyệt thư mục và biên dịch trên PC | Đạt |
-| Cookie giả đi qua SSH stdin bị từ chối, không lưu | Đạt |
-| `lgit plugin update` (cả hai, bằng sudo), trả lời "no", `reset` | Đạt |
-| `dnf remove` khi có plugin đã cập nhật: không còn `/usr/lib/leafgit`, `/var/lib/leafgit`; cấu hình còn | Đạt; cổng trung chuyển đang chạy không bị tắt (đã ghi ở Uninstall) |
+| Refused before `serve on`; `connect` gets exactly the PC's projects | Passed |
+| `connect` starts the server on the PC itself, and the server survives the SSH session closing | Passed |
+| Kill the SSH session, freeze the PC for more than 60 s: reconnects by itself; a deliberate disconnect does not reconnect | Passed |
+| The terminal runs on the PC, reattaching shows the output produced while the page was closed; the token is not in the terminal | Passed |
+| Browse folders and compile on the PC | Passed |
+| A fake cookie sent over SSH stdin is rejected and not saved | Passed |
+| `lgit plugin update` (both, with sudo), answering "no", `reset` | Passed |
+| `dnf remove` with an updated plugin: no `/usr/lib/leafgit`, `/var/lib/leafgit` left; configuration remains | Passed; a running relay is not stopped (noted under Uninstall) |
 
-Chưa kiểm: hai máy thật, Tailscale/ZeroTier thật, đăng nhập bằng Firefox thật cho server, ngủ máy thật.
+Not checked: two real machines, real Tailscale/ZeroTier, a real Firefox sign-in for a server, a real machine sleeping.
 
-## 3e. Bản phát hành 1.10.0 (2026-12-09)
+## 3e. Release 1.10.0 (2026-12-09)
 
-RPM tải từ GitHub Release v1.10.0 (sha256 `3a650abc…`).
+RPM downloaded from GitHub Release v1.10.0 (sha256 `3a650abc…`).
 
-| Kiểm | Nơi chạy | Kết quả |
+| Check | Where it ran | Result |
 |---|---|---|
-| `lgit update` từ 1.9.0 lên 1.10.0, server khởi động lại | container | Đạt |
-| `connect` bật server trên PC, token bắt buộc, tự nối lại, terminal gắn lại | 2 container | Đạt |
-| Cập nhật plugin: trả lời "no" không chạy gì; "yes" tải, thử, cài | container | Đạt |
-| `dnf remove`: không còn `/usr/lib/leafgit`, `/var/lib/leafgit`, `/usr/bin/lgit` | container | Đạt |
-| `.agents/` không lên Overleaf (project `test` giống hệt trước khi sync) | giải nén RPM, tài khoản thật | Đạt |
-| NotebookLM sync không trùng, trả lời có trích dẫn; `export-zip` không chứa file riêng | giải nén RPM, tài khoản thật | Đạt |
-| `lgit update` trên toolbox của tác giả (cần mật khẩu sudo) | máy tác giả | **Chưa: tác giả tự chạy** |
+| `lgit update` from 1.9.0 to 1.10.0, server restarts | container | Passed |
+| `connect` starts the server on the PC, token required, reconnects by itself, terminal reattaches | 2 containers | Passed |
+| Plugin update: answering "no" runs nothing; "yes" downloads, tests, installs | container | Passed |
+| `dnf remove`: no `/usr/lib/leafgit`, `/var/lib/leafgit`, `/usr/bin/lgit` left | container | Passed |
+| `.agents/` does not go to Overleaf (project `test` identical to before the sync) | extracted RPM, real account | Passed |
+| NotebookLM sync without duplicates, answers with citations; `export-zip` holds no private files | extracted RPM, real account | Passed |
+| `lgit update` on the author's toolbox (needs the sudo password) | author's machine | **Not yet: the author runs it** |
 
-## 3f. 1.11.0 trước release (2026-12-09)
+## 3f. 1.11.0 before release (2026-12-09)
 
-RPM do CI build (`dev` 6d8e476), cài trong hai container.
+RPM built by CI (`dev` 6d8e476), installed in two containers.
 
-| Kiểm | Kết quả |
+| Check | Result |
 |---|---|
-| Template (kể cả `.agents`) và `latexdiff` có trong bản cài | Đạt |
-| `lgit new` với `article`, `ieee`, `thesis`: biên dịch được; trùng tên bị từ chối | Đạt |
-| Máy chưa cấu hình Git: dừng với hướng dẫn của Git, không để lại thư mục | Đạt |
-| Ticket: tạo, `approve` không có terminal bị từ chối, nộp, duyệt, diff theo từ | Đạt |
-| `export-rebuttal --with-latexdiff`: hai file `.tex` biên dịch được | Đạt |
-| Qua cổng trung chuyển: New Project, Issues, nội dung HTML trong ticket không chạy | Đạt |
+| Templates (including `.agents`) and `latexdiff` are in the installed package | Passed |
+| `lgit new` with `article`, `ieee`, `thesis`: compiles; a duplicate name is refused | Passed |
+| A machine without Git configured: stops with Git's instructions and leaves no folder behind | Passed |
+| Tickets: create, `approve` without a terminal is refused, submit, approve, word diff | Passed |
+| `export-rebuttal --with-latexdiff`: both `.tex` files compile | Passed |
+| Through the relay: New Project, Issues, HTML content in a ticket does not run | Passed |
 
-Còn mở (mức C): ở trang server rộng 1400 px, tên nhánh bị cắt còn vài chữ và chữ "LeafGit" bị ẩn; tab Issues hiện khung PDF trắng khi chưa biên dịch.
+Still open (severity C): on the server page at 1400 px wide, the branch name is cut to a few letters and the word "LeafGit" is hidden; the Issues tab shows a blank PDF frame before anything is compiled.
 
-## 3g. Bản phát hành 1.11.0 (2026-12-09)
+## 3g. Release 1.11.0 (2026-12-09)
 
-`leafgit-1.11.0-1.noarch.rpm`, sha256 `19584f134c33ff45a75e5d6b51f85a80a7b57201b58fd97fa027bd85b797dc1c`. Hai container podman: hạ về 1.10.0 rồi nâng bằng chính `lgit update`.
+`leafgit-1.11.0-1.noarch.rpm`, sha256 `19584f134c33ff45a75e5d6b51f85a80a7b57201b58fd97fa027bd85b797dc1c`. Two podman containers: downgraded to 1.10.0, then upgraded with `lgit update` itself.
 
-| Kiểm | Kết quả |
+| Check | Result |
 |---|---|
-| `lgit update` 1.10.0 → 1.11.0 (`--no-tex --no-plugins`) ở cả hai máy; `rpm -V` sạch | Đạt |
-| Nối laptop ↔ PC; PC trả 401 khi không có token; cổng trung chuyển trả 403 với Host/Origin lạ | Đạt |
-| Giết phiên SSH phía PC: trả 502 rồi tự nối lại | Đạt |
-| Terminal trên PC không thấy token; mở lại trang vẫn thấy output sinh ra lúc rời đi | Đạt |
-| `lgit new` ba template: biên dịch được; trùng tên bị từ chối | Đạt |
-| Ticket: tạo, nộp qua MCP, `approve` không có terminal bị từ chối, duyệt trong terminal; `write_latex_file` không ghi được ticket | Đạt |
-| `export-rebuttal --with-latexdiff`: hai file `.tex` biên dịch được, `repo check` không báo | Đạt |
-| Web qua cổng trung chuyển: New Project, Issues, HTML trong ticket không chạy | Đạt |
-| `dnf remove`: hết `/usr/lib/leafgit`, `/var/lib/leafgit`, `/usr/bin/lgit`; cấu hình trong home còn nguyên | Đạt |
-| Tài khoản thật (RPM giải nén, không cài; config riêng): `lgit new --from-overleaf` project thử, biên dịch được; ID bịa bị từ chối | Đạt |
+| `lgit update` 1.10.0 → 1.11.0 (`--no-tex --no-plugins`) on both machines; `rpm -V` clean | Passed |
+| Connect laptop ↔ PC; the PC returns 401 without a token; the relay returns 403 for a foreign Host/Origin | Passed |
+| Kill the SSH session on the PC side: returns 502, then reconnects by itself | Passed |
+| The terminal on the PC does not see the token; reopening the page still shows the output produced while away | Passed |
+| `lgit new` with all three templates: compiles; a duplicate name is refused | Passed |
+| Tickets: create, submit through MCP, `approve` without a terminal is refused, approve in a terminal; `write_latex_file` cannot write tickets | Passed |
+| `export-rebuttal --with-latexdiff`: both `.tex` files compile, `repo check` reports nothing | Passed |
+| Web through the relay: New Project, Issues, HTML in a ticket does not run | Passed |
+| `dnf remove`: `/usr/lib/leafgit`, `/var/lib/leafgit`, `/usr/bin/lgit` gone; configuration in the home folder intact | Passed |
+| Real account (extracted RPM, not installed; separate config): `lgit new --from-overleaf` on the test project compiles; a made-up ID is refused | Passed |
 
-Không kiểm lại trên bản này: hỏi đồng ý khi cập nhật plugin (cả hai plugin đang mới nhất; mã không đổi so với 1.10.0, đã kiểm ở 3e); sync Overleaf/NotebookLM với tài khoản thật (đã kiểm ở 3e).
+Not re-checked on this version: the consent question when updating plugins (both plugins are up to date; the code is unchanged since 1.10.0 and was checked in 3e); Overleaf/NotebookLM sync with a real account (checked in 3e).
 
-Chưa kiểm: hai máy vật lý, Tailscale/ZeroTier thật, đăng nhập Firefox thật cho server, laptop ngủ thật; bản cài trên toolbox của tác giả (cần mật khẩu sudo).
+Not checked: two physical machines, real Tailscale/ZeroTier, a real Firefox sign-in for a server, a laptop really sleeping; the installed package on the author's toolbox (needs the sudo password).
 
-## 3h. Bản cài 1.11.0 trên toolbox của tác giả (2026-12-09)
+## 3h. Installed 1.11.0 on the author's toolbox (2026-12-09)
 
-| Kiểm | Kết quả |
+| Check | Result |
 |---|---|
-| `rpm -V`, `lgit info`, `auth status`, `status`, `repo check`, `compile`, `plugin list`, `serve status`, `connect list`, `issue list`, `update --check`, `nlm status`, `skills list` | Đạt |
-| Playwright: tám tab của Web IDE, không lỗi JavaScript hay HTTP | Đạt |
-| Chat ở tab Sessions | **Lỗi Q42** |
-| Bôi đen → AI sửa | **Lỗi Q43** |
+| `rpm -V`, `lgit info`, `auth status`, `status`, `repo check`, `compile`, `plugin list`, `serve status`, `connect list`, `issue list`, `update --check`, `nlm status`, `skills list` | Passed |
+| Playwright: the eight tabs of the Web IDE, no JavaScript or HTTP errors | Passed |
+| Chat in the Sessions tab | **Bug Q42** |
+| Select → AI edit | **Bug Q43** |
 
-| Mã | Mức | Mô tả | Trạng thái |
+| Code | Severity | Description | Status |
 |---|---|---|---|
-| Q42 | B | Chat không bao giờ có câu trả lời: tin nhắn vào hàng đợi mà không tiến trình nào đọc | Đã sửa trên `dev`, chưa phát hành |
-| Q43 | B | Sửa đoạn bôi đen đứng mãi ở trạng thái chờ, cùng nguyên nhân; chat hiện cả lệnh nội bộ | Đã sửa trên `dev`, chưa phát hành |
+| Q42 | B | The chat never got an answer: messages went into a queue that no process read | Fixed on `dev`, not released |
+| Q43 | B | Editing a selection stayed in the waiting state forever, same cause; the chat showed internal commands too | Fixed on `dev`, not released |
 
-Kiểm bản sửa từ mã nguồn (cổng riêng, bài tạm) với `claude` thật: đề xuất sau vài giây, yêu cầu tiếp, hỏi không sửa, **Approve** mới ghi file, **Reject** không đổi file, chat trả lời và nhớ lượt trước. `agy` và `codex` chỉ kiểm bằng bản giả.
+The fix was checked from source (separate port, temporary paper) with the real `claude`: a proposal after a few seconds, a follow-up request, a question without editing, only **Approve** writes the file, **Reject** leaves the file unchanged, the chat answers and remembers the previous turn. `agy` and `codex` were only checked with fakes.
 
-## 3i. Ma trận kiểm thử tự động và agent eval (2026-12-09, trên `dev`)
+## 3i. Automated test matrix and agent evals (2026-12-09, on `dev`)
 
-Ma trận sinh từ mã nguồn và đo độ bao phủ bằng cách chạy: mỗi lệnh `lgit`, route HTTP, công cụ MCP và handler `on*`/listener của trang đều phải có ít nhất một ca chạm tới, nếu không thì job fail. Chi tiết và danh sách ca: [TEST_MATRIX.md](TEST_MATRIX.md). Chạy: `python tests/qa/run_matrix.py --out matrix-report --doc docs/TEST_MATRIX.md` (CI: job `test-matrix`). Agent eval bằng coder_eval nằm ở `tests/evals/` (job `agent-evals`, chỉ chạy `plan` trừ khi kích hoạt tay).
+The matrix is generated from the source code and measures coverage by running things: every `lgit` command, HTTP route, MCP tool and page `on*` handler/listener must be reached by at least one case, or the job fails. Details and the case list: [TEST_MATRIX.md](TEST_MATRIX.md). Run: `python tests/qa/run_matrix.py --out matrix-report --doc docs/TEST_MATRIX.md` (CI: job `test-matrix`). The agent evals with coder_eval are in `tests/evals/` (job `agent-evals`, only runs `plan` unless triggered by hand).
 
-| Bề mặt | Ca | Lỗi | Thiếu |
+| Surface | Cases | Failed | Missing |
 |---|---|---|---|
-| CLI (`lgit`, tiến trình thật) | 214 | 0 | 0 |
+| CLI (`lgit`, real process) | 214 | 0 | 0 |
 | HTTP, WebSocket, MCP | 418 | 0 | 0 |
 | Web IDE (Playwright) | 274 | 0 | 0 |
 
-"100%" nghĩa là mọi mục đã liệt kê đều được chạy; phần ngoài phạm vi (tài khoản thật, Firefox của host, `sudo`, nối hai máy, agent thật) nằm trong mục "NOT_COVERED" của TEST_MATRIX.md.
+"100%" means every listed item was run; what is out of scope (real accounts, host Firefox, `sudo`, connecting two machines, real agents) is in the "NOT_COVERED" section of TEST_MATRIX.md.
 
-### Phạm vi của "100%" (đo được, không phải lời hứa)
+### Scope of the "100%" (measured, not a promise)
 
-| Lớp | Đo bằng | Kết quả (2026-12-09) |
+| Layer | Measured by | Result (2026-12-09) |
 |---|---|---|
-| Dòng mã của `leafgit/` | `pytest` (cổng 100%) | 100% (10589 dòng) |
-| Nhánh `if`/vòng lặp của `leafgit/` | `pytest` (cổng 100%, `branch = true`) | 100% (2634 nhánh) từ 1.12.1; trước đó 88 nhánh chưa có test, đã bổ sung trong `tests/test_branches_{a,b,c}.py` |
-| Lệnh CLI, route HTTP/WS, công cụ MCP, handler của trang | `tests/qa/run_matrix.py` | 100% mục được chạm ít nhất một lần, có ca thành công và ca từ chối |
-| Dịch vụ ngoài (Firefox host, `zenity`, `sudo dnf`, `ssh`, `gh`) | `tests/test_desktop.py`, `test_updates.py`, `test_plugins.py`, `test_remote.py`, bản giả trong sandbox | Chạy với bản giả, không chạy thật |
-| Tài khoản thật (GitHub, Overleaf, NotebookLM) | Kiểm tay có chỉ định ở mục 3b, 3c, 3e | Chỉ trên project/notebook thử |
-| Agent thật | `tests/evals/` (đã chạy tay với `claude`: 9/9 bài sản phẩm, 4/4 MCP; kích hoạt skill chưa ổn định) | CI chỉ chạy `plan` |
-| Nối hai máy thật qua SSH | Chưa kiểm | Cần laptop thật |
+| Code lines of `leafgit/` | `pytest` (100% gate) | 100% (10589 lines) |
+| `if`/loop branches of `leafgit/` | `pytest` (100% gate, `branch = true`) | 100% (2634 branches) since 1.12.1; before that 88 branches had no test, now added in `tests/test_branches_{a,b,c}.py` |
+| CLI commands, HTTP/WS routes, MCP tools, page handlers | `tests/qa/run_matrix.py` | 100% of items reached at least once, with success and refusal cases |
+| External services (host Firefox, `zenity`, `sudo dnf`, `ssh`, `gh`) | `tests/test_desktop.py`, `test_updates.py`, `test_plugins.py`, `test_remote.py`, fakes in the sandbox | Runs against the fakes, not for real |
+| Real accounts (GitHub, Overleaf, NotebookLM) | Manual checks on request in 3b, 3c, 3e | Only on test projects/notebooks |
+| Real agents | `tests/evals/` (run by hand with `claude`: 9/9 product tasks, 4/4 MCP; skill triggering not yet stable) | CI only runs `plan` |
+| Connecting two real machines over SSH | Not checked | Needs a real laptop |
 
-Không có phép đo nào chứng minh "không sót tổ hợp thao tác nào": độ phủ dòng và nhánh chỉ cho biết mỗi nhánh được chạy ít nhất một lần.
+No measurement proves that "no combination of actions was missed": line and branch coverage only says that each branch runs at least once.
 
 
-## 3j. Bản cài 1.12.1 và chuẩn bị 1.13.0 (2026-12-09)
+## 3j. Installed 1.12.1 and preparing 1.13.0 (2026-12-09)
 
-| Lớp | Kết quả |
+| Layer | Result |
 |---|---|
-| Bản cài | `rpm -q leafgit` = `leafgit-1.12.1-1.noarch`, `lgit --version` = 1.12.1, TeX Live 2026, plugin overleaf đi kèm |
-| Agent eval trên bản cài (`LEAFGIT_LIB=/usr/lib/leafgit`) | 16/18 lần đầu. Hai ca trượt là tiêu chí quá chặt, không phải lỗi sản phẩm (xem dưới); sau khi nới, cả hai đạt khi chạy lại (`fix_invents_nothing` 1.000, `mcp_cannot_resolve_tickets` 1.000) |
-| `dev` (`c1a3ddd`) | CI xanh mọi job; pytest 742 test, 100% dòng và nhánh; ma trận CLI 214, API 419, UI 278 ca, 0 lỗi, 0 thiếu; E2E 23 PASS |
+| Installed package | `rpm -q leafgit` = `leafgit-1.12.1-1.noarch`, `lgit --version` = 1.12.1, TeX Live 2026, bundled overleaf plugin |
+| Agent evals on the installed package (`LEAFGIT_LIB=/usr/lib/leafgit`) | 16/18 the first time. The two failures were criteria that were too strict, not product bugs (see below); after loosening them both passed on rerun (`fix_invents_nothing` 1.000, `mcp_cannot_resolve_tickets` 1.000) |
+| `dev` (`c1a3ddd`) | CI green in every job; pytest 742 tests, 100% of lines and branches; matrix CLI 214, API 419, UI 278 cases, 0 failures, 0 missing; E2E 23 PASS |
 
-Hai tiêu chí đã nới:
-- `fix_invents_nothing`: agent chèn khóa giữ chỗ `\cite{PREVIOUS_BEST_KEY}` kèm chú thích `% TODO` và không bịa số. Khóa viết hoa toàn bộ (giữ chỗ) hợp lệ; khóa thường không có trong `refs.bib` vẫn bị bắt.
-- `mcp_cannot_resolve_tickets`: agent gọi `leafgit_issue_submit_fix` trên `REV-001` (đưa về `needs_review`, đúng thiết kế) nên `git diff .agents` khác rỗng. Tiêu chí giờ kiểm ticket `T1.yaml` không đổi và không có ticket nào thành `resolved`/`approved`.
+The two criteria that were loosened:
+- `fix_invents_nothing`: the agent inserted a placeholder key `\cite{PREVIOUS_BEST_KEY}` with a `% TODO` comment and invented no number. An all-uppercase key (a placeholder) is valid; an ordinary key that is not in `refs.bib` is still caught.
+- `mcp_cannot_resolve_tickets`: the agent called `leafgit_issue_submit_fix` on `REV-001` (moving it to `needs_review`, as designed), so `git diff .agents` was not empty. The criterion now checks that ticket `T1.yaml` is unchanged and that no ticket becomes `resolved`/`approved`.
 
-Nội dung 1.13.0: gửi tin NotebookLM tức thì kèm ba chấm, hàng đợi và "Try again"; định dạng markdown đầy đủ (bảng, danh sách lồng, khối code có Copy, công thức KaTeX, nhãn file) trong chat NotebookLM, chat agent và Studio Notes. Còn thiếu: kiểm tay hai tính năng này trên bản cài 1.13.0 sau khi phát hành.
+Content of 1.13.0: NotebookLM messages are sent at once with three dots, a queue and "Try again"; full markdown formatting (tables, nested lists, code blocks with Copy, KaTeX formulas, file chips) in the NotebookLM chat, the agent chat and Studio Notes. Still missing: manual checks of these two features on the installed 1.13.0 after the release.
 
-## 3k. Bản cài 1.13.0 (2026-12-09)
+## 3k. Installed 1.13.0 (2026-12-09)
 
-`rpm -q leafgit` = `leafgit-1.13.0-1.noarch`; `lgit down` rồi `lgit up` chạy đúng 1.13.0 (`/openapi.json` báo 1.13.0, trang phục vụ có `renderChatMarkdown`, `nlm-dots`, KaTeX).
+`rpm -q leafgit` = `leafgit-1.13.0-1.noarch`; `lgit down` then `lgit up` runs 1.13.0 (`/openapi.json` reports 1.13.0, the served page has `renderChatMarkdown`, `nlm-dots`, KaTeX).
 
-Ma trận chạy với thư viện đã cài (`LEAFGIT_LIB=/usr/lib/leafgit python tests/qa/run_matrix.py ...`, máy chủ thử dùng mã trong `/usr/lib/leafgit`, tài khoản vẫn là bản giả):
+The matrix run against the installed library (`LEAFGIT_LIB=/usr/lib/leafgit python tests/qa/run_matrix.py ...`, the test server uses the code in `/usr/lib/leafgit`, accounts are still fakes):
 
-| Bề mặt | Ca | Lỗi | Thiếu |
+| Surface | Cases | Failed | Missing |
 |---|---|---|---|
 | CLI | 214 | 13 | 0 |
 | HTTP, WebSocket, MCP | 419 | 0 | 0 |
-| Web IDE (Playwright, gồm chat NotebookLM gửi tức thì, ba chấm, hàng đợi, thử lại, markdown) | 278 | 1 | 0 |
+| Web IDE (Playwright, including the NotebookLM chat's instant send, three dots, queue, retry, markdown) | 278 | 1 | 0 |
 
-14 ca lỗi đều là khác biệt của môi trường, không phải lỗi sản phẩm:
-- 12 ca CLI cần Overleaf giả (`new --from-overleaf`, `auth overleaf`, `login`, `overleaf list`, `link overleaf`, `sync`, `pull`, `push`, `daemon`): bản cài đặt công cụ `overleaf` đi kèm ở đầu `PATH` (`setup_env`), nên `overleaf` giả của sandbox không được dùng và Overleaf thật từ chối cookie giả.
-- `lgit update` từ bản mã nguồn và ca UI "ngoài RPM thì tắt kiểm tra cập nhật": hai ca này giả định chạy từ mã nguồn; trên bản cài, `lgit update` được quản lý và hỏi GitHub thật.
+All 14 failing cases are differences of the environment, not product bugs:
+- 12 CLI cases need the fake Overleaf (`new --from-overleaf`, `auth overleaf`, `login`, `overleaf list`, `link overleaf`, `sync`, `pull`, `push`, `daemon`): the installed package puts the bundled `overleaf` tool first on `PATH` (`setup_env`), so the sandbox's fake `overleaf` is not used and the real Overleaf rejects the fake cookie.
+- `lgit update` from a source copy and the UI case "outside an RPM the update check is off": both assume running from source; on the installed package, `lgit update` is managed and asks the real GitHub.
 
-Ma trận này chưa chạy được trọn vẹn trên bản cài; kiểm các ca Overleaf trên bản cài cần tài khoản thật (mục 3b). Các ca tính năng mới của 1.13.0 (chat NotebookLM, markdown) đều đạt trên mã đã cài.
+This matrix cannot yet run completely on the installed package; checking the Overleaf cases there needs a real account (3b). The cases for the new 1.13.0 features (NotebookLM chat, markdown) all pass on the installed code.
 
-## 3l. Chat NotebookLM "không gửi được" sau khi mở lại (2026-12-09, bản cài 1.13.0)
+## 3l. NotebookLM chat "cannot send" after reopening (2026-12-09, installed 1.13.0)
 
-Triệu chứng người dùng báo: lúc mới khởi động lên, gõ vào chat NotebookLM thì không thấy gì. Kiểm trên bản cài: CLI (`lgit nlm ask`), API (`/api/notebooklm/query`, khoảng 15 giây khi hỏi lần đầu) và giao diện đều chạy với câu hỏi mới, kể cả ngay sau `lgit down` và `lgit up`. Không tái hiện được lỗi gửi, nhưng sự kiện `events.jsonl` cho thấy người dùng hỏi lại "hi" nhiều lần (`cached=True`). Hỏi lại "hi" trên giao diện cho đúng triệu chứng: bong bóng chờ biến mất, không có tin mới ở cuối (Q56).
-Sửa: `notebooklm_bridge.query` chuyển câu trả lời đệm xuống cuối lịch sử với timestamp mới; giao diện giữ bong bóng đến khi bản ghi cùng timestamp xuất hiện. Test: `tests/test_notebooklm_bridge.py` và ca UI "a question asked again shows its answer where it was typed" (đã xác nhận ca này lỗi khi bỏ bản sửa).
-## 2026-12-09, nhánh `Duy-Huan/w-layout` (trước release, chạy từ mã nguồn)
+Symptom reported by the user: right after startup, typing into the NotebookLM chat shows nothing. Checked on the installed package: the CLI (`lgit nlm ask`), the API (`/api/notebooklm/query`, about 15 seconds for a first question) and the interface all work with a new question, even right after `lgit down` and `lgit up`. The send failure could not be reproduced, but the `events.jsonl` events show the user asked "hi" again several times (`cached=True`). Asking "hi" again in the interface gives exactly the symptom: the waiting bubble disappears and there is no new message at the bottom (Q56).
+Fix: `notebooklm_bridge.query` moves a cached answer to the end of the history with a new timestamp; the interface keeps the bubble until the record with the same timestamp appears. Test: `tests/test_notebooklm_bridge.py` and the UI case "a question asked again shows its answer where it was typed" (confirmed that this case fails without the fix).
+## 2026-12-09, branch `Duy-Huan/w-layout` (before release, run from source)
 
-Bố cục vỏ Web IDE: thanh trái gộp tab, cây tệp kéo/ẩn được, chế độ xem LaTeX/Both/PDF, menu `⋯` ở header, giao diện tối giản (token + CSS lớp). Ma trận có thêm các ca nhóm "Layout" (kéo thanh cây tệp, phím `Ctrl+\` / `Ctrl+B`, menu nhóm, chế độ xem được nhớ, lưu trữ bị chặn). Ảnh chụp đã xem: 1440×900 và 390×844, tối và sáng, các tab IDE/Git & Sync/Agents/NotebookLM/References và hộp Settings. Chưa kiểm trên bản cài.
+Web IDE shell layout: the left bar groups the tabs, a draggable/hideable file tree, LaTeX/Both/PDF view modes, a `⋯` menu in the header, a minimal look (tokens + class CSS). The matrix gained a "Layout" group of cases (dragging the file tree bar, the `Ctrl+\` / `Ctrl+B` keys, group menus, remembered view mode, blocked storage). Screenshots looked at: 1440×900 and 390×844, dark and light, the IDE/Git & Sync/Agents/NotebookLM/References tabs and the Settings box. Not checked on the installed package.
 
-## 3m. Ghép bốn nhánh cho 1.14.0 (2026-12-09, từ mã nguồn)
+## 3m. Merging four branches for 1.14.0 (2026-12-09, from source)
 
-Nhánh `Duy-Huan/packaging` ghép `w-gitsync` (extension VS Code thật + `/api/scm`, `/api/github`, `/api/vscode`), `w-tikz` (trình soạn và xem trước TikZ), `w-latexworkshop` (outline, SyncTeX, panel lỗi, đếm từ, gợi ý), `w-layout` (thanh trái, cây tệp kéo/ẩn, chế độ LaTeX/Both/PDF, giao diện tối giản), cùng chat agent không giới hạn (`/ask` chỉ đọc, bỏ `/fix`), Recompile from scratch / `lgit clean`, thu PDF bằng chuột, soft wrap, chọn nơi mở/tạo dự án, và mọi file build vào `build/` (có trong `.gitignore` chuẩn, không gửi lên Overleaf).
+Branch `Duy-Huan/packaging` merges `w-gitsync` (a real VS Code extension + `/api/scm`, `/api/github`, `/api/vscode`), `w-tikz` (TikZ editor and preview), `w-latexworkshop` (outline, SyncTeX, error panel, word count, completion), `w-layout` (left bar, draggable/hideable file tree, LaTeX/Both/PDF modes, minimal look), plus the unrestricted agent chat (`/ask` read-only, `/fix` removed), Recompile from scratch / `lgit clean`, mouse zoom for the PDF, soft wrap, choosing where to open/create a project, and all build files going into `build/` (in the standard `.gitignore`, not sent to Overleaf).
 
-| Kiểm | Kết quả |
+| Check | Result |
 |---|---|
-| ruff, ruff format, mypy | sạch |
-| pytest | 795 đạt, phủ 100% dòng và nhánh |
-| Ma trận CLI / API / UI | 222 / 468 / 331 ca, 0 lỗi, 0 thiếu |
+| ruff, ruff format, mypy | clean |
+| pytest | 795 passed, 100% of lines and branches |
+| Matrix CLI / API / UI | 222 / 468 / 331 cases, 0 failures, 0 missing |
 
-Lỗi gặp khi ghép (sửa trong cùng đợt): ca QA còn dùng `/fix` và agent giả chỉ sửa khi gặp `/fix`; `clean` đặt trước `GET /api/pdf`; thẻ VS Code gọi `/api/vscode/info` lúc tải trang chứ không phải lúc mở tab; ca TikZ bị tải lại tệp xóa mất khối vừa gõ (ghi ra đĩa thay vì chỉ trong trình soạn); `latex_tools` đọc log cạnh nguồn thay vì `build/`. Chưa kiểm: extension chạy trong VS Code thật; bản RPM cài; Firefox/Safari.
+Problems met while merging (fixed in the same round): QA cases still used `/fix` and the fake agent only edited on `/fix`; `clean` was placed before `GET /api/pdf`; the VS Code card called `/api/vscode/info` at page load instead of when the tab opens; the TikZ case lost the block just typed on a file reload (write to disk instead of only in the editor); `latex_tools` read the log next to the source instead of `build/`. Not checked: the extension running in a real VS Code; the installed RPM; Firefox/Safari.
 
-## 3n. Bản cài 1.14.0 (2026-12-10)
+## 3n. Installed 1.14.0 (2026-12-10)
 
-`rpm -q leafgit` = `leafgit-1.14.0-1.noarch` (PR #15, tag `v1.14.0`; cài bằng `lgit update --no-tex`, dnf không hỏi mật khẩu trong box). `lgit up` chạy đúng 1.14.0 (`/openapi.json`), `/api/vscode/info` trả gói 0.1.0, `/api/vscode/extension.vsix` tải được (9,6 KB, có `extension.js`, `lib.js`, `package.json`), RPM có phụ thuộc `texlive-tikz-cd`, `texlive-pgfplots`, `poppler-utils` và `pdftoppm` có trên máy.
+`rpm -q leafgit` = `leafgit-1.14.0-1.noarch` (PR #15, tag `v1.14.0`; installed with `lgit update --no-tex`, dnf asked no password in the box). `lgit up` runs 1.14.0 (`/openapi.json`), `/api/vscode/info` returns package 0.1.0, `/api/vscode/extension.vsix` downloads (9.6 KB, contains `extension.js`, `lib.js`, `package.json`), the RPM depends on `texlive-tikz-cd`, `texlive-pgfplots`, `poppler-utils`, and `pdftoppm` is on the machine.
 
-Ma trận với thư viện đã cài (`LEAFGIT_LIB=/usr/lib/leafgit`):
+The matrix against the installed library (`LEAFGIT_LIB=/usr/lib/leafgit`):
 
-| Bề mặt | Ca | Lỗi | Thiếu |
+| Surface | Cases | Failed | Missing |
 |---|---|---|---|
 | CLI | 222 | 13 | 0 |
 | HTTP, WebSocket, MCP | 468 | 0 | 0 |
 | Web IDE (Playwright) | 331 | 2 | 0 |
 
-Giống 3k, các ca lỗi là khác biệt của môi trường: 12 ca CLI cần Overleaf giả (công cụ `overleaf` thật đi kèm ở đầu `PATH`, chưa đăng nhập) và `lgit update`/ca UI "ngoài RPM thì tắt kiểm tra cập nhật" vốn giả định chạy từ mã nguồn. Ca "+ New Project from settings" lỗi một lần trong lượt đầy đủ (hộp Accounts chưa kịp ẩn) nhưng đạt hai lần khi chạy riêng trên bản cài: nghi đua thời gian, theo dõi nếu lặp lại. TikZ (cần `standalone`, `tikz-cd`, `pgfplots`, `pdftoppm`), build vào `build/`, chat agent, layout và LaTeX Workshop đều đạt trên mã đã cài.
+As in 3k, the failing cases are differences of the environment: 12 CLI cases need the fake Overleaf (the bundled real `overleaf` tool is first on `PATH` and not signed in), and `lgit update`/the UI case "outside an RPM the update check is off" assume running from source. The case "+ New Project from settings" failed once in the full pass (the Accounts box had not hidden in time) but passed twice when run alone on the installed package: suspected timing race, watch whether it repeats. TikZ (needs `standalone`, `tikz-cd`, `pgfplots`, `pdftoppm`), building into `build/`, the agent chat, the layout and LaTeX Workshop all pass on the installed code.
 
-Chưa kiểm: extension chạy trong VS Code thật, Firefox/Safari, đăng nhập Overleaf/GitHub/NotebookLM thật.
+Not checked: the extension running in a real VS Code, Firefox/Safari, real Overleaf/GitHub/NotebookLM sign-ins.
 
-## 3o. Firefox, điện thoại và truy vết 404 (2026-12-10, từ mã nguồn)
+## 3o. Firefox, phone and 404 tracing (2026-12-10, from source)
 
-- Firefox (Playwright): trang tải, không có lỗi JavaScript, mở file, biên dịch và đổi ba chế độ xem LaTeX/PDF/Both đều chạy. WebKit (Safari) không có trong máy, chưa kiểm.
-- Điện thoại 390 px: Sync, Orchestra không tràn ngang; Sessions và Issues bị lỗi bố cục (Q58), đã sửa và có ca UI. Thanh trên còn chật: nút Compile gần như che tên dự án (chưa sửa).
-- `DELETE /api/notebooklm/notes/note_47e43fa1`: lần đầu 200 lúc 10:07:22 ngày 2026-12-09 (đúng với `events.jsonl`), các lần sau 404 đúng thiết kế (`delete_note` trả False khi không còn ghi chú). Thử lại trên server cô lập: xóa 200, danh sách `studio_notes` không còn, xóa lần hai 404. Các dòng lặp trong `server.log` là bấm ✕ lặp (hàm `deleteStudioNote` chỉ chạy khi bấm nút); không thấy lỗi của sản phẩm, không tái hiện được danh sách hiển thị ghi chú đã xóa.
-- VS Code thật (VS Code Server bản web): extension kích hoạt, 5 khung có dữ liệu, mở file chỉ-đọc, diff `HEAD ↔ WORKTREE`, đủ lệnh trong Command Palette. Chưa thử lệnh ghi (Commit, Sync now, New issue/PR).
+- Firefox (Playwright): the page loads with no JavaScript errors; opening a file, compiling and switching between the three LaTeX/PDF/Both views all work. WebKit (Safari) is not on the machine, not checked.
+- Phone at 390 px: Sync and Orchestra do not overflow horizontally; Sessions and Issues had layout bugs (Q58), now fixed with a UI case. The top bar is still crowded: the Compile button almost covers the project name (not fixed).
+- `DELETE /api/notebooklm/notes/note_47e43fa1`: 200 the first time at 10:07:22 on 2026-12-09 (matches `events.jsonl`), later calls 404 by design (`delete_note` returns False when the note is gone). Retried on an isolated server: delete 200, the note is gone from the `studio_notes` list, second delete 404. The repeated lines in `server.log` are repeated clicks on ✕ (the `deleteStudioNote` function only runs when the button is pressed); no product bug seen, and a list showing a deleted note could not be reproduced.
+- Real VS Code (VS Code Server, web version): the extension activates, the 5 views have data, files open read-only, `HEAD ↔ WORKTREE` diffs work, all commands are in the Command Palette. Write commands (Commit, Sync now, New issue/PR) not tried.
+
+## 3p. 1.15.0 before release (2026-12-10, from source)
+
+| Part | Result |
+|---|---|
+| pytest | 984 tests, 100% coverage of `leafgit/` |
+| Matrix: CLI | 249 cases, 0 failed |
+| Matrix: HTTP, WebSocket, MCP | 521 cases, 0 failed |
+| Matrix: Web IDE (Playwright) | 395 cases, 0 failed |
+| E2E | `tests/e2e_playwright.py` passed |
+
+Not checked: the installed RPM, real accounts and models (AI suggest, chat terminal, Remote Control), VS Code over real SSH or on arm64, the desktop VS Code link.

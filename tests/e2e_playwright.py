@@ -10,6 +10,7 @@ import argparse
 import os
 import shutil
 import subprocess
+import sys
 import tempfile
 import threading
 import time
@@ -62,10 +63,18 @@ remote Overleaf state $R_t$ subject to version-controlled Git snapshots:
 \end{document}
 """
 
-# Stands in for the user's `claude`: E2E must never reach a real account.
-FAKE_CLAUDE = r"""#!/usr/bin/env python3
+# Stands in for the user's `claude`, `codex` and `agy`: E2E must never reach a real account.
+# Without `-p` they are the terminal screens of tests/fake_tui.py.
+FAKE_CLAUDE = r"""
 import sys
 
+if "-p" not in sys.argv and sys.argv[1:2] != ["exec"]:
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location("fake_tui", FAKE_TUI)
+    fake = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(fake)
+    sys.exit(fake.main())
 prompt = sys.argv[-1]
 if "<selected" not in prompt:
     print("Reply from the fake agent")
@@ -432,7 +441,7 @@ def run_e2e(screenshots_dir: Path) -> None:
                 ).click()
                 page.wait_for_function(
                     "document.getElementById('activeRemoteWebLink')"
-                    "?.textContent.includes('Pop-out Claude')",
+                    "?.textContent.includes('Open on claude.ai')",
                     timeout=10000,
                 )
                 # Attach a real tiny PNG screenshot into the composer
@@ -553,10 +562,9 @@ def run_e2e(screenshots_dir: Path) -> None:
                 print(f"[PASS] Thin CLI Chatbot Shell + / Commands -> {shot_slash}")
 
                 page.click("#slashCommandMenu button[data-slash-cmd='/status']")
-                page.click("#btnSendChatMessage")
                 page.wait_for_function(
-                    "document.getElementById('agentChatTimeline').textContent.includes('/status')",
-                    timeout=10000,
+                    "!document.getElementById('terminalStatus').classList.contains('hidden')",
+                    timeout=20000,
                 )
                 page.click("#btnToggleChatSidebar")
                 assert page.locator("#agentSidebarPanel").is_hidden()
@@ -765,11 +773,17 @@ if __name__ == "__main__":
     with tempfile.TemporaryDirectory(prefix="lgit-e2e-tmux-") as tmux_dir:
         os.environ["TMUX_TMPDIR"] = tmux_dir
         os.environ.pop("TMUX", None)
-        fake = Path(tmux_dir) / "bin" / "claude"
-        fake.parent.mkdir()
-        fake.write_text(FAKE_CLAUDE, encoding="utf-8")
-        fake.chmod(0o755)
-        os.environ["PATH"] = f"{fake.parent}{os.pathsep}{os.environ['PATH']}"
+        bin_dir = Path(tmux_dir) / "bin"
+        bin_dir.mkdir()
+        tui = repr(str(Path(__file__).resolve().parent / "fake_tui.py"))
+        for name in ("claude", "codex", "agy"):
+            fake = bin_dir / name
+            fake.write_text(
+                f"#!{sys.executable}\nFAKE_TUI = {tui}\n{FAKE_CLAUDE}", encoding="utf-8"
+            )
+            fake.chmod(0o755)
+        os.environ["PATH"] = f"{bin_dir}{os.pathsep}{os.environ['PATH']}"
+        os.environ["CLAUDE_CONFIG_DIR"] = str(Path(tmux_dir) / "claude")
         try:
             run_e2e(args.screenshots_dir)
         finally:

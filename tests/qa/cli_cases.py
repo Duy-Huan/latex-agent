@@ -12,9 +12,11 @@ import sys
 import tempfile
 import time
 import urllib.request
+import zipfile
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
+import fake_code_server
 import sandbox
 import typer
 from sandbox import OL_ID, git, make_paper
@@ -192,6 +194,15 @@ def run_matrix(base: Path) -> list[Result]:
     c("latex wordcount", [], says="total")
     c("latex wordcount", ["-p", "ghost"], NO)
     c("latex problems", [], says="0 error(s)")
+    c("latex lint", [], says="0 error(s)")
+    c("help", [], says="latex-figure-craft")
+    c("help", ["nope"], NO)
+    c("guide", [])
+    c("guide", ["zzzz"], NO)
+    c("language", ["en"], says="English")
+    c("language", ["fr"], NO)
+    c("attach", ["ghost"], NO)
+    c("latex lint", ["ghost.tex"], NO)
     c("latex problems", ["-p", "ghost"], NO)
     c("export-zip", ["--output", str(base / "out.zip")])
     c("export-zip", ["--output", str(paper / "main.tex" / "x.zip")], NO)
@@ -298,6 +309,17 @@ def run_matrix(base: Path) -> list[Result]:
     c("new", ["copy", "--from-overleaf", OL_ID, "--parent", str(made)], says="Not linked")
     c("new", ["copy2", "--from-overleaf", "c" * 24, "--parent", str(made)], NO)
     c("new", ["bare", "-t", "article", "--no-memory", "--parent", str(made)])
+    zipped = made / "template.zip"
+    with zipfile.ZipFile(zipped, "w") as zf:
+        zf.writestr("t/main.tex", "\\documentclass{article}\n")
+        zf.writestr("t/latexmkrc", "system('x')\n")
+    from_zip = ["--from-zip", str(zipped), "--parent", str(made)]
+    c("new", ["unzipped", *from_zip, "--save-template", "conf"], says="Left out")
+    c("new", ["two", *from_zip, "-t", "article"], NO, "only one")
+    evil = made / "evil.zip"
+    with zipfile.ZipFile(evil, "w") as zf:
+        zf.writestr("../main.tex", "\\documentclass{article}\n")
+    c("new", ["evil", "--from-zip", str(evil), "--parent", str(made)], NO, "Unsafe")
     cli.check(
         "new", "lgit new --no-memory writes no .agents/", not (made / "bare/.agents").exists()
     )
@@ -350,6 +372,21 @@ def run_matrix(base: Path) -> list[Result]:
     c("sync", ["--dry-run", "--no-github"])
     c("sync", ["--no-github"])
     c("sync", ["--direction", "sideways"], NO)
+
+    # Both sides change the end of main.tex: list, show, resolve
+    remote = cli.base / "overleaf" / OL_ID / "main.tex"
+    for path, who in ((paper / "main.tex", "mine"), (remote, "theirs")):
+        path.write_text(path.read_text(encoding="utf-8") + f"% {who}\n", encoding="utf-8")
+    c("sync", ["--no-github"], NO, "lgit resolve", name="lgit sync that conflicts")
+    c("conflicts", [], says="main.tex")
+    c("conflicts show", [], says="theirs")
+    c("conflicts show", ["ghost.tex"], NO, "not in conflict")
+    c("resolve", [], NO, "terminal")
+    c("resolve", ["--local", "--overleaf"], NO)
+    c("resolve", ["--local"], NO, "terminal", name="lgit resolve --local without a terminal")
+    c("resolve", ["--both", "--no-github"], says="Merged", answer="y")
+    text = remote.read_text(encoding="utf-8")
+    cli.check("resolve", "both versions on Overleaf", "mine" in text and "theirs" in text)
     c("pull", [])
     c("push", ["--no-github"])
     (cli.base / "overleaf" / "signed-out").touch()
@@ -489,6 +526,17 @@ def run_matrix(base: Path) -> list[Result]:
             cli.check("mcp", name, proc.poll() is None, path, "server exited")
         proc.kill()
         proc.wait(10)
+
+    # VS Code: nothing is downloaded without a person, and the sandbox has no network
+    c("vscode status", [], says="Not installed")
+    c("vscode install", [], NO, "terminal")
+    c("vscode install", [], NO, answer="n", name="lgit vscode install <declined>")
+    c("vscode install", [], NO, "download", answer="y", name="lgit vscode install <no network>")
+    fake_code_server.plant(base / "app")
+    c("vscode install", [], says="already installed")
+    c("vscode status", [], says="Not running")
+    c("vscode remove", [], NO, "terminal")
+    c("vscode remove", [], says="Removed", answer="y")
 
     # Removal
     c("project remove", ["second"])
