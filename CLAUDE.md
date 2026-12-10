@@ -4,9 +4,9 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project
 
-LeafGit (`lgit`) is a local-first LaTeX authoring tool that links local Git paper repos to GitHub and Overleaf Free. It ships a Typer CLI, a FastMCP server, and a FastAPI Web IDE, installed as a noarch RPM inside a Fedora Toolbx. `docs/USER_GUIDE.md` and `docs/PROJECT_LAYOUT.md` (linked from the README, written for users in Vietnamese) document the user workflow, CLI manual, and standard paper/thesis tree.
+LeafGit (`lgit`) is a local-first LaTeX authoring tool that links local Git paper repos to GitHub and Overleaf Free. It ships a Typer CLI, a FastMCP server, and a FastAPI Web IDE, installed as a noarch RPM inside a Fedora Toolbx. `docs/USER_GUIDE.md` and `docs/PROJECT_LAYOUT.md` (linked from the README) document the user workflow, CLI manual, and standard paper/thesis tree.
 
-`docs/ARCHITECTURE.md` (Vietnamese) describes the whole system: components, state, flows, MCP tool groups and safety rules. Keep it current when those change.
+`docs/ARCHITECTURE.md` describes the whole system: components, state, flows, MCP tool groups and safety rules. Keep it current when those change.
 
 `AGENT.md` is **not** about developing this codebase. It tells AI agents how to write papers through a running LeafGit instance.
 

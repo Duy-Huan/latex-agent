@@ -1,85 +1,85 @@
-# Tiêu chuẩn QA của LeafGit
+# LeafGit QA standard
 
-## 1. Hai mức kiểm, ghi riêng
+## 1. Two levels of testing, recorded separately
 
-| Mức | Là gì | Tính là đạt? |
+| Level | What it is | Counts as passing? |
 |---|---|---|
-| Trước release | Test tự động và chạy thử từ mã nguồn (venv, sandbox cách ly, CI). Không có tài khoản thật | Không. Chỉ để bắt lỗi sớm |
-| Bản cài | Gói RPM tải từ GitHub Release, cài trong toolbox `ai-agents`, `lgit update` trên máy tác giả | Có. Chỉ mức này mới tính |
+| Before release | Automated tests and trial runs from source (venv, isolated sandbox, CI). No real accounts | No. Only there to catch bugs early |
+| Installed package | The RPM downloaded from GitHub Releases, installed in the `ai-agents` toolbox, `lgit update` on the author's machine | Yes. Only this level counts |
 
-Trạng thái ghi trong các bảng: `ĐẠT`, `LỖI` (kèm mã Q), `CHỜ` (cần người dùng), `-` chưa chạy.
+Statuses used in the tables: `PASS`, `FAIL` (with the Q code), `WAIT` (needs the user), `-` not run.
 
-## 2. Các lớp kiểm và cách chạy
+## 2. Test layers and how to run them
 
-| Lớp | Lệnh | Đo cái gì | Cổng |
+| Layer | Command | What it measures | Gate |
 |---|---|---|---|
-| Lint, kiểu | `ruff check .`, `ruff format --check .`, `mypy leafgit` | Phong cách, kiểu | Sạch |
-| Test đơn vị và tích hợp | `pytest` (dùng `--no-cov` khi chỉ chạy một phần) | Dòng và nhánh của `leafgit/` (`branch = true`) | 100% dòng và 100% nhánh |
-| E2E Web IDE | `python tests/e2e_playwright.py --screenshots-dir <dir>` (cần `pdflatex`, `playwright install chromium`) | Luồng chính trên trình duyệt thật | Mọi bước PASS |
-| Ma trận | `python tests/qa/run_matrix.py --out matrix-report --doc qa/TEST_MATRIX.md` | Mỗi lệnh `lgit`, route HTTP/WS, công cụ MCP, handler `on*`/listener của trang có ít nhất một ca chạm tới (đo bằng cách chạy) | 0 ca lỗi, 0 mục thiếu. Thiếu mục là job fail |
-| Agent eval | `coder-eval plan tests/evals/tasks/*.yaml` (không tốn token); `coder-eval run ...` cần `claude` đã đăng nhập hoặc `ANTHROPIC_API_KEY` / `CLAUDE_CODE_OAUTH_TOKEN` | Agent thật dùng `/ask`, chat agent, MCP, skill đúng giới hạn | CI chỉ chạy `plan`. Chạy thật là kiểm tay trên bản cài |
-| Kiểm tay trên bản cài | Làm theo [FLOWS.md](FLOWS.md), ghi vào [RUNS.md](RUNS.md) | Tài khoản thật, Firefox host, `sudo dnf`, laptop qua SSH | Mọi ca `ĐẠT` trên cùng một bản |
+| Lint, types | `ruff check .`, `ruff format --check .`, `mypy leafgit` | Style, types | Clean |
+| Unit and integration tests | `pytest` (use `--no-cov` when running only a part) | Lines and branches of `leafgit/` (`branch = true`) | 100% of lines and 100% of branches |
+| Web IDE E2E | `python tests/e2e_playwright.py --screenshots-dir <dir>` (needs `pdflatex`, `playwright install chromium`) | The main flows in a real browser | Every step PASS |
+| Matrix | `python tests/qa/run_matrix.py --out matrix-report --doc qa/TEST_MATRIX.md` | Every `lgit` command, HTTP/WS route, MCP tool and page `on*` handler/listener is reached by at least one case (measured by running) | 0 failing cases, 0 missing items. A missing item fails the job |
+| Agent eval | `coder-eval plan tests/evals/tasks/*.yaml` (costs no tokens); `coder-eval run ...` needs a signed-in `claude` or `ANTHROPIC_API_KEY` / `CLAUDE_CODE_OAUTH_TOKEN` | A real agent uses `/ask`, the chat agent, MCP and skills within their limits | CI only runs `plan`. Running for real is a manual check on the installed package |
+| Manual checks on the installed package | Follow [FLOWS.md](FLOWS.md), record in [RUNS.md](RUNS.md) | Real accounts, host Firefox, `sudo dnf`, laptop over SSH | Every case `PASS` on the same version |
 
-CI (`.github/workflows/ci-cd.yml`) chạy: lint + mypy, pytest, E2E, ma trận, build RPM, cài/chạy/gỡ RPM trong `fedora-toolbox:45`, plan của agent eval. Ma trận và các job kiểm cần `latexdiff` trong CI.
+CI (`.github/workflows/ci-cd.yml`) runs: lint + mypy, pytest, E2E, the matrix, the RPM build, install/run/remove of the RPM in `fedora-toolbox:45`, and the agent eval plan. The matrix and test jobs need `latexdiff` in CI.
 
-### Ma trận (`tests/qa/`)
+### The matrix (`tests/qa/`)
 
-- `sandbox.py`: thư mục cách ly, tài khoản giả, không có mạng; `git()` tự đặt `GIT_*_NAME/EMAIL`.
-- `cli_cases.py`, `api_cases.py`, `ui_cases.py` + `ui_flows.py` + `ui_kit.py`: ca CLI, ca HTTP/WS/MCP, ca Playwright. `qa_server.py` chạy server thử.
-- Độ bao phủ đo bằng cách chạy: header `x-qa-route` cho route, gián điệp trên công cụ MCP, bộ ghi sự kiện trình duyệt đối chiếu với `on*` và listener trong `index.html`.
-- Thêm lệnh, route, tool MCP hoặc handler mới thì ma trận sẽ báo thiếu ca: thêm ca vào đúng file rồi chạy lại.
+- `sandbox.py`: isolated directory, fake accounts, no network; `git()` sets `GIT_*_NAME/EMAIL` itself.
+- `cli_cases.py`, `api_cases.py`, `ui_cases.py` + `ui_flows.py` + `ui_kit.py`: CLI cases, HTTP/WS/MCP cases, Playwright cases. `qa_server.py` runs the test server.
+- Coverage is measured by running: the `x-qa-route` header for routes, spies on the MCP tools, and a recorder of browser events checked against the `on*` handlers and listeners in `index.html`.
+- Add a new command, route, MCP tool or handler and the matrix reports a missing case: add a case to the right file and run again.
 
-## 3. Cổng trước khi phát hành
+## 3. Release gate
 
-Một bản chỉ được đề nghị phát hành khi cả sáu mục đều đúng:
+A release may be proposed only when all six items hold:
 
-1. `ruff`, `mypy` sạch; `pytest` 100% dòng và nhánh.
-2. Ma trận: 0 lỗi, 0 thiếu; E2E PASS.
-3. CI trên `dev` xanh mọi job (gồm cài RPM trong toolbox).
-4. Version đồng bộ ở `pyproject.toml`, `leafgit/__init__.py`, `FastAPI(...)` trong `leafgit/web/app.py`.
-5. `qa/TEST_MATRIX.md` đã sinh lại và commit; tài liệu liên quan (`docs/`, `CLAUDE.md`) khớp với thay đổi.
-6. Sau khi phát hành: `lgit update` rồi chạy lại cột "Bản cài" ([FLOWS.md](FLOWS.md)) và eval trên bản cài (`LEAFGIT_LIB=/usr/lib/leafgit LEAFGIT_PYTHON=/usr/bin/python3 LEAFGIT_REPO=<repo>`), ghi vào [RUNS.md](RUNS.md).
+1. `ruff` and `mypy` clean; `pytest` at 100% of lines and branches.
+2. Matrix: 0 failures, 0 missing; E2E PASS.
+3. CI on `dev` green in every job (including installing the RPM in a toolbox).
+4. The version matches in `pyproject.toml`, `leafgit/__init__.py` and `FastAPI(...)` in `leafgit/web/app.py`.
+5. `qa/TEST_MATRIX.md` regenerated and committed; related documentation (`docs/`, `CLAUDE.md`) matches the change.
+6. After the release: `lgit update`, then run the "Installed" column ([FLOWS.md](FLOWS.md)) again and the evals on the installed package (`LEAFGIT_LIB=/usr/lib/leafgit LEAFGIT_PYTHON=/usr/bin/python3 LEAFGIT_REPO=<repo>`), and record it in [RUNS.md](RUNS.md).
 
-Quy trình nhánh: worktree không bao giờ push lên GitHub; gộp vào `dev` rồi push `dev`; `main` chỉ nhận PR `dev` → `main` khi CI xanh và người dùng yêu cầu phát hành. Agent nhánh `main` review và phát hành; không tự gộp vào `main`.
+Branch process: worktrees are never pushed to GitHub; merge into `dev`, then push `dev`; `main` only takes a `dev` → `main` PR when CI is green and the user asks for a release. The agent on the `main` branch reviews and releases; do not merge into `main` yourself.
 
-## 4. "100%" nghĩa là gì (và không có nghĩa là gì)
+## 4. What "100%" means (and does not mean)
 
-| Lớp | Đo bằng | Ý nghĩa |
+| Layer | Measured by | Meaning |
 |---|---|---|
-| Dòng và nhánh của `leafgit/` | `pytest` (cổng 100%) | Mỗi dòng và mỗi nhánh được chạy ít nhất một lần |
-| Lệnh, route, tool MCP, handler trang | `run_matrix.py` | Mỗi mục có ít nhất một ca, gồm ca thành công và ca bị từ chối |
-| Dịch vụ ngoài (Firefox host, `zenity`, `sudo dnf`, `ssh`, `gh`, `overleaf`, `notebooklm`) | Bản giả trong test và sandbox | Chạy với bản giả, không chạy thật |
-| Tài khoản thật | Kiểm tay có chỉ định (xem RUNS.md) | Chỉ trên project/notebook thử |
-| Nối hai máy qua SSH | Chưa kiểm | Cần laptop thật |
+| Lines and branches of `leafgit/` | `pytest` (100% gate) | Every line and every branch runs at least once |
+| Commands, routes, MCP tools, page handlers | `run_matrix.py` | Every item has at least one case, including a success case and a refused case |
+| External services (host Firefox, `zenity`, `sudo dnf`, `ssh`, `gh`, `overleaf`, `notebooklm`) | Fakes in the tests and sandbox | Runs against the fakes, not for real |
+| Real accounts | Manual checks on request (see RUNS.md) | Only on test projects/notebooks |
+| Connecting two machines over SSH | Not checked | Needs a real laptop |
 
-Không phép đo nào chứng minh "không sót tổ hợp thao tác nào" hay "không còn bug". Báo cáo phải nói rõ đã kiểm gì, lỗi gì, chưa kiểm gì; không hứa "100% không lỗi".
+No measurement proves that "no combination of actions was missed" or that "no bug remains". A report must say clearly what was checked, which bugs were found and what was not checked; do not promise "100% bug-free".
 
-## 5. Quy tắc an toàn khi kiểm trên tài khoản thật
+## 5. Safety rules when testing on real accounts
 
-- Chỉ ghi vào project Overleaf `test`, notebook thử do người dùng chọn và repo `leafgit-test*`. Tài khoản chứa việc thật bên cạnh.
-- Ca "phải bị từ chối" dùng ID bịa và phải nối sau một điều kiện đã kiểm. Ca từ chối mà không bị từ chối sẽ làm thật (đã từng liên kết nhầm một bài thử vào project thật; hoàn tác kịp).
-- Kiểm bản cài trên bản thật trong toolbox `ai-agents`, không dựng container phụ hay container tạm. Kiểm trong môi trường sạch thì dùng CI. Sau khi build cục bộ phải dọn.
-- Không ghi token, cookie, mật khẩu vào log hay tài liệu.
-- Không đẩy ép (`--force`), không xóa hay ghi đè thứ chưa xem.
+- Write only to the Overleaf project `test`, a test notebook the user picked, and `leafgit-test*` repos. The accounts hold real work right next to them.
+- A "must be refused" case uses a made-up ID and must come after a precondition that has been verified. A refusal case that is not refused does the real thing (a test paper was once linked to a real project by mistake; it was undone in time).
+- Check the installed package on the real one in the `ai-agents` toolbox; do not build side containers or temporary containers. For testing in a clean environment, use CI. Clean up after a local build.
+- Never write a token, cookie or password into a log or document.
+- No force push (`--force`), and never delete or overwrite something you have not looked at.
 
-## 6. Bẫy đã gặp khi viết và chạy kiểm
+## 6. Pitfalls met while writing and running tests
 
-- Bộ ghi toast loại bỏ toast trùng liên tiếp: mỗi ca bắt đầu bằng dấu `''`, `home()` đặt lại `toast_mark=0`.
-- xterm tải muộn: chờ `window.XtermTerminal`. Drawer mở sẵn. Timeline chat vẽ lại khi thăm dò: chèn phần tử và bấm trong cùng một `evaluate`.
-- Route handler đồng bộ của Playwright phải là hàm thật hoặc `lambda`.
-- Job nền (open project) chạy đua: dùng `_settled(api)` rồi mong 202 rồi lỗi.
-- Khóa `index.lock` khi vừa làm mới trạng thái: `git --no-optional-locks` trong `run_raw`.
-- CI không có danh tính git: sandbox đặt biến môi trường; CI cần `latexdiff`.
-- Nhánh phụ thuộc máy (vd. có `agy` cài sẵn hay không) làm thủng độ phủ trên CI: kiểm bằng test dựng sẵn, không phụ thuộc môi trường.
-- Mã trong chuỗi nhúng (`remote_bridge.py`, `orca_pool.py`) không import được; không đếm như hàm module.
-- Script sửa tệp bằng `assert` sẽ dừng nếu `ruff format` đã đổi chuỗi: đọc lại trước khi thay.
-- Chạy eval trên bản cài có thể chạm giới hạn 5 giờ của gói Pro: đó không phải lỗi sản phẩm; chờ rồi chạy lại phần còn lại.
-- Eval: tên lệnh là `coder-eval` (gạch ngang); cần `TELEMETRY_ENABLED=false`; tùy chọn thư mục là `--run-dir`.
+- The toast recorder drops consecutive duplicate toasts: each case starts with a `''` marker, and `home()` resets `toast_mark=0`.
+- xterm loads late: wait for `window.XtermTerminal`. The drawer is already open. The chat timeline redraws on polling: insert the element and click it in the same `evaluate`.
+- A synchronous Playwright route handler must be a real function or a `lambda`.
+- Background jobs (open project) race: use `_settled(api)`, then expect 202 and then the error.
+- `index.lock` is held right after a status refresh: `git --no-optional-locks` in `run_raw`.
+- CI has no git identity: the sandbox sets the environment variables; CI needs `latexdiff`.
+- A branch that depends on the machine (e.g. whether `agy` is installed) punches a hole in coverage on CI: test it with a prepared test that does not depend on the environment.
+- Code inside embedded strings (`remote_bridge.py`, `orca_pool.py`) cannot be imported; do not count it as module functions.
+- A script that edits files with `assert` stops if `ruff format` has changed the string: read again before replacing.
+- Running evals on the installed package may hit the 5-hour limit of the Pro plan: that is not a product bug; wait and run the rest again.
+- Evals: the command is `coder-eval` (with a hyphen); it needs `TELEMETRY_ENABLED=false`; the directory option is `--run-dir`.
 
-## 7. Quy trình khi tìm thấy lỗi
+## 7. What to do when a bug is found
 
-1. Ghi vào [BUGS.md](BUGS.md): mã Q kế tiếp, ca (mã trong FLOWS), mức (A mất dữ liệu hoặc lỗ hổng, B tính năng hỏng, C khó hiểu hoặc hiển thị).
-2. Sửa kèm test chặn tái phát (giữ cổng 100%) và ca trong ma trận nếu là bề mặt mới.
-3. Đẩy `dev`, chờ CI xanh, đề nghị phát hành.
-4. Sau `lgit update`, chạy lại ca đó và **toàn bộ** cột "Bản cài" trên cùng bản.
-5. Hoàn thành khi mọi ca `ĐẠT` trên cùng một bản phát hành và không còn lỗi mở.
+1. Record it in [BUGS.md](BUGS.md): the next Q code, the case (its code in FLOWS), the severity (A data loss or security hole, B broken feature, C confusing or display).
+2. Fix it with a test that keeps it from coming back (keeping the 100% gate) and a matrix case if it is a new surface.
+3. Push `dev`, wait for CI to be green, propose a release.
+4. After `lgit update`, run that case again and the **whole** "Installed" column on the same version.
+5. Done when every case is `PASS` on the same release and no bug remains open.
