@@ -12,6 +12,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
+import fake_code_server
 from sandbox import OL_ID, git
 from ui_kit import NO, STUB, UI
 
@@ -1331,13 +1332,64 @@ def vscode_card(ui: UI, paths: Paths) -> None:
             "document.getElementById('gitsyncVscodeDownload').getAttribute('href') === '/api/vscode/extension.vsix'"
         )
         ui.has("#gitsyncVscodeInstall", "code --install-extension leafgit-")
-    with ui.case("VS Code", "the open link is a vscode:// URL carrying this server"):
+    with ui.case("VS Code", "the open link opens the paper's folder, not the window in front"):
         ui.true(
-            "document.getElementById('gitsyncVscodeOpen').href.startsWith('vscode://leafgit.leafgit/open?server=')"
+            "document.getElementById('gitsyncVscodeOpen').href.startsWith('vscode://file/')"
+            " && document.getElementById('gitsyncVscodeOpen').href.endsWith('/matrix/?windowId=_blank')"
         )
+    with ui.case("VS Code", "the extension link carries this server"):
         ui.true(
-            "decodeURIComponent(document.getElementById('gitsyncVscodeOpen').href.split('server=')[1]) === location.origin"
+            "decodeURIComponent(document.getElementById('gitsyncVscodeConnect').href.split('server=')[1]) === location.origin"
         )
+
+
+@flow
+def vscode_tab(ui: UI, paths: Paths) -> None:
+    frame = "document.getElementById('vscodeFrame')"
+    shows = frame + ".contentDocument?.getElementById('folder')?.textContent.endsWith('{}')"
+    with ui.case("VS Code tab", "not installed: the command to run"):
+        tab(ui, "Vscode")
+        ui.has("#vscodeCommand", "lgit vscode install")
+        ui.gone("#vscodeFrame")
+    fake_code_server.plant(paths["base"] / "app")
+    with ui.case("VS Code tab", "installed: opens on the active paper", STUB):
+        ui.click('button[onclick="openVscodeTab()"]')
+        ui.shown("#vscodeFrame")
+        ui.true(shows.format("/matrix"), 20)
+    with ui.case("VS Code tab", "reload", STUB):
+        ui.click("#vscodeReload")
+        ui.true(shows.format("/matrix"), 20)
+    with ui.case("VS Code tab", "follows the active project", STUB):
+        ui.js("switchProject('other')")
+        ui.true(shows.format("/other"), 20)
+        ui.js("switchProject('matrix')")
+        ui.true(shows.format("/matrix"), 20)
+    main_tex = paths["paper"] / "main.tex"
+    original = main_tex.read_text(encoding="utf-8")
+    try:
+        ui.home()
+        open_file(ui, "main.tex")
+        with ui.case("VS Code tab", "a file changed there is reloaded in the editor"):
+            tab(ui, "Vscode")
+            ui.page.wait_for_timeout(800)
+            main_tex.write_text(original + "% from VS Code\n", encoding="utf-8")
+            tab(ui, "Ide")
+            ui.true("window.getEditorValue().includes('% from VS Code')")
+            ui.has("#currentFileLabel", "main.tex")
+        with ui.case(
+            "VS Code tab", "typing is saved first; Compile there keeps what VS Code wrote"
+        ):
+            ui.js("window.setEditorValue(window.getEditorValue() + '% typed in the IDE\\n')")
+            tab(ui, "Vscode")
+            ui.until(lambda: "% typed in the IDE" in main_tex.read_text("utf-8"), "typing on disk")
+            main_tex.write_text(original + "% newer\n", encoding="utf-8")
+            ui.click("#btnCompile")
+            ui.api("POST", "/api/compile", timeout=60)
+            assert main_tex.read_text("utf-8").endswith("% newer\n")
+            tab(ui, "Ide")
+            ui.true("window.getEditorValue().endsWith('% newer\\n')")
+    finally:
+        main_tex.write_text(original, encoding="utf-8")
 
 
 @flow

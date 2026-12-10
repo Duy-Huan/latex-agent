@@ -189,7 +189,7 @@ def log_path_for(project_dir: Path, main_tex: str) -> Path:
     return _build_file(project_dir, main_tex, ".log")
 
 
-def _prepare_build_dir(root: Path) -> None:
+def prepare_build_dir(root: Path) -> None:
     """Create `build/` with a copy of the source folders: `\\include` writes one .aux per file."""
     out = root / BUILD_DIR
     out.mkdir(exist_ok=True)
@@ -334,7 +334,7 @@ class LatexCompiler:
                 *self._build_command("latexmk", main_tex)[2:],
             ]
             use_latexmk = True
-        _prepare_build_dir(root)
+        prepare_build_dir(root)
         flag = "-outdir" if use_latexmk else "-output-directory"
         cmd.insert(-1, f"{flag}={BUILD_DIR}")
         try:
