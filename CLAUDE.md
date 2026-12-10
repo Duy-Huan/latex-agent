@@ -54,6 +54,9 @@ lgit mcp                             # MCP over stdio
 
 # Build the noarch RPM (needs node/npm and nfpm)
 NFPM=/path/to/nfpm packaging/build_rpm.sh
+# .deb (same needs), Windows installer (after the .deb; needs makensis), macOS (on a Mac)
+NFPM=/path/to/nfpm packaging/build_deb.sh && packaging/build_windows.sh
+packaging/build_macos.sh
 ```
 
 Use `--no-cov` when running a subset, otherwise the coverage gate in `addopts` (`--cov=leafgit --cov-fail-under=100`) fails the run.
@@ -91,6 +94,10 @@ LeafGit runs directly in a Fedora Toolbx next to the agent CLIs: no host install
 - **Server (`leafgit/server.py`, `tests/test_server.py`)**: `lgit up`/`down` run `lgit ui` as a background process on 127.0.0.1, without systemd (the toolbox would reach the host's). `down` holds the `sync-*.lock` files first; `up` restarts a server of another version and runs Python with `-P` so files in the home folder cannot shadow libraries. `setup_env` adds the bundled tools to `PATH` and drops `PYTHONPATH` so compiles and terminals do not import LeafGit's libraries.
 - **Desktop (`leafgit/desktop.py`, `tests/test_desktop.py`)**: GitHub sign-in is `gh auth login` device flow only (no PAT input), using the user's own `gh` and Git config. Overleaf/NotebookLM open the host Firefox via `flatpak-spawn` with the profile `~/.local/share/leafgit/firefox`; cookies are tested in a temporary directory before replacing stored ones. Open Project uses `zenity` or an absolute path.
 - **Updates (`leafgit/updates.py`, `tests/test_updates.py`)**: the Web UI only reports a newer release; `lgit update` verifies the sha256 and runs `sudo dnf install` in a terminal, then upgrades the `texlive*` packages (`--no-tex`). TeX Live is deliberately not pinned.
+
+### Other systems (`leafgit/platforms.py`, `tests/test_platforms.py`, `tests/packaging/`)
+
+The release also has a `.deb`, a macOS package and a Windows (WSL2) installer; `install-kind` beside the package tells them apart (absent: RPM). Put system differences in `platforms.py` (never read `/proc` elsewhere: macOS has none). A new Python dependency goes into `nfpm.yaml` and, pinned, into `packaging/python-requirements.txt`. The release job lists every asset name; a test keeps it equal to `updates.package_name`.
 
 ### Remote over SSH (`remote.py`, `relay.py`, `web/hosts.py`; `tests/test_remote.py`, `test_relay.py`, `test_hosts.py`)
 

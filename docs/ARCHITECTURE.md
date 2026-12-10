@@ -47,7 +47,19 @@ flowchart TB
 | `/var/lib/leafgit/plugins/` | Plugin versions updated from upstream (`leafgit/plugins.py`); deleted when the package is removed |
 | `/usr/share/leafgit/global-skills/` | Global skills |
 
-All other dependencies are Fedora packages declared in `nfpm.yaml`, so `sudo dnf remove leafgit` also removes the packages it pulled in (packages you already had are kept). There is no separate uninstall command. `packaging/build_rpm.sh` builds the package.
+### Other systems (`leafgit/platforms.py`, `tests/test_platforms.py`)
+
+The release also ships a `.deb`, a macOS package and a Windows installer. A file `install-kind` beside the package ("deb" or "macos"; absent for the RPM) decides what `lgit update` downloads and how it installs it, what `lgit info` and the update notice say, and a few system calls.
+
+| Package | Built by | Notes |
+|---|---|---|
+| `.deb` (amd64, arm64) | `packaging/build_deb.sh`, `nfpm-deb.yaml` | The Python libraries of `packaging/python-requirements.txt` sit beside `leafgit/` in `/usr/lib/leafgit`, with compiled modules for Python 3.11–3.14 |
+| macOS (arm64, x86_64) | `packaging/build_macos.sh` | Own Python (python-build-standalone, pinned by sha256) in `/usr/local/lib/leafgit`; Node, git, gh, tmux, TeX from Homebrew/MacTeX; `ps` instead of `/proc`, `osascript` instead of zenity; no VS Code tab |
+| Windows | `packaging/build_windows.sh`, `packaging/windows/` | NSIS installer that installs the `.deb` in WSL2 and adds `lgit.cmd`; sign-ins use the Windows Firefox |
+
+Remote servers over SSH still expect `lgit` in a Toolbx on the PC, so a Debian, macOS or WSL machine cannot yet be the PC side.
+
+All other dependencies of the RPM are Fedora packages declared in `nfpm.yaml`, so `sudo dnf remove leafgit` also removes the packages it pulled in (packages you already had are kept). There is no separate uninstall command. `packaging/build_rpm.sh` builds the package.
 
 ### 2.2. External tools
 
@@ -251,7 +263,7 @@ Besides the per-repo skills (`skills/`), the package has 7 shared skills for pap
 ### Updates
 
 1. Opening the Web UI makes LeafGit ask for `releases/latest` (at most once a day) and show a dot. The Web UI does not install anything.
-2. `lgit update` in a terminal: downloads the release RPM, checks the sha256, stops the server, `sudo dnf install`, starts the server again.
+2. `lgit update` in a terminal: downloads this install's package (RPM, `.deb` or macOS), checks the sha256, stops the server, installs with `sudo dnf`, `apt-get` or `installer`, starts the server again.
 3. Then `lgit update` upgrades the `texlive*` packages with `sudo dnf upgrade` (`--no-tex` to skip). TeX Live is not pinned; the daily check records the number of waiting packages for Settings to show.
 
 ## 6. Safety rules
@@ -303,9 +315,9 @@ Besides the per-repo skills (`skills/`), the package has 7 shared skills for pap
 - `ruff check .`, `ruff format --check .`, `mypy leafgit`, `pytest` (100% coverage of `leafgit/` is required).
 - `tests/e2e_playwright.py` runs the real Web IDE with `pdflatex`.
 - External services (`overleaf`, `notebooklm`, `gh`, Firefox, `zenity`, `dnf`) are faked in tests.
-- CI builds the RPM, installs it for real on the `fedora-toolbox:45` image, runs `lgit up`/`down`, then `dnf remove`.
+- CI builds the RPM, installs it for real on the `fedora-toolbox:45` image, runs `lgit up`/`down`, then `dnf remove`. It does the same with the `.deb` on Ubuntu and Debian images and with the package on macOS runners; on Windows only the installer's files and its setup script (against a fake `wsl`) are tested, as hosted runners have no WSL2.
 - Branches: work in a worktree (not pushed) → `dev` → PR into `main`.
-- When `main` receives a version that has no `v<version>` tag yet, CI creates the tag and a GitHub Release with the RPM. The version is written in `pyproject.toml`, `leafgit/__init__.py` and `leafgit/web/app.py`.
+- When `main` receives a version that has no `v<version>` tag yet, CI creates the tag and a GitHub Release with every package, `install-macos.sh` and `SHA256SUMS`; a missing one fails the job. The version is written in `pyproject.toml`, `leafgit/__init__.py` and `leafgit/web/app.py`.
 
 ## 9. Known limitations
 
