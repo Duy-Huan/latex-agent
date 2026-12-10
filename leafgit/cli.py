@@ -24,6 +24,7 @@ from typer.core import TyperGroup
 from leafgit.cli_conflicts import conflicts_app, resolve_cmd
 from leafgit.cli_issues import issue_app
 from leafgit.cli_new import new_cmd, remotes_app
+from leafgit.cli_versions import versions_app
 from leafgit.cli_vscode import vscode_app
 from leafgit.compiler import LatexCompiler
 from leafgit.event_bus import EventBus, SyncEvent
@@ -79,6 +80,7 @@ plugin_app = typer.Typer(help="The overleaf and notebooklm tools: versions and u
 app.add_typer(plugin_app, name="plugin")
 git_app = typer.Typer(help="Commit the paper and push it to GitHub.", no_args_is_help=True)
 app.add_typer(git_app, name="git")
+app.add_typer(versions_app, name="version")
 project_app = typer.Typer(help="Manage registered local LaTeX paper repositories.")
 app.add_typer(project_app, name="project")
 

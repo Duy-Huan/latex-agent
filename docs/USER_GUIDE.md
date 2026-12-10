@@ -326,6 +326,10 @@ Nothing is overwritten: uncommitted work is committed first, a push that is behi
 
 Each paper carries `.config/leafgit.yaml` (name, main document, engine, writing language, the Overleaf project and notebook; no token or path). On the second computer create the project **From GitHub**; Git & Sync then shows where the file differs and you choose **Use the repository's** or **Keep mine** (`lgit project config --apply` or `--keep`). Nothing changes without that choice, and a link to a project your account does not have is refused.
 
+## Versions
+
+A version is a Git tag shared with GitHub: **Versions** in Git & Sync, or `lgit version create v1.0 -m "submitted"`. A version is never moved. **Go back** (`lgit version restore v1.0`) shows the files that would change and makes a new commit with that version's files, so history stays; then sync or push as usual. **GitHub Release** (`--release`, or `lgit version release v1.0`) attaches `<project>-leafgit.zip` (the repository) and `<project>-overleaf.zip` (what Overleaf needs: New Project > Upload Project), never the compiled PDF. On a public repository the release is public.
+
 ## Conflicts
 
 A conflict means your version and Overleaf's (or GitHub's) differ in the same place. Nothing is merged until you choose.
@@ -585,6 +589,7 @@ Every command accepts `--help`. `-p NAME` chooses the paper; without it, the att
 | `lgit git commit [FILE...] -m MSG [--push]` | Commit |
 | `lgit git push` | Push to GitHub |
 | `lgit git pull` | Merge what other computers pushed (Web: Pull from GitHub) |
+| `lgit version list\|fetch\|create\|restore\|release` | Versions of the paper |
 | `lgit worktrees` | Git worktrees and newer edits elsewhere |
 | `lgit sync [-d] [-m] [--dry-run] [--no-github]` | Two-way sync |
 | `lgit pull [--no-backup]` | Copy Overleaf here |

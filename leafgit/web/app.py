@@ -477,6 +477,7 @@ def create_app(config_dir: Path | None = None, auth_token: str | None = None) ->
     from leafgit.web.new_routes import new_router
     from leafgit.web.pty_manager import PtyManager
     from leafgit.web.scm_routes import scm_router
+    from leafgit.web.version_routes import version_router
     from leafgit.web.vscode_routes import vscode_router
 
     mcp_http = create_mcp_http_manager()
@@ -602,6 +603,7 @@ def create_app(config_dir: Path | None = None, auth_token: str | None = None) ->
     fastapi_app.include_router(hosts_router(config_dir))
     fastapi_app.include_router(new_router(config_dir))
     fastapi_app.include_router(issues_router(_active_project))
+    fastapi_app.include_router(version_router(_active_project, bus))
     fastapi_app.include_router(scm_router(_active_project))
     # VS Code (code-server) under /vscode/: a full shell, so the same checks as /ws.
     vscode_proxy, stop_vscode = vscode_router(_active_project, _websocket_allowed)

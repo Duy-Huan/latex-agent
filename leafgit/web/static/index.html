@@ -1184,6 +1184,18 @@
 
     </div>
 
+    <!-- Versions: tags shared with GitHub -->
+    <div class="bg-slate-900 border border-slate-800 rounded-xl p-4 space-y-2 mb-4">
+      <div class="flex flex-wrap items-center gap-2">
+        <h2 class="text-sm font-semibold text-emerald-400 mr-auto">Versions</h2>
+        <input id="versionName" type="text" placeholder="v1.0" class="w-32 bg-slate-950 border border-slate-700 rounded px-2 py-1 text-xs" />
+        <input id="versionMessage" type="text" placeholder="What this version is" class="flex-1 min-w-40 bg-slate-950 border border-slate-700 rounded px-2 py-1 text-xs" />
+        <button type="button" id="btnVersionCreate" onclick="createVersion()" class="px-3 py-1 rounded bg-emerald-600 hover:bg-emerald-500 text-xs font-semibold text-white">Create version</button>
+        <button type="button" id="btnVersionFetch" onclick="fetchVersions()" class="px-3 py-1 rounded bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs">Get from GitHub</button>
+      </div>
+      <ul id="versionList" class="text-xs space-y-1 max-h-48 overflow-y-auto"></ul>
+    </div>
+
     <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
       <!-- Git Diff -->
       <div class="bg-slate-900 border border-slate-800 rounded-xl p-4 flex flex-col h-80">
@@ -4222,6 +4234,7 @@
       loadRepoVisibility(false);
       if (data.remote.remote) checkGitHub();
       loadConfigDiff();
+      loadVersions();
       document.getElementById('gitDiff').textContent = data.diff || '(working tree clean)';
       document.getElementById('gitLog').innerHTML = data.log
         .map(c => `<li><span class="text-emerald-400">${escHtml(c.sha)}</span> <span class="text-slate-500">${escHtml(c.date)}</span> ${escHtml(c.message)}</li>`)
@@ -4544,6 +4557,70 @@
       else if (data.push_error) showToast(`Committed ${data.commit}, but the push failed: ${data.push_error}`, true);
       else showToast(data.pushed ? `Committed ${data.commit} and pushed` : `Committed ${data.commit}`);
       loadGitStatus();
+    }
+
+    function renderVersions(found) {
+      document.getElementById('versionList').innerHTML = found.length ? found.map(v => `
+        <li class="flex items-center gap-2">
+          <span class="font-semibold">${escHtml(v.name)}</span>
+          <span class="text-slate-500">${escHtml(v.date.slice(0, 10))}</span>
+          <span class="px-1.5 rounded border border-slate-700">${escHtml(v.state)}</span>
+          <span class="truncate mr-auto text-slate-400">${escHtml(v.message)}</span>
+          ${v.state === 'github' ? '' : `<button type="button" onclick="restoreVersion('${escHtml(v.name)}')" class="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 border border-slate-700">Go back…</button>`}
+          ${v.state === 'shared' ? `<button type="button" onclick="releaseVersion('${escHtml(v.name)}')" class="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 border border-slate-700">GitHub Release…</button>` : ''}
+        </li>`).join('') : '<li class="text-slate-500">No versions yet</li>';
+    }
+
+    async function versionCall(path, body) {
+      const res = await fetch(`/api/versions${path}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: body ? JSON.stringify(body) : undefined,
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) { showToast(gitError(data.detail), true); return null; }
+      return data;
+    }
+
+    async function loadVersions() {
+      const res = await fetch('/api/versions');
+      if (res.ok) renderVersions((await res.json()).versions);
+    }
+
+    async function fetchVersions() {
+      const data = await versionCall('/fetch');
+      if (data) renderVersions(data.versions);
+    }
+
+    async function createVersion() {
+      const name = document.getElementById('versionName').value.trim();
+      if (!name) return showToast('Name the version, e.g. v1.0', true);
+      const data = await versionCall('', { name, message: document.getElementById('versionMessage').value });
+      if (!data) return;
+      const pdf = data.tracked_pdfs.length ? ` The compiled PDF is tracked by Git: ${data.tracked_pdfs.join(', ')}.` : '';
+      showToast(data.error ? `Created ${name}, but the push failed: ${data.error}` : `Created ${name}.${pdf}`, !!(data.error || pdf));
+      document.getElementById('versionName').value = '';
+      document.getElementById('versionMessage').value = '';
+      loadGitStatus();
+    }
+
+    async function restoreVersion(name) {
+      const res = await fetch(`/api/versions/${encodeURIComponent(name)}/changes`);
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) return showToast(gitError(data.detail), true);
+      if (!data.changes.length) return showToast(`The files are already as in ${name}`);
+      const list = data.changes.slice(0, 20).map(c => `${c.change}: ${c.path}`).join('\n');
+      const more = data.changes.length > 20 ? `\n… ${data.changes.length - 20} more` : '';
+      if (!confirm(`Make the files as in ${name}, in a new commit?\n\n${list}${more}`)) return;
+      if (!await versionCall(`/${encodeURIComponent(name)}/restore`)) return;
+      showToast(`The files are as in ${name}`);
+      loadGitStatus();
+    }
+
+    async function releaseVersion(name) {
+      if (!confirm(`Publish ${name} as a GitHub Release with the two ZIP files?`)) return;
+      const data = await versionCall(`/${encodeURIComponent(name)}/release`);
+      if (data) showToast(`Released: ${data.url}`);
     }
 
     async function loadConfigDiff() {
