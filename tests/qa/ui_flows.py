@@ -1535,11 +1535,11 @@ def chat(ui: UI, paths: Paths) -> None:
             prompts.nth(index).click()
             ui.until(lambda: ui.page.locator(composer).input_value(), "filled")
             ui.fill(composer, "")
-    with ui.case("Chat", "slash menu lists /ask; picking fills the composer"):
+    with ui.case("Chat", "slash menu lists /leafgit-ask; picking fills the composer"):
         ui.fill(composer, "/")
-        ui.shown('#slashCommandMenu [data-slash-cmd="/ask"]')
-        ui.click('#slashCommandMenu [data-slash-cmd="/ask"]')
-        ui.true("document.getElementById('chatComposerInput').value === '/ask '")
+        ui.shown('#slashCommandMenu [data-slash-cmd="/leafgit-ask"]')
+        ui.click('#slashCommandMenu [data-slash-cmd="/leafgit-ask"]')
+        ui.true("document.getElementById('chatComposerInput').value === '/leafgit-ask '")
     with ui.case("Chat", "the / button opens the menu; Escape closes it"):
         ui.fill(composer, "")
         ui.click("#btnSlashPalette")
@@ -1556,8 +1556,8 @@ def chat(ui: UI, paths: Paths) -> None:
         send("What is this paper about?")
         ui.has("#agentChatTimeline", "Reply from the fake agent", 40)
         assert (paper / "main.tex").read_bytes() == head
-    with ui.case("Chat", "Enter sends /ask", listener="chat: Enter sends"):
-        ui.fill(composer, "/ask and the title?")
+    with ui.case("Chat", "Enter sends /leafgit-ask", listener="chat: Enter sends"):
+        ui.fill(composer, "/leafgit-ask and the title?")
         ui.page.locator(composer).press("Enter")
         ui.api("POST", "/api/remote-sync/dispatch")
         ui.until(
@@ -1583,19 +1583,33 @@ def chat(ui: UI, paths: Paths) -> None:
         ui.until(
             lambda: "fixed by fake agent" not in (paper / "main.tex").read_text("utf-8"), "undone"
         )
-    with ui.case("Chat", "/ask without words is refused", NO):
-        send("/ask")
+    with ui.case("Chat", "/leafgit-ask without words is refused", NO):
+        send("/leafgit-ask")
         ui.has("#agentChatTimeline", "Write what you want", 40)
-    with ui.case("Chat", "a command of the CLI terminal is refused in the chat", NO):
+    with ui.case("Chat", "/remote-control opens the terminal and shows the link"):
         send("/remote-control")
-        ui.has("#agentChatTimeline", "only works in a live terminal", 40)
-    with ui.case("Chat", "picking a terminal command in the menu sends nothing", NO):
-        ui.fill("#chatComposerInput", "/rem")
-        ui.click('#slashCommandMenu [data-slash-cmd="/remote-control"]')
-        ui.toast("runs in the CLI Terminal")
+        ui.has("#terminalStatus", "Open on claude.ai", 40)
+        ui.has("#agentDetailLinks", "Open on claude.ai", 20)
+    with ui.case("Chat", "the chat waits while the terminal holds the session", NO):
+        ui.js(
+            "() => { window.__confirm = window.confirm; window.confirm = text =>"
+            " text.includes('Close that terminal') ? false : window.__confirm(text); }"
+        )
+        send("hello")
+        ui.has("#terminalStatus", "open in the CLI Terminal", 20)
+    with ui.case("Chat", "closing that terminal sends the message in the chat"):
+        ui.js("() => { window.confirm = window.__confirm; }")
+        send("hello again")
+        ui.api("DELETE", "/api/pty/sessions/native_claude_.*")
+        ui.has("#agentChatTimeline", "Reply from the fake agent", 40)
+    with ui.case("Chat", "picking a terminal command in the menu runs it in the terminal"):
+        ui.fill("#chatComposerInput", "/mod")
+        ui.click('#slashCommandMenu [data-slash-cmd="/model"]')
+        ui.has("#terminalStatus", "Sent /model", 40)
         ui.until(
             lambda: ui.page.locator("#chatComposerInput").input_value() == "", "composer empty"
         )
+        ui.click(ui.on("killPty()"))
     with ui.case("Chat", "an agent failure appears in the chat", NO):
         send("boom")
         ui.has("#agentChatTimeline", "fake agent failure", 40)
@@ -1732,8 +1746,6 @@ def session_list(ui: UI, paths: Paths) -> None:
             ui.click(f"#btnRemote{provider.capitalize()}")
             ui.shown("#remoteConnectModal")
             ui.click(f"[onclick^=\"launchRemoteProvider('{provider}')\"]")
-            ui.true("document.getElementById('remoteUrlInput').value.startsWith('https://')")
-            ui.click('#remoteConnectModal button:has-text("✕")')
             ui.gone("#remoteConnectModal")
     with ui.case("Remote web", "saving an empty address is refused; Cancel closes", NO):
         ui.click("#btnRemoteClaude")
@@ -1825,9 +1837,12 @@ def processes_and_terminal(ui: UI, paths: Paths) -> None:
         ui.page.keyboard.type("echo mat''rix-ok", delay=40)
         ui.page.keyboard.press("Enter")
         ui.has("#ptyTerminalHost .xterm-rows", "matrix-ok", 20)
-    with ui.case("Terminal", "/remote types the command"):
+    with ui.case("Terminal", "/remote opens Remote Control, never typing into the shell"):
         ui.click(ui.on("sendRemoteControlCommand()"))
-        ui.toast("remote-control")
+        ui.has("#terminalStatus", "Remote Control", 40)
+        ui.has("#ptyTerminalHost .xterm-rows", "remote-control", 20)
+    ui.click("#btnPtyBash")
+    ui.page.wait_for_timeout(2500)
     with ui.case("Terminal", "the fallback input (used without xterm) sends", STUB):
         ui.js("document.getElementById('ptyFallbackControls').classList.remove('hidden')")
         ui.fill("#ptyFallbackInput", "echo fall''back-ok")

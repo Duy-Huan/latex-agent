@@ -505,15 +505,49 @@ def cases(api: Api, paper: Path) -> None:
         )
         return last
 
-    reply_to("/ask what is this?", "/ask answers", expect="fake agent")
+    reply_to("/leafgit-ask what is this?", "/leafgit-ask answers", expect="fake agent")
+    reply_to("/ask what is this?", "the old /ask spelling answers", expect="fake agent")
     fixed = reply_to("add a comment", "an agent turn edits and reports the diff", expect="changed")
     change = (fixed.get("attachments") or [{}])[0].get("change_id", "none")
     g("POST", f"/api/chat/changes/{change}/undo")
     g("POST", f"/api/chat/changes/{change}/undo", NO)
     g("POST", "/api/chat/changes/zzz/undo", NO)
-    reply_to("/ask", "/ask with nothing to ask is refused", NO, "write what you want")
+    reply_to(
+        "/leafgit-ask", "/leafgit-ask with nothing to ask is refused", NO, "write what you want"
+    )
     reply_to("boom", "a failing agent says why", NO, "fake agent failure")
     g("POST", "/api/remote-sync/dispatch", NO, json={"prompt": "x", "run": True})
+
+    # --- interactive commands in the chat's terminal (/api/chat-terminal) ---
+    body = {"agent_name": "claude", "session_title": "Terminal", "user_intent": ""}
+    chat = g("POST", "/api/agent/sessions", json={**body, "agent_response_summary": ""})["id"]
+    ask = {"command": "/leafgit-remote", "chat_id": chat, "install": True}
+    started = g("POST", "/api/chat-terminal/run", json=ask)
+    where = {"chat_id": chat, "provider": "claude", "remote": True}
+    for _ in range(100):
+        found = g("GET", "/api/chat-terminal/status", params=where)
+        if found.get("state") == "connected":
+            break
+        time.sleep(0.1)
+    api.check(
+        "GET /api/chat-terminal/status",
+        "the fake claude's Remote Control link is stored on the chat",
+        str(found.get("url", "")).startswith("https://"),
+        detail=str((started, found)),
+    )
+    held = {"prompt": "x", "run": True, "session_id": chat, "provider": "claude"}
+    g("POST", "/api/remote-sync/dispatch", NO, json=held)  # the terminal holds the session
+    no_rc = {"command": "/remote-control", "provider": "codex"}
+    lacks = g("POST", "/api/chat-terminal/run", json=no_rc)
+    api.check(
+        "POST /api/chat-terminal/run",
+        "codex has no remote-control",
+        lacks.get("state") == "unavailable",
+        NO,
+    )
+    g("POST", "/api/chat-terminal/run", NO, json={"command": "/x\ny"})
+    g("GET", "/api/chat-terminal/status", NO, params={**where, "chat_id": 999999})
+    g("DELETE", f"/api/pty/sessions/{started.get('terminal')}")
 
     span = {"file_path": "main.tex", "start_line": 8, "end_line": 8, "instruction": "polish"}
 
