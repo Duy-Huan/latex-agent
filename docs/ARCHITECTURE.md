@@ -76,12 +76,14 @@ Shell layout (`index.html`, every identifier prefixed `layout`): the left bar `#
 |---|---|---|
 | Sync | `sync_engine.py` | 3-way merge Git ↔ Overleaf, auto-sync |
 | | `overleaf_wrapper.py` | Calls `overleaf-cli`; defines which files may go to Overleaf |
+| | `conflicts.py`, `cli_conflicts.py`, `web/conflict_routes.py` | Conflict resolver: scan, preview and apply from Git objects (`merge-tree`, `merge-file --diff3`); `lgit conflicts`/`resolve`, `/api/conflicts` |
 | | `git_ops.py` | Git operations; `commit(paths)` picks files, `remote_state()` counts unpushed/unpulled commits (no network), `publish()` pushes the branch to `origin` (no force, no password prompt, passwords masked in errors). Front ends: `lgit git commit/push`, `/api/git/commit` (`paths`, `push` defaults to false), `/api/git/push`. The MCP tool `git_commit_and_push` is unchanged |
 | | `chat_changes.py`, `memory_view.py` | Diff and Undo for an agent's chat turn; the `.agents/` overview for `lgit memory` and the Memory tab |
 | | `tests/qa/`, `tests/evals/` | Test matrix that measures coverage by running things (CLI, HTTP/MCP, Playwright) and agent evals with coder_eval; CI: `test-matrix`, `agent-evals` |
 | Projects | `registry.py` | This machine's project list |
 | | `links.py` | Pick and lock the Overleaf project and notebook |
 | | `repo_layout.py` | Create and check the standard directory tree |
+| | `language.py` | The paper's writing language (`en`, `vi`): the rule agents are given, the Vietnamese LaTeX packages |
 | Accounts | `auth_manager.py` | Sign in to GitHub (through `gh`) and Overleaf; NotebookLM status |
 | | `desktop.py` | Sign in with Firefox, pick a project folder |
 | Installation | `server.py`, `updates.py` | Background server (`up`/`down`), check for and install new versions |
@@ -89,6 +91,8 @@ Shell layout (`index.html`, every identifier prefixed `layout`): the left bar `#
 | | `scoped_edit.py`, `diff_hunks.py` | Edits within a selected range, per-hunk diffs |
 | | `agent_runner.py` | The Web UI runs `claude`/`agy`/`codex` for one turn (chat, editing a selection); when editing a selection, `claude` has no tools and the file changes only after the author approves |
 | | `latex_tools.py` | LaTeX Workshop style: outline, problems from the compile log, word count, `\ref`/`\cite` keys, forward SyncTeX |
+| | `latex_lint.py` | Checks of the unsaved editor buffer (braces, environments, `$`, unknown references, `chktex`) with fixes |
+| | `ai_suggest.py` | Ghost-text suggestions while typing |
 | | `bib_manager.py` | BibTeX, Scholar lookup |
 | | `skills_manager.py` | Per-repo writing rules, TikZ figures |
 | | `reviews_manager.py` | Reviewer comments, response table |
@@ -96,7 +100,9 @@ Shell layout (`index.html`, every identifier prefixed `layout`): the left bar `#
 | | `notebooklm_bridge.py` | Cited question answering, source sync |
 | | `plugins.py` | Choose the plugin version in use, update from PyPI / GitHub |
 | | `sysinfo.py` | Version information for `lgit info` and `GET /api/system/info` |
-| | `scaffold.py`, `templates/` | Set up a new paper (`lgit new`, `/api/projects/new`) |
+| | `scaffold.py`, `zip_import.py`, `templates/` | Set up a new paper (`lgit new`, `/api/projects/new`, `/api/projects/new-zip`) from a template, an Overleaf project or a ZIP |
+| Help | `help.py`, `guide.py` | What each command and skill does (`lgit help`, `/api/help`); `docs/USER_GUIDE.md` by section (`lgit guide`, `/api/guide`) |
+| VS Code tab | `vscode_server.py`, `cli_vscode.py`, `web/vscode_routes.py` | Install, start and reverse-proxy code-server with LaTeX Workshop |
 | | `issues.py` | Revision Tickets: files, statuses, conflict lock, rebuttal export |
 | | `remote.py` | Remote servers: network scan, SSH tunnel, token, `lgit serve`/`connect` |
 | | `relay.py`, `web/hosts.py` | Relay port on the laptop; the `/api/hosts` API shared with the app |
@@ -105,6 +111,7 @@ Shell layout (`index.html`, every identifier prefixed `layout`): the left bar `#
 | | `tikz.py` | Finds `tikzpicture`/`tikzcd`/pgfplots blocks in a `.tex`; compiles a single block to PNG for preview (routes `/api/tikz/blocks`, `/api/tikz/render`; interface in the `TIKZ AREA` block of `index.html`) |
 | | `export.py` | Pack a zip for manual upload to Overleaf; read local references when NotebookLM is broken |
 | Agent | `agent_sessions.py` | Work session log |
+| | `chat_terminal.py`, `web/chat_terminal_routes.py` | A chat's native CLI session and its terminal: interactive commands, Remote Control |
 | | `remote_bridge.py`, `orca_pool.py`, `model_pool.py` | Connect external agent sessions, model list |
 | Base | `event_bus.py`, `fsutil.py` | Events, file locks, atomic file writes |
 
@@ -121,6 +128,9 @@ Shell layout (`index.html`, every identifier prefixed `layout`): the left bar `#
 | `~/.local/share/leafgit` | Separate Firefox profile, `server.json`, `server.log` |
 | `~/.config/gh`, `~/.gitconfig` | Yours; LeafGit shares them |
 | In the repo: `.leafgit/sync_state.json` | SHA-256 hashes of the previous sync (not committed to Git) |
+| In the repo: `.leafgit/resolve_draft.json` | Conflict choices saved by `lgit resolve` |
+| `~/.local/share/leafgit/vscode/` | code-server, LaTeX Workshop, its settings and socket |
+| `~/.config/leafgit/templates/` | The author's own paper templates |
 | In the repo: branch `leafgit/overleaf-remote` | Overleaf snapshot, used as the merge base |
 | In the repo: `.paper_materials/`, `others/`, `skills/` | Materials, data, writing rules. Go to GitHub, not to Overleaf. |
 
@@ -196,14 +206,31 @@ Laptop: `browser → relay 127.0.0.1:880x → ssh -L → LeafGit on the PC`. The
 - `GET /api/host/folders`: browse folders on the server (folders only).
 - No MCP tool adds, connects or removes servers.
 
+### 4.6. Resolving a conflict
+
+`sync_bidirectional` aborts the merge and records which side conflicted (`SyncReport.source`: Overleaf or GitHub). `lgit resolve` or the Web resolver reads the conflict from Git objects only and previews the result. Applying checks that the choices still match, backs up, downloads Overleaf again and compares, builds the merge commit in a temporary index, fast-forwards and runs a normal sync. If either side moved, nothing is applied. A choice settles only the conflicting hunks; other edits of both sides are kept. The Web resolver does not push to GitHub.
+
+### 4.7. VS Code tab
+
+`browser → /vscode/ (LeafGit) → unix socket → code-server`. `lgit vscode install` downloads versions pinned by sha256 in `vscode_server.py`. `POST /api/vscode/start` starts code-server on the active paper; it stops with the server that started it and with `lgit down`.
+
+### 4.8. Chat and CLI Terminal
+
+Each chat keeps a native session per provider (`native_sessions` in `agent_sessions.db`). An interactive command, `/remote-control` or Connect Remote opens the terminal `native_<provider>_<uid>` on that session (`POST /api/chat-terminal/run`); text is typed only when the input box is visibly empty. One writer per session: the chat answers 409 while that terminal is alive, and the terminal is refused while a chat turn runs. `/leafgit-remote` (Claude) asks before installing its command and hooks.
+
+### 4.9. AI suggest
+
+`POST /api/ai/suggest` (cancel: `/api/ai/suggest/cancel`), Web only and off by default. It sends at most 2000 characters before and 500 after the cursor to the chosen CLI, run without tools (Claude) or in a read-only sandbox (Codex, agy) from an empty temporary directory; one request at a time, 2 s apart, 20 a minute, 30 s timeout.
+
 ## 5. MCP server
 
-57 tools. Configure clients with `lgit mcp-config`; add `?agent=<name>` so the log records the right agent.
+64 tools. Configure clients with `lgit mcp-config`; add `?agent=<name>` so the log records the right agent.
 
 | Group | Tools |
 |---|---|
-| Projects and files | `list_projects`, `switch_project`, `read_latex_file`, `write_latex_file`, `grep_project`, `compile_project`, `check_repo_layout`, `init_repo_layout`, `latex_outline`, `latex_problems`, `latex_word_count` |
-| Git and Overleaf | `git_status_and_diff`, `git_commit_and_push`, `git_worktrees_status`, `sync_3way`, `sync_pull_overleaf`, `sync_push_overleaf`, `daemon_sync_once`, `check_worktree_parity` |
+| Projects and files | `list_projects`, `list_project_files`, `switch_project`, `read_latex_file`, `write_latex_file`, `grep_project`, `compile_project`, `check_repo_layout`, `init_repo_layout`, `latex_outline`, `latex_problems`, `latex_word_count` |
+| Git and Overleaf | `export_zip`, `git_status_and_diff`, `git_commit_and_push`, `git_worktrees_status`, `sync_3way`, `sync_pull_overleaf`, `sync_push_overleaf`, `daemon_sync_once`, `check_worktree_parity` |
+| Revision tickets | `leafgit_issue_list`, `leafgit_issue_get`, `leafgit_issue_create`, `leafgit_issue_submit_fix` |
 | Scoped edits | `get_scoped_edit_task`, `apply_scoped_edit` |
 | References | `list_references`, `normalize_references`, `enrich_bib_metadata`, `verify_citations`, `read_cited_paper` |
 | NotebookLM | `notebooklm_status`, `notebooklm_query`, `notebooklm_sync_sources`, `notebooklm_delete_source` |
@@ -213,11 +240,13 @@ Laptop: `browser → relay 127.0.0.1:880x → ssh -L → LeafGit on the PC`. The
 | Agent sessions | `log_agent_session`, `get_session_context`, `get_session_handoff`, `compact_session_context`, `update_session_pins`, `bind_remote_session`, `push_remote_turn`, `poll_pending_prompts` |
 | Orca | `orca_pool_status`, `orca_dispatch`, `orca_dispatch_fleet`, `orca_send_followup`, `orca_sync_and_merge` |
 
-No tool creates, links or unlocks an Overleaf project or notebook.
+No tool creates, links or unlocks an Overleaf project or notebook, approves a ticket or resolves a conflict.
+
+Prompts: `leafgit-remote`, `leafgit-scoped-edit`, `leafgit-revise`, `leafgit-notebooklm-research`.
 
 ### Global skills (`global-skills/`)
 
-Besides the per-repo skills (`skills/`), the package has 6 shared skills for paper-writing agents. `install-global-skills.sh` installs them into the home folder (`~/.agents/global-skills/`, symlinked into the skill folders of Claude Code, agy, Orca and Hermes). `critical-peer-reviewer` relies on the warnings of `compile_project`, including `Overfull \hbox`.
+Besides the per-repo skills (`skills/`), the package has 7 shared skills for paper-writing agents. `install-global-skills.sh` installs them into the home folder (`~/.agents/global-skills/`, symlinked into the skill folders of Claude Code, agy, Orca and Hermes). `critical-peer-reviewer` relies on the warnings of `compile_project`, including `Overfull \hbox`.
 
 ### Updates
 
@@ -236,6 +265,9 @@ Besides the per-repo skills (`skills/`), the package has 6 shared skills for pap
 - Not sent to Overleaf: Git-ignored files (except PDF figures that are `\includegraphics`'d), `others/`, `.paper_materials/`, `skills/`, `AGENT.md`, `AGENTS.md`, `CLAUDE.md`. If Git cannot read the repo, it stops and sends nothing.
 - Text files over 2 MB are skipped and named.
 
+- Only a person applies a conflict resolution: the CLI needs a terminal, and there is no MCP tool.
+- A new paper from a ZIP is size-limited; unsafe paths and links are refused, and agent instruction files, `latexmkrc` and dot files are left out and reported.
+
 ### 6.2. Isolation
 
 - A Toolbx is **not a sandbox**. The Web IDE, its terminal and LaTeX compilation have the same rights as your user over your whole home, and agents in the same toolbox can also read the sign-in sessions LeafGit stores.
@@ -248,6 +280,9 @@ Besides the per-repo skills (`skills/`), the package has 6 shared skills for pap
 - `LEAFGIT_AUTH_TOKEN` (if set) protects `/api/*`, `/mcp`, `/mcp/*`; WebSockets check the token and `Origin` themselves.
 - State-changing requests from another origin are rejected. Without a token, unknown host names are rejected (`LEAFGIT_ALLOWED_HOSTS`).
 - The link lock is a guard against mistakes, **not access control**: a process that can write your files or call the Web API can still unlock.
+
+- code-server runs with `--auth none` on a 0600 socket in a 0700 folder, so every route to it must keep the `/api` checks (the HTTP middleware covers `/vscode`, the WebSocket calls `_websocket_allowed`). The token, cookie and `Authorization` header are stripped from forwarded requests and its environment. Its port proxy stays on for the PDF viewer, so a local web app opened through it runs on LeafGit's origin. Workspace trust stays enabled. `lgit vscode install`/`remove` need a terminal and confirmation; the Web UI and MCP cannot run them.
+- The chat terminal has no MCP tool.
 
 ## 7. Environment variables
 

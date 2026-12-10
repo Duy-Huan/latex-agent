@@ -24,7 +24,7 @@ The status labels in the two trees below:
 ```text
 my-paper/
 ├── .git/                           # [REQUIRED] Ordinary Git store, or the .git file of a real worktree (not a symlink)
-├── .gitignore                      # [CREATED BY LEAFGIT] Blocks .leafgit/, root /*.pdf, LaTeX build files + the !others/ and !.paper_materials/ exceptions
+├── .gitignore                      # [CREATED BY LEAFGIT] Blocks .leafgit/, build/, root /*.pdf, LaTeX build files + the !others/ and !.paper_materials/ exceptions
 ├── .gitattributes                  # [CREATED BY LEAFGIT] Git LFS rules for .paper_materials/ and others/ (on `lgit repo init-lfs`)
 ├── .leafgit/                       # [CREATED BY LEAFGIT] Local sync state (NOT committed, NOT pushed to Overleaf)
 │   └── sync_state.json             #   Incremental SHA-256 hashes of the last Overleaf sync
@@ -178,8 +178,8 @@ The table below maps directly onto `_is_private()`, `is_ignored_path()`, `is_loc
 | **Non-PDF images** (`images/*.png`, `*.jpg`, `*.eps`, `*.svg`) | **Yes** | **Yes** (uploaded as binaries) | **Yes** — same as LaTeX source |
 | **PDF figures embedded with `\includegraphics`** (`images/fig_arch.pdf`) | **Yes** (`.gitignore` only blocks root `/*.pdf`) | **Yes** (the `referenced_pdfs()` exception, even when in `.gitignore`) | **Not deleted automatically** — both mirror `pull` and `push`/`sync` skip the `.pdf` suffix when deleting; if you drop a figure, delete it by hand on Overleaf |
 | **PDF figures not `\includegraphics`'d** (`images/unused.pdf`) | **Yes** | **No** (`is_ignored_path=True` and not in `referenced_pdfs()`) | **No** |
-| **Compiled PDF in the root** (`main.pdf`) | **No** (blocked by `/*.pdf`) | **No** (`is_ignored_path=True`) | **No** |
-| **LaTeX build products** (`*.aux`, `*.bbl`, `*.blg`, `*.fdb_latexmk`, `*.fls`, `*.log`, `*.out`, `*.synctex.gz`, `*.toc`, `*.lof`, `*.lot`, `*.nav`, `*.snm`) | **No** (blocked by `.gitignore`, except files inside `others/` and `.paper_materials/`) | **No** (`is_ignored_path=True`) | **No** |
+| **Compiled PDF and build files** (`build/`; a `main.pdf` in the root) | **No** (blocked by `/build/` and `/*.pdf`) | **No** (`is_ignored_path=True`) | **No** |
+| **LaTeX build products** (`*.aux`, `*.bbl`, `*.blg`, `*.fdb_latexmk`, `*.fls`, `*.log`, `*.out`, `*.synctex.gz`, `*.toc`, `*.lof`, `*.lot`, `*.nav`, `*.snm`, `*.xdv`) | **No** (blocked by `.gitignore`, except files inside `others/` and `.paper_materials/`) | **No** (`is_ignored_path=True`) | **No** |
 | **Any other Git-ignored (`.gitignore`) file** (e.g. `*.bcf`, `*.run.xml`, draft files listed in `.gitignore`) | **No** | **No** (blocked by `withheld_files()`, **except** PDF figures that are `\includegraphics`'d) | **No** — kept on `pull` and not deleted on Overleaf on `push`/`sync` |
 | **`others/`** (`DATA_DIR`, e.g. `others/data/`, `others/scripts/`) | **Yes** (except Git-ignored files) | **No** (`_is_private=True`, `is_local_only=True`) | **No** |
 | **`.paper_materials/`, `skills/`, `.claude/`** | **Yes** (except Git-ignored files such as `orca_pool.json`) | **No** (`IGNORED_DIRS`, `_is_private=True`) | **No** |
@@ -253,6 +253,7 @@ This is exactly what `lgit repo init` creates or adds to `.gitignore` — it blo
 
 ```gitignore
 .leafgit/
+/build/
 /*.pdf
 *.aux
 *.bbl
@@ -267,6 +268,7 @@ This is exactly what `lgit repo init` creates or adds to `.gitignore` — it blo
 *.synctex.gz
 *.nav
 *.snm
+*.xdv
 !others/**/*.aux
 !others/**/*.bbl
 !others/**/*.log
@@ -280,6 +282,7 @@ This is exactly what `lgit repo init` creates or adds to `.gitignore` — it blo
 !others/**/*.synctex.gz
 !others/**/*.nav
 !others/**/*.snm
+!others/**/*.xdv
 !.paper_materials/**/*.aux
 !.paper_materials/**/*.bbl
 !.paper_materials/**/*.log
@@ -293,9 +296,10 @@ This is exactly what `lgit repo init` creates or adds to `.gitignore` — it blo
 !.paper_materials/**/*.synctex.gz
 !.paper_materials/**/*.nav
 !.paper_materials/**/*.snm
+!.paper_materials/**/*.xdv
 ```
 
-> **Note:** The `/*.pdf` line only ignores PDFs in the **root folder** (such as `main.pdf`), so `images/*.pdf` figures are still committed to Git. If you use `biblatex`/`biber` or `beamer`, which also produce `*.bcf`, `*.run.xml`, `*.xdv`, `*.vrb`, just add them to `.gitignore` — Git-ignored files are not pushed to Overleaf either.
+> **Note:** LeafGit compiles into `build/`, which is ignored. The `/*.pdf` line only ignores PDFs in the **root folder** (such as `main.pdf`), so `images/*.pdf` figures are still committed to Git. If you use `biblatex`/`biber` or `beamer`, which also produce `*.bcf`, `*.run.xml`, `*.vrb`, just add them to `.gitignore` — Git-ignored files are not pushed to Overleaf either.
 
 ### (a) Creating a new repo
 
@@ -356,7 +360,7 @@ Next, handle each group of problems that `lgit repo check` reports:
 
 ```bash
 # Remove build products committed to Git by mistake (the files on disk are not deleted)
-git rm --cached --ignore-unmatch *.aux *.bbl *.blg *.fdb_latexmk *.fls *.log *.out *.synctex.gz *.toc *.lof *.lot *.nav *.snm main.pdf
+git rm --cached --ignore-unmatch *.aux *.bbl *.blg *.fdb_latexmk *.fls *.log *.out *.synctex.gz *.toc *.lof *.lot *.nav *.snm *.xdv main.pdf
 
 # Move section/chapter .tex files, figures and data/scripts into the right folders
 mkdir -p sections images others/scripts

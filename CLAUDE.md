@@ -95,9 +95,24 @@ LeafGit runs directly in a Fedora Toolbx next to the agent CLIs: no host install
 
 `lgit serve on` makes the PC's server require a token; `lgit connect <name>` opens `ssh -L` and a relay on the laptop. The relay answers only `/api/hosts` itself and forwards everything else with the token; without a tunnel it errors and never does the work locally. Keep its Host/Origin guards equal to `web/app.py` (a test compares them). Names, addresses, users and toolbox names reach `ssh`, so validate them in `remote.py`. No MCP tool may manage servers. Sign-ins for a server run Firefox on the laptop and send cookies over SSH on stdin only (never argv, never kept on the laptop). Web terminals run in `tmux -L leafgit` (`web/pty_manager.py`, `tests/test_pty_tmux.py`): only an explicit kill ends a session, and the auth token is stripped from their environment.
 
+### Writing aids and help
+
+- `latex_lint.py` (`tests/test_latex_lint.py`) checks the unsaved editor buffer; `ai_suggest.py` (`tests/test_ai_suggest.py`) gives ghost text: Web only, off by default, agent CLI without tools or read-only from an empty directory, rate limited. Keep it that way.
+- `language.py`: the paper's writing language (`en`, `vi`), told to every agent that writes into the paper.
+- `help.py` (`lgit help`, `/api/help`; `tests/test_help.py` keeps skill names matching) and `guide.py` (`lgit guide`, `/api/guide`; `tests/test_guide.py`). `docs/USER_GUIDE.md` ships in the package: its `## ` headings are the guide's topic names, and it must not use relative or `#anchor` links (the terminal and Help window cannot follow them).
+- `lgit attach` sets `LEAFGIT_PROJECT` (`PROJECT_ENV` in `registry.py`) for a subshell.
+
+### Chat terminal (`chat_terminal.py`, `web/chat_terminal_routes.py`)
+
+Interactive CLI commands and Remote Control run in the chat's native session in a terminal. Keep one writer per session, type only into a visibly empty input box, and add no MCP tool.
+
+### VS Code in the Web IDE (`vscode_server.py`, `cli_vscode.py`, `web/vscode_routes.py`; `tests/test_vscode_server.py`, fake `tests/qa/fake_code_server.py`)
+
+code-server and LaTeX Workshop versions and sha256 are pinned in `vscode_server.py`. Install and remove need a terminal and confirmation, never the Web UI or MCP. code-server listens only on a 0600 socket with `--auth none`, so every path to it must keep the `/api` checks (HTTP middleware covers `/vscode`; the WebSocket calls `_websocket_allowed`). Strip the token, cookie and `Authorization` from forwarded requests and its environment. Keep workspace trust enabled. It stops with the server that started it and with `lgit down`.
+
 ### New papers and revision tickets
 
-- `scaffold.py` (`cli_new.py`, `web/new_routes.py`, data in `leafgit/templates/`; `tests/test_new.py`): never creates or links an Overleaf project, never writes into a non-empty folder, rolls back on failure. No MCP tool.
+- `scaffold.py` (`cli_new.py`, `zip_import.py`, `web/new_routes.py`, data in `leafgit/templates/`; `tests/test_new.py`): never creates or links an Overleaf project, never writes into a non-empty folder, rolls back on failure. No MCP tool.
 - `issues.py` (`cli_issues.py`, `web/issue_routes.py`; `tests/test_issues.py`, `test_issue_front_ends.py`): per-repo state in `.agents/issues/`. MCP tools `leafgit_issue_list/get/create/submit_fix` only; none may approve, reject or write guidance, and `write_latex_file` refuses ticket files. Keep it that way. CLI approve/reject need a terminal.
 
 ### Repo layout (`leafgit/repo_layout.py`, tested in `tests/test_repo_layout.py`)
@@ -120,6 +135,8 @@ MCP tools construct `ProjectRegistry()` with no arguments, so they find config t
 - `_is_private` excludes `DATA_DIR` (`others/`), `AGENT_NOTES` at repo root, and `IGNORED_DIRS` (`.git`, `.agents`, `.claude`, `.leafgit`, `.paper_materials`, `skills`, `__pycache__`, `.venv`, `node_modules`) from Overleaf push, extraction, and remote deletion.
 - `withheld_files()` (via `git ls-files --others --ignored`) lists untracked Git-ignored files, which never go to Overleaf, except PDF figures included by `\includegraphics` (`referenced_pdfs`). It raises rather than return nothing when Git cannot read a repository. `compute_file_hashes` still includes them; `SyncEngine._local_hashes` drops them.
 - `is_local_only` protects dotfiles, `others/`, `README.md`, `LICENSE`, and `AGENT_NOTES` from local deletion during mirror pulls.
+
+`conflicts.py` (`cli_conflicts.py`, `web/conflict_routes.py`) resolves a conflicting sync from Git objects. Applying needs a person (a terminal or the Web UI; no MCP tool), downloads Overleaf again and refuses if either side moved.
 
 `sync_engine.py` does the 3-way sync: auto-backup commit, mirror the Overleaf zip onto the `leafgit/overleaf-remote` branch, merge into the user's branch (abort on conflict), optionally push to GitHub, then push changed files to Overleaf by hash.
 

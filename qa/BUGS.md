@@ -88,3 +88,9 @@ Levels as above. "Fixed" means fixed with tests against a fake CLI, not checked 
 | ID | Level | Description | Status |
 |---|---|---|---|
 | ED01 | B | The LaTeX editor had no syntax colouring at all: the CDN loaded two copies of CodeMirror's packages | Fixed in 1.15.0 |
+
+## VS Code (branch `Duy-Huan/w-vscode`)
+
+| ID | Level | Description | Status |
+|---|---|---|---|
+| VS01 | B | "open in VS Code" opened no folder: the link only set the server address, so VS Code kept whatever window was in front | Fixed in 1.15.0 (now `vscode://file/<paper>`; clicking it in a desktop VS Code not tried) |

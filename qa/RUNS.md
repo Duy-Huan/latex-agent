@@ -231,3 +231,15 @@ Not checked: the extension running in a real VS Code, Firefox/Safari, real Overl
 - Phone at 390 px: Sync and Orchestra do not overflow horizontally; Sessions and Issues had layout bugs (Q58), now fixed with a UI case. The top bar is still crowded: the Compile button almost covers the project name (not fixed).
 - `DELETE /api/notebooklm/notes/note_47e43fa1`: 200 the first time at 10:07:22 on 2026-12-09 (matches `events.jsonl`), later calls 404 by design (`delete_note` returns False when the note is gone). Retried on an isolated server: delete 200, the note is gone from the `studio_notes` list, second delete 404. The repeated lines in `server.log` are repeated clicks on ✕ (the `deleteStudioNote` function only runs when the button is pressed); no product bug seen, and a list showing a deleted note could not be reproduced.
 - Real VS Code (VS Code Server, web version): the extension activates, the 5 views have data, files open read-only, `HEAD ↔ WORKTREE` diffs work, all commands are in the Command Palette. Write commands (Commit, Sync now, New issue/PR) not tried.
+
+## 3p. 1.15.0 before release (2026-12-10, from source)
+
+| Part | Result |
+|---|---|
+| pytest | 984 tests, 100% coverage of `leafgit/` |
+| Matrix: CLI | 249 cases, 0 failed |
+| Matrix: HTTP, WebSocket, MCP | 521 cases, 0 failed |
+| Matrix: Web IDE (Playwright) | 395 cases, 0 failed |
+| E2E | `tests/e2e_playwright.py` passed |
+
+Not checked: the installed RPM, real accounts and models (AI suggest, chat terminal, Remote Control), VS Code over real SSH or on arm64, the desktop VS Code link.
