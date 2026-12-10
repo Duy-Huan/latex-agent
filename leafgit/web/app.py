@@ -467,6 +467,7 @@ def create_app(config_dir: Path | None = None, auth_token: str | None = None) ->
     from leafgit.mcp_server import create_mcp_http_manager, create_mcp_sse_app
     from leafgit.sync_engine import AutoSyncDaemon, SyncEngine
     from leafgit.web.chat_terminal_routes import chat_terminal_router, holds_session
+    from leafgit.web.conflict_routes import conflicts_router
     from leafgit.web.hosts import hosts_router
     from leafgit.web.issue_routes import issues_router
     from leafgit.web.new_routes import new_router
@@ -609,6 +610,7 @@ def create_app(config_dir: Path | None = None, auth_token: str | None = None) ->
     fastapi_app.include_router(
         chat_terminal_router(_active_project, pty_manager, session_store, _chat_busy)
     )
+    fastapi_app.include_router(conflicts_router(_active_project, bus, lambda: OverleafClient()))
 
     @fastapi_app.get("/api/projects")
     def list_projects() -> dict[str, Any]:

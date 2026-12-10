@@ -21,6 +21,7 @@ from rich.table import Table
 from rich.text import Text
 from typer.core import TyperGroup
 
+from leafgit.cli_conflicts import conflicts_app, resolve_cmd
 from leafgit.cli_issues import issue_app
 from leafgit.cli_new import new_cmd
 from leafgit.cli_vscode import vscode_app
@@ -123,6 +124,8 @@ serve_app = typer.Typer(help="On the PC: let a laptop work here over SSH.", no_a
 app.add_typer(serve_app, name="serve")
 app.add_typer(issue_app, name="issue")
 app.add_typer(vscode_app, name="vscode")
+app.add_typer(conflicts_app, name="conflicts")
+app.command("resolve")(resolve_cmd)
 
 
 class _ConnectGroup(TyperGroup):

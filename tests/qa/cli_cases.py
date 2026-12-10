@@ -370,6 +370,21 @@ def run_matrix(base: Path) -> list[Result]:
     c("sync", ["--dry-run", "--no-github"])
     c("sync", ["--no-github"])
     c("sync", ["--direction", "sideways"], NO)
+
+    # Both sides change the end of main.tex: list, show, resolve
+    remote = cli.base / "overleaf" / OL_ID / "main.tex"
+    for path, who in ((paper / "main.tex", "mine"), (remote, "theirs")):
+        path.write_text(path.read_text(encoding="utf-8") + f"% {who}\n", encoding="utf-8")
+    c("sync", ["--no-github"], NO, "lgit resolve", name="lgit sync that conflicts")
+    c("conflicts", [], says="main.tex")
+    c("conflicts show", [], says="theirs")
+    c("conflicts show", ["ghost.tex"], NO, "not in conflict")
+    c("resolve", [], NO, "terminal")
+    c("resolve", ["--local", "--overleaf"], NO)
+    c("resolve", ["--local"], NO, "terminal", name="lgit resolve --local without a terminal")
+    c("resolve", ["--both", "--no-github"], says="Merged", answer="y")
+    text = remote.read_text(encoding="utf-8")
+    cli.check("resolve", "both versions on Overleaf", "mine" in text and "theirs" in text)
     c("pull", [])
     c("push", ["--no-github"])
     (cli.base / "overleaf" / "signed-out").touch()
