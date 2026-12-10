@@ -794,6 +794,43 @@
     </div>
   </div>
 
+  <!-- Sync conflict resolver: the status pill and the full-screen picker -->
+  <style>
+    .cf-text { white-space: pre-wrap; overflow-wrap: anywhere; }
+    .cf-mark-local { background: rgb(16 185 129 / 0.3); border-radius: 2px; }
+    .cf-mark-remote { background: rgb(14 165 233 / 0.3); border-radius: 2px; }
+    .cf-on { outline: 2px solid #d97757; outline-offset: 1px; }
+  </style>
+  <button id="conflictBanner" onclick="openConflicts(this.dataset.source)" class="hidden fixed top-1.5 left-1/2 -translate-x-1/2 z-40 px-4 py-1.5 rounded-full shadow-xl text-xs font-semibold bg-amber-950 border border-amber-700 text-amber-200"></button>
+  <div id="conflictModal" role="dialog" aria-modal="true" aria-label="Resolve sync conflicts" tabindex="-1" class="hidden fixed inset-0 z-[45] bg-slate-950 flex flex-col text-zinc-100">
+    <header class="flex items-center gap-3 flex-wrap px-4 py-2.5 border-b border-slate-800 bg-slate-900">
+      <h2 id="cfTitle" class="text-sm font-semibold"></h2>
+      <div class="flex items-center gap-2">
+        <div class="w-32 h-1.5 rounded-full bg-zinc-800 overflow-hidden"><div id="cfBar" class="h-full bg-emerald-500 transition-all"></div></div>
+        <span id="cfProgress" class="text-xs text-zinc-400" aria-live="polite"></span>
+      </div>
+      <button id="cfOtherSource" onclick="openConflicts(this.dataset.source)" class="hidden text-xs text-amber-300 underline"></button>
+      <div class="ml-auto flex items-center gap-2">
+        <button id="cfAllLocal" onclick="cfPickAll('local')" class="px-2.5 py-1 rounded-lg border border-emerald-800 bg-emerald-950 text-xs text-emerald-300">All local</button>
+        <button id="cfAllRemote" onclick="cfPickAll('remote')" class="px-2.5 py-1 rounded-lg border border-sky-800 bg-sky-950 text-xs text-sky-300"></button>
+        <button id="cfReload" onclick="cfReload()" class="px-2.5 py-1 rounded-lg border border-zinc-700 text-xs text-zinc-300" title="List the conflicts again">Reload</button>
+        <button id="cfCancel" onclick="closeConflicts()" class="px-2.5 py-1 rounded-lg border border-zinc-700 text-xs text-zinc-300">Cancel</button>
+      </div>
+    </header>
+    <div class="flex-1 flex min-h-0">
+      <nav id="cfFiles" aria-label="Files in conflict" class="w-60 shrink-0 overflow-y-auto border-r border-slate-800 bg-slate-900 p-2 space-y-1"></nav>
+      <main id="cfMain" class="flex-1 overflow-y-auto p-4 space-y-4"></main>
+    </div>
+    <footer class="flex items-center gap-3 flex-wrap px-4 py-2.5 border-t border-slate-800 bg-slate-900">
+      <span class="text-[11px] text-zinc-500">J/K move · 1 local · 2 other · 3/4 both · E edit · N next open · [ ] files · Esc close. Nothing changes until you apply.</span>
+      <div class="ml-auto flex items-center gap-2">
+        <button id="cfBack" onclick="cfShowReview(false)" class="hidden px-3 py-1.5 rounded-lg border border-zinc-700 text-xs">Back to picking</button>
+        <button id="cfReview" onclick="cfShowReview(true)" class="px-3 py-1.5 rounded-lg bg-teal-700 text-xs font-semibold text-white disabled:opacity-40 disabled:cursor-not-allowed">Review result</button>
+        <button id="cfApply" onclick="cfApply()" class="hidden px-3 py-1.5 rounded-lg bg-emerald-700 text-xs font-semibold text-white disabled:opacity-40">Apply and sync</button>
+      </div>
+    </footer>
+  </div>
+
   <!-- Toast Status Bar -->
   <div id="toast" class="hidden fixed bottom-4 right-4 z-50 px-4 py-2 rounded-xl shadow-xl text-xs font-medium bg-[#1c1c22] border border-zinc-700 text-zinc-100"></div>
 
@@ -1115,6 +1152,7 @@
         <div class="flex items-center gap-2 flex-wrap">
           <button id="btnDryRun" onclick="run3WaySync(true)" class="px-3 py-1 rounded bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-semibold text-sky-300">🔍 Dry-Run Preview</button>
           <button onclick="run3WaySync(false)" class="px-3 py-1 rounded bg-teal-700 hover:bg-teal-600 text-xs font-semibold text-white">⇄ Run 3-Way Sync</button>
+          <button id="btnResolveConflicts" onclick="openConflicts()" class="px-3 py-1 rounded bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-semibold text-amber-300">Resolve conflicts…</button>
         </div>
       </div>
       <pre id="sync3WayOutput" class="bg-slate-950 border border-slate-800 rounded p-2.5 text-xs font-mono text-slate-300 max-h-32 overflow-y-auto">Ready — safe 3-way Git merge preserves both local AI Agent edits and remote Overleaf edits.</pre>
@@ -2308,6 +2346,7 @@
     const COMMAND_PALETTE_ITEMS = [
       { label: 'Compile Active Paper (Ctrl+S)', group: 'Build', run: () => saveAndCompile() },
       { label: 'Run 3-Way Git <-> Overleaf Sync', group: 'Sync', run: () => run3WaySync(false) },
+      { label: 'Resolve Sync Conflicts', group: 'Sync', run: () => openConflicts() },
       { label: 'Switch to LaTeX IDE', group: 'Nav', run: () => switchTab('ide') },
       { label: 'Switch to AI Sessions (Claude / Antigravity / Codex)', group: 'Nav', run: () => switchTab('agents') },
       { label: 'Switch to PaperOrchestra, Skills & Reviews', group: 'Nav', run: () => switchTab('orchestra') },
@@ -2418,6 +2457,10 @@
       await loadFiles();
       await loadGitStatus();
       await refreshPdf();
+      closeConflicts();
+      cfChoices = {};
+      cfFile = 0;
+      cfCheck();
       showToast(`Switched to ${name}`);
     }
 
@@ -3844,6 +3887,7 @@
       if (!res.ok) return showToast(data.detail || '3-way sync failed', true);
       if (data.status === 'conflict') {
         showToast(`Merge conflict in: ${(data.conflicts || []).join(', ')}`, true);
+        cfCheck();
       } else {
         showToast(dryRun ? 'Dry-run plan ready' : (data.message || '3-way sync complete'));
       }
@@ -7351,6 +7395,7 @@
       ws.onmessage = (msg) => {
         const ev = JSON.parse(msg.data);
         appendEvent(ev);
+        if (['sync_conflict', 'sync_completed', 'conflicts_resolved'].includes(ev.event_type)) cfCheck();
         if (['scoped_edit_ready', 'scoped_edit_answered', 'scoped_edit_failed'].includes(ev.event_type) && ev.payload) {
           renderInlineAiDiff(ev.payload);
           loadAgentProcesses();
@@ -8071,6 +8116,317 @@
         lwForwardSearch();
       }
     });
+  </script>
+
+  <!-- Sync conflict resolver -->
+  <script>
+    let cfData = null;      // the listed conflicts
+    let cfChoices = {};     // hunk id -> {take, text}; ids follow the content, so a reload keeps them
+    let cfFile = 0;
+    let cfCurrent = '';
+    let cfReviewing = false;
+    let cfAsked = 0;        // a listing that arrives after Cancel (or a newer one) is dropped
+
+    const cfEl = id => document.getElementById(id);
+    const cfOpen = () => !cfEl('conflictModal').classList.contains('hidden');
+    const cfHunks = file => file.segments.filter(s => s.type === 'hunk');
+    const cfAll = () => cfData ? cfData.files.flatMap((f, i) => cfHunks(f).map(h => ({ ...h, file: i, path: f.path, binary: f.binary }))) : [];
+    const cfUnit = id => cfAll().find(h => h.id === id);
+
+    async function cfFetch(source) {
+      const res = await fetch('/api/conflicts' + (source ? `?source=${source}` : ''));
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.detail || 'Could not list the conflicts');
+      return data;
+    }
+
+    // The status pill: shown while any file is in conflict.
+    async function cfCheck() {
+      const banner = cfEl('conflictBanner');
+      let data = null;
+      try { data = await cfFetch(); } catch (e) { /* no project, or a sync is running */ }
+      const count = data ? data.files.length : 0;
+      banner.classList.toggle('hidden', !count);
+      if (!count) return;
+      banner.dataset.source = data.source;
+      banner.textContent = `⚠ ${count} file(s) in conflict with ${data.label} — Resolve`;
+    }
+
+    async function cfUnsaved() {
+      if (!currentFile) return false;
+      const res = await fetch(`/api/files/content?path=${encodeURIComponent(currentFile)}`);
+      if (!res.ok) return false;
+      const disk = (await res.json()).content.replace(/\r\n/g, '\n');
+      return disk !== window.getEditorValue().replace(/\r\n/g, '\n');
+    }
+
+    async function openConflicts(source) {
+      let data;
+      const asked = ++cfAsked;
+      try {
+        if (await cfUnsaved()) return showToast(`Save ${currentFile} first (Ctrl+S), so your latest text counts as "local".`, true);
+        data = await cfFetch(source);
+      } catch (e) { return showToast(e.message, true); }
+      if (asked !== cfAsked) return;
+      if (!data.files.length) {
+        closeConflicts();
+        cfCheck();
+        return showToast(`No conflict with ${data.label} as of the last sync`);
+      }
+      cfData = data;
+      const ids = new Set(cfAll().map(h => h.id));
+      cfChoices = Object.fromEntries(Object.entries(cfChoices).filter(([id]) => ids.has(id)));
+      cfFile = Math.min(cfFile, data.files.length - 1);
+      cfReviewing = false;
+      cfEl('conflictModal').classList.remove('hidden');
+      cfEl('cfTitle').textContent = `Resolve conflicts with ${data.label}`;
+      cfEl('cfAllRemote').textContent = `All ${data.label}`;
+      const other = cfEl('cfOtherSource');
+      other.classList.toggle('hidden', !data.other_sources.length);
+      if (data.other_sources.length) {
+        other.dataset.source = data.other_sources[0];
+        other.textContent = `Also conflicts with ${data.other_sources[0] === 'github' ? 'GitHub' : 'Overleaf'}`;
+      }
+      cfRenderMain();
+      cfEl('conflictModal').focus();
+    }
+
+    function cfReload() { return openConflicts(cfData && cfData.source); }
+
+    function closeConflicts() {
+      cfAsked++;
+      cfEl('conflictModal').classList.add('hidden');
+    }
+
+    function cfMarked(words, text, side) {
+      if (!words) return escHtml(text);
+      return words.map(([piece, changed]) => changed ? `<mark class="cf-mark-${side} text-inherit">${escHtml(piece)}</mark>` : escHtml(piece)).join('');
+    }
+
+    function cfColumn(unit, side, title, tone) {
+      const text = unit[side];
+      let body;
+      if (unit[`${side}_deleted`]) body = '<p class="italic text-rose-300">File deleted on this side</p>';
+      else if (text === null) body = `<p class="italic text-zinc-400">Binary file, ${unit[`${side}_size`]} bytes</p>`;
+      else if (!text) body = '<p class="italic text-zinc-400">These lines were removed</p>';
+      else body = `<pre class="cf-text text-xs leading-5">${cfMarked(unit[`${side}_words`], text, side)}</pre>`;
+      return `<section class="min-w-0 rounded-lg border border-${tone}-800 bg-slate-900">
+        <h4 class="px-3 py-1 border-b border-${tone}-800 bg-${tone}-950 rounded-t-lg text-[11px] font-semibold text-${tone}-300">${escHtml(title)}</h4>
+        <div class="px-3 py-2 max-h-72 overflow-auto">${body}</div></section>`;
+    }
+
+    function cfContext(text, edge) {
+      const lines = text.replace(/\n$/, '').split('\n');
+      const shown = edge === 'before' ? lines.slice(-3) : lines.slice(0, 3);
+      return `<pre class="cf-text px-3 text-xs leading-5 text-zinc-500">${escHtml(shown.join('\n'))}</pre>`;
+    }
+
+    function cfCard(unit, total) {
+      const other = cfData.label;
+      const takes = unit.whole
+        ? [['local', '1', unit.local_deleted ? 'Keep it deleted' : 'Keep local file'], ['remote', '2', unit.remote_deleted ? `Delete, as on ${other}` : `Take ${other} file`]]
+        : [['local', '1', 'Keep local'], ['remote', '2', `Take ${other}`], ['local-remote', '3', `Both: local first`], ['remote-local', '4', `Both: ${other} first`]];
+      const button = ([take, key, label]) => `<button data-unit="${unit.id}" data-take="${take}" aria-pressed="false" onclick="cfPick('${unit.id}', '${take}')" class="px-2.5 py-1 rounded-lg border border-zinc-700 bg-zinc-800 hover:bg-zinc-700 text-xs"><kbd class="text-zinc-500">${key}</kbd> ${escHtml(label)}</button>`;
+      const edit = unit.binary ? '' : `<button data-unit="${unit.id}" data-take="edit" aria-pressed="false" onclick="cfEdit('${unit.id}')" class="px-2.5 py-1 rounded-lg border border-zinc-700 bg-zinc-800 hover:bg-zinc-700 text-xs"><kbd class="text-zinc-500">E</kbd> Edit</button>`;
+      const result = unit.binary ? '' : `<label class="block text-[11px] text-zinc-400">Result (editable)
+        <textarea data-result="${unit.id}" oninput="cfTyped(this)" rows="4" spellcheck="false" placeholder="Pick a side, or write the result here" class="mt-1 w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-xs font-mono text-zinc-100 focus:outline-none"></textarea></label>`;
+      const base = unit.base === null ? '' : `<details><summary class="cursor-pointer text-[11px] text-zinc-400">Last common version</summary><pre class="cf-text mt-1 px-3 py-2 rounded-lg border border-slate-800 text-xs leading-5 text-zinc-400">${escHtml(unit.base) || '(empty)'}</pre></details>`;
+      return `<article data-card="${unit.id}" onclick="cfSetCurrent('${unit.id}')" class="rounded-xl border border-slate-800 p-3 space-y-2">
+        <div class="flex items-center gap-2 text-xs"><h3 class="font-semibold">${unit.whole ? 'Whole file' : `Hunk ${unit.index} of ${total}`}</h3><span data-chip="${unit.id}" class="px-2 py-0.5 rounded-full text-[10px]"></span></div>
+        <div class="grid grid-cols-1 lg:grid-cols-2 gap-2">${cfColumn(unit, 'local', 'Local (your repo)', 'emerald')}${cfColumn(unit, 'remote', other, 'sky')}</div>
+        ${base}
+        <div class="flex items-center gap-2 flex-wrap">${takes.map(button).join('')}${edit}</div>
+        ${result}
+      </article>`;
+    }
+
+    const CF_KINDS = { edit: 'edited on both sides', 'add-add': 'added on both sides', 'deleted-local': 'deleted here, edited there', 'deleted-remote': 'edited here, deleted there', binary: 'binary', renamed: 'renamed on both sides' };
+
+    function cfRenderMain() {
+      const file = cfData.files[cfFile];
+      const total = cfHunks(file).length;
+      const parts = [`<div class="flex items-baseline gap-2"><h3 class="text-sm font-mono font-semibold">${escHtml(file.path)}</h3><span class="text-[11px] text-zinc-400">${CF_KINDS[file.kind]}</span></div>`];
+      file.segments.forEach((segment, i) => {
+        if (segment.type === 'hunk') parts.push(cfCard({ ...segment, binary: file.binary }, total));
+        else if (i === 0) parts.push(cfContext(segment.text, 'before'));
+        else parts.push(cfContext(segment.text, i === file.segments.length - 1 ? 'after' : 'before'));
+      });
+      if (!total) parts.push('<p class="text-xs text-zinc-400">Nothing to choose: the old name goes away.</p>');
+      cfEl('cfMain').innerHTML = parts.join('');
+      if (!cfHunks(file).some(h => h.id === cfCurrent)) cfCurrent = total ? cfHunks(file)[0].id : '';
+      cfEl('cfBack').classList.add('hidden');
+      cfEl('cfApply').classList.add('hidden');
+      cfEl('cfReview').classList.remove('hidden');
+      cfRefresh();
+    }
+
+    function cfResultText(unit) {
+      const choice = cfChoices[unit.id];
+      if (!choice) return '';
+      if (choice.take === 'edit') return choice.text;
+      const local = unit.local || '', remote = unit.remote || '';
+      return { local, remote, 'local-remote': local + remote, 'remote-local': remote + local }[choice.take];
+    }
+
+    // Everything that follows from the choices, without redrawing (the cursor stays in a textarea).
+    function cfRefresh(typing = null) {
+      const all = cfAll();
+      const done = all.filter(h => cfChoices[h.id]).length;
+      cfEl('cfProgress').textContent = `${done}/${all.length} resolved`;
+      cfEl('cfBar').style.width = `${all.length ? 100 * done / all.length : 100}%`;
+      cfEl('cfReview').disabled = done < all.length;
+      cfEl('cfFiles').innerHTML = cfData.files.map((f, i) => {
+        const hunks = cfHunks(f), chosen = hunks.filter(h => cfChoices[h.id]).length;
+        const ready = chosen === hunks.length;
+        return `<button onclick="cfSelectFile(${i})" aria-current="${i === cfFile}" class="w-full text-left px-2.5 py-1.5 rounded-lg ${i === cfFile ? 'bg-zinc-800' : 'hover:bg-zinc-800'}">
+          <span class="flex items-center gap-2 text-xs"><span class="${ready ? 'text-emerald-400' : 'text-amber-400'}">${ready ? '✓' : '●'}</span><span class="font-mono truncate" title="${escHtml(f.path)}">${escHtml(f.path)}</span></span>
+          <span class="block pl-4 text-[10px] text-zinc-500">${CF_KINDS[f.kind]} · ${chosen}/${hunks.length}</span></button>`;
+      }).join('');
+      cfEl('cfMain').querySelectorAll('[data-card]').forEach(card => {
+        const unit = cfUnit(card.dataset.card), choice = cfChoices[unit.id];
+        card.classList.toggle('cf-on', unit.id === cfCurrent);
+        card.querySelectorAll('[data-take]').forEach(b => {
+          const on = !!choice && choice.take === b.dataset.take;
+          b.setAttribute('aria-pressed', on);
+          b.classList.toggle('cf-on', on);
+        });
+        const chip = card.querySelector('[data-chip]');
+        chip.textContent = choice ? 'resolved' : 'open';
+        chip.className = `px-2 py-0.5 rounded-full text-[10px] ${choice ? 'bg-emerald-950 text-emerald-300' : 'bg-amber-950 text-amber-300'}`;
+        const area = card.querySelector('textarea');
+        if (area && area !== typing) area.value = cfResultText(unit);
+        if (area && choice && unit.whole && choice.take !== 'edit' && unit[`${choice.take}_deleted`]) area.value = '(the file will be deleted)';
+      });
+    }
+
+    function cfSetCurrent(id) { cfCurrent = id; cfRefresh(document.activeElement); }
+
+    function cfPick(id, take) {
+      cfChoices[id] = { take };
+      cfCurrent = id;
+      cfRefresh();
+    }
+
+    function cfEdit(id) {
+      const unit = cfUnit(id);
+      const text = cfChoices[id] ? cfResultText(unit) : (unit.local ?? unit.remote ?? '');
+      cfChoices[id] = { take: 'edit', text };
+      cfCurrent = id;
+      cfRefresh();
+      cfEl('cfMain').querySelector(`[data-result="${id}"]`).focus();
+    }
+
+    function cfTyped(area) {
+      cfChoices[area.dataset.result] = { take: 'edit', text: area.value };
+      cfCurrent = area.dataset.result;
+      cfRefresh(area);
+    }
+
+    function cfPickAll(take) {
+      cfAll().forEach(h => { cfChoices[h.id] = { take }; });
+      cfShowReview(false);
+    }
+
+    function cfSelectFile(index) {
+      cfFile = index;
+      cfReviewing = false;
+      cfCurrent = '';
+      cfRenderMain();
+    }
+
+    function cfMove(step, openOnly = false) {
+      const all = cfAll();
+      if (!all.length) return;
+      let at = all.findIndex(h => h.id === cfCurrent);
+      for (let n = 0; n < all.length; n++) {
+        at = openOnly ? (at + step + all.length) % all.length : Math.max(0, Math.min(all.length - 1, at + step));
+        if (!openOnly || !cfChoices[all[at].id]) break;
+      }
+      const unit = all[at];
+      cfCurrent = unit.id;
+      if (unit.file !== cfFile || cfReviewing) { cfFile = unit.file; cfReviewing = false; cfRenderMain(); }
+      else cfRefresh();
+      cfEl('cfMain').querySelector(`[data-card="${unit.id}"]`).scrollIntoView({ block: 'nearest' });
+    }
+
+    async function cfPost(action, body) {
+      const res = await fetch(`/api/conflicts/${action}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ source: cfData.source, token: cfData.token, choices: cfChoices, ...body }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok) return data;
+      showToast(data.detail || 'Could not do that', true);
+      if (res.status === 409) await cfReload();
+      return null;
+    }
+
+    async function cfShowReview(on) {
+      if (!on) { cfReviewing = false; return cfRenderMain(); }
+      if (cfEl('cfReview').disabled) return;
+      const data = await cfPost('preview');
+      if (!data) return;
+      cfReviewing = true;
+      cfEl('cfMain').innerHTML = '<h3 class="text-sm font-semibold">Result: what each file will contain</h3>' + data.files.map(f => {
+        const body = f.deleted ? '<p class="px-3 py-2 text-xs text-rose-300">This file will be deleted.</p>'
+          : f.binary ? `<p class="px-3 py-2 text-xs text-zinc-400">Binary file, ${f.size} bytes.</p>`
+          : `<pre class="cf-text px-3 py-2 text-xs leading-5 max-h-96 overflow-auto">${f.parts.map(p => p.chosen ? `<mark class="cf-mark-local text-inherit">${escHtml(p.text)}</mark>` : escHtml(p.text)).join('')}</pre>`;
+        return `<section class="rounded-xl border border-slate-800 bg-slate-900"><h4 class="px-3 py-1.5 border-b border-slate-800 text-xs font-mono font-semibold">${escHtml(f.path)}</h4>${body}</section>`;
+      }).join('');
+      cfEl('cfMain').scrollTop = 0;
+      cfEl('cfBack').classList.remove('hidden');
+      cfEl('cfApply').classList.remove('hidden');
+      cfEl('cfReview').classList.add('hidden');
+    }
+
+    async function cfApply() {
+      const button = cfEl('cfApply');
+      button.disabled = true;
+      button.textContent = 'Merging and syncing…';
+      const data = await cfPost('apply', { push_github: false }).finally(() => {
+        button.disabled = false;
+        button.textContent = 'Apply and sync';
+      });
+      if (!data) return;
+      cfChoices = {};
+      closeConflicts();
+      await loadFiles();
+      if (currentFile) await openFile(currentFile);
+      await loadGitStatus();
+      await cfCheck();
+      cfEl('sync3WayOutput').textContent = JSON.stringify(data, null, 2);
+      if (data.error) return showToast(`Merged (${data.commit}), but the sync did not finish: ${data.error}`, true);
+      if (data.report.status === 'conflict') return showToast(`Merged (${data.commit}). More conflicts: ${data.report.conflicts.join(', ')}`, true);
+      showToast(`Conflicts resolved: ${data.report.message}`);
+    }
+
+    // Keys belong to the resolver while it is open (capture: before the IDE's shortcuts).
+    window.addEventListener('keydown', e => {
+      if (!cfOpen()) return;
+      e.stopPropagation();
+      if ((e.ctrlKey || e.metaKey) && ['s', 'k', 'f', 'i'].includes(e.key.toLowerCase())) return e.preventDefault();
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      if (e.target.tagName === 'TEXTAREA') {
+        if (e.key === 'Escape') cfEl('conflictModal').focus();
+        return;
+      }
+      if (e.key === 'Escape') return closeConflicts();
+      const key = e.key.toLowerCase();
+      const unit = cfReviewing ? null : cfUnit(cfCurrent);
+      const take = { 1: 'local', 2: 'remote', 3: 'local-remote', 4: 'remote-local' }[key];
+      if (key === 'j' || e.key === 'ArrowDown') cfMove(1);
+      else if (key === 'k' || e.key === 'ArrowUp') cfMove(-1);
+      else if (key === 'n') cfMove(1, true);
+      else if (key === '[') cfSelectFile((cfFile + cfData.files.length - 1) % cfData.files.length);
+      else if (key === ']') cfSelectFile((cfFile + 1) % cfData.files.length);
+      else if (take && unit && !(unit.whole && key > '2')) cfPick(unit.id, take);
+      else if (key === 'e' && unit && !unit.binary) cfEdit(unit.id);
+      else return;
+      e.preventDefault();
+    }, true);
+
+    cfCheck();
   </script>
 
   <!-- Progressive enhancement: CodeMirror 6 (with LaTeX syntax highlighting) + PDF.js -->

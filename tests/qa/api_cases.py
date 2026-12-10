@@ -130,6 +130,33 @@ def setup_paper(base: Path) -> Path:
     return paper
 
 
+def conflict_cases(api: Api, paper: Path) -> None:
+    """Both sides change the end of main.tex, then the author picks both."""
+    g, base = api.call, api.base
+    remote = base / "overleaf" / OL_ID / "main.tex"
+    g("POST", "/api/sync/3way", json={"push_github": False}, name="sync before the conflict")
+    for path, who in ((paper / "main.tex", "mine"), (remote, "theirs")):
+        path.write_text(path.read_text(encoding="utf-8") + f"% {who}\n", encoding="utf-8")
+    report = g("POST", "/api/sync/3way", json={"push_github": False}, name="sync that conflicts")
+    api.check("POST /api/sync/3way", "names the conflict", report.get("status") == "conflict")
+    found = g("GET", "/api/conflicts")
+    g("GET", "/api/conflicts?source=svn", NO, status=422)
+    hunks = [s for f in found["files"] for s in f["segments"] if s["type"] == "hunk"]
+    body = {
+        "source": "overleaf",
+        "token": found["token"],
+        "choices": {h["id"]: {"take": "local-remote"} for h in hunks},
+    }
+    g("POST", "/api/conflicts/preview", json=body)
+    g("POST", "/api/conflicts/preview", NO, json={**body, "token": "old"})
+    g("POST", "/api/conflicts/apply", NO, json={**body, "token": "old"}, name="apply: moved")
+    g("POST", "/api/conflicts/apply", NO, json={**body, "choices": {}}, name="apply: open hunk")
+    g("POST", "/api/conflicts/apply", json=body)
+    text = remote.read_text(encoding="utf-8")
+    kept = "% mine" in text and "% theirs" in text
+    api.check("POST /api/conflicts/apply", "both versions reach Overleaf", kept, detail=text)
+
+
 def cases(api: Api, paper: Path) -> None:
     g, tool, base = api.call, api.tool, api.base
     # Pages and projects
@@ -333,6 +360,7 @@ def cases(api: Api, paper: Path) -> None:
         )
     g("GET", "/api/overleaf/parity", NO, name="parity with an expired session")
     signed_out.unlink()
+    conflict_cases(api, paper)
     g("GET", "/api/daemon/status")
     g("POST", "/api/daemon/start", json={"interval_seconds": 3600, "push_github": False})
     g("POST", "/api/daemon/stop")

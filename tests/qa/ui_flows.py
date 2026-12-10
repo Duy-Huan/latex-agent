@@ -12,7 +12,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-from sandbox import OL_ID, git
+from sandbox import OL_ID, OTHER_ID, git, make_paper
 from ui_kit import NO, STUB, UI
 
 Paths = dict[str, Path]
@@ -2398,3 +2398,112 @@ def tikz_editor(ui: UI, paths: Paths) -> None:
     main.write_text(original, "utf-8")
     open_file(ui, "refs.bib")
     open_file(ui, "main.tex")
+
+
+@flow
+def conflicts(ui: UI, paths: Paths) -> None:
+    paper = make_paper(paths["papers"] / "clash", {"main.tex": "one\n", "b.tex": "two\n"})
+    remote = paths["base"] / "overleaf" / OTHER_ID
+    for name in ("main.tex", "b.tex"):
+        (remote / name).write_text((paper / name).read_text("utf-8"), "utf-8")
+    post = """async ([url, body]) => (await fetch(url, {method: 'POST',
+      headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)})).status"""
+    project = {"name": "clash", "local_path": str(paper), "overleaf_id": OTHER_ID}
+    ui.js(post, ["/api/projects", project])
+    ui.js(post, ["/api/projects/clash/activate", {}])
+    ui.js(post, ["/api/sync/3way", {"push_github": False}])
+    ui.home()
+
+    def collide(word: str) -> None:
+        for name in ("main.tex", "b.tex"):
+            (paper / name).write_text(f"mine {word}\n", "utf-8")
+            (remote / name).write_text(f"theirs {word}\n", "utf-8")
+        ui.home()
+        tab(ui, "Sync")
+        ui.click(ui.on("run3WaySync(false)"))
+        ui.shown("#conflictBanner", 30)
+
+    def pressed(take: str) -> str:
+        return f'#cfMain [data-take="{take}"][aria-pressed="true"]'
+
+    with ui.case("Conflicts", "nothing in conflict: the button says so", NO):
+        tab(ui, "Sync")
+        ui.click("#btnResolveConflicts")
+        ui.toast("No conflict with Overleaf")
+    with ui.case("Conflicts", "a conflicting sync shows the pill, which opens the resolver"):
+        collide("first")
+        ui.click("#conflictBanner")
+        ui.shown("#cfMain article")
+        ui.has("#cfProgress", "0/2 resolved")
+    with ui.case("Conflicts", "the file list switches files"):
+        ui.click('[onclick="cfSelectFile(1)"]')
+        ui.has("#cfMain h3", "main.tex")
+    with ui.case("Conflicts", "pick buttons and an edited result"):
+        ui.click("#cfMain article h3")
+        ui.click('#cfMain [data-take="local"]')
+        ui.shown(pressed("local"))
+        ui.click('#cfMain [data-take="edit"]')
+        ui.fill("#cfMain textarea", "by hand")
+        ui.shown(pressed("edit"))
+        ui.has("#cfProgress", "1/2 resolved")
+    keys = "conflicts: keys move, pick, edit and close"
+    with ui.case("Conflicts", "keyboard: move, pick, edit and close", listener=keys):
+        ui.click("#cfTitle")
+        for key in ("[", "2"):
+            ui.page.keyboard.press(key)
+        ui.shown(pressed("remote"))
+        for key in ("j", "k", "]", "n", "3"):
+            ui.page.keyboard.press(key)
+        ui.page.keyboard.press("e")
+        ui.true("document.activeElement.tagName === 'TEXTAREA'")
+        ui.page.keyboard.press("Escape")
+        ui.page.keyboard.press("Escape")
+        ui.gone("#conflictModal")
+    with ui.case("Conflicts", "reload, cancel, and the sync card button"):
+        ui.click("#btnResolveConflicts")
+        ui.shown("#cfMain article")
+        ui.click("#cfReload")
+        ui.api("GET", "/api/conflicts")
+        ui.click("#cfCancel")
+        ui.gone("#conflictModal")
+    with ui.case("Conflicts", "all Overleaf, all local, review and back"):
+        ui.click("#conflictBanner")
+        ui.click("#cfAllRemote")
+        ui.has("#cfProgress", "2/2 resolved")
+        ui.click("#cfAllLocal")
+        ui.click("#cfReview")
+        ui.shown("#cfApply")
+        ui.click("#cfBack")
+        ui.gone("#cfApply")
+    with ui.case("Conflicts", "apply is refused when Overleaf moved", NO):
+        (remote / "main.tex").write_text("theirs again\n", "utf-8")
+        ui.click("#cfReview")
+        ui.click("#cfApply")
+        ui.api("POST", "/api/conflicts/apply", 409, 60)
+        ui.toast("Overleaf changed")
+    with ui.case("Conflicts", "apply merges and syncs the chosen versions"):
+        ui.click("#cfAllLocal")
+        ui.click("#cfReview")
+        ui.click("#cfApply")
+        ui.gone("#conflictModal", 60)
+        ui.toast("Conflicts resolved", 60)
+        ui.until(lambda: (remote / "main.tex").read_text("utf-8") == "mine first\n", "sent")
+        ui.gone("#conflictBanner")
+    with ui.case("Conflicts", "the other source is a link away"):
+        other = {"source": "overleaf", "label": "Overleaf", "token": "t", "branch": "main"}
+        file = {"path": "main.tex", "kind": "renamed", "binary": False, "segments": []}
+        stub(ui, "**/api/conflicts*", {**other, "files": [file], "other_sources": ["github"]})
+        tab(ui, "Sync")
+        ui.click("#btnResolveConflicts")
+        ui.click("#cfOtherSource")
+        ui.api("GET", "/api/conflicts")
+        ui.page.unroute_all()
+        ui.click("#cfCancel")
+    with ui.case("Conflicts", "unsaved text in the editor must be saved first", NO):
+        collide("second")
+        ui.has("#currentFileLabel", "main.tex")
+        ui.js("window.setEditorValue('typed, not saved')")
+        ui.click("#conflictBanner")
+        ui.toast("Save main.tex first")
+        ui.gone("#conflictModal")
+    ui.js(post, ["/api/projects/matrix/activate", {}])

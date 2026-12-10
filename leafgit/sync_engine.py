@@ -60,6 +60,7 @@ class SyncReport(BaseModel):
     pushed_files: list[str] = Field(default_factory=list)
     deleted_remote: list[str] = Field(default_factory=list)
     conflicts: list[str] = Field(default_factory=list)
+    source: Literal["", "overleaf", "github"] = ""  # who the conflicts are with
     changed_on_overleaf: list[str] = Field(default_factory=list)  # not overwritten
     ignored_on_overleaf: list[str] = Field(default_factory=list)  # to delete there by hand
     message: str = ""
@@ -325,10 +326,11 @@ class SyncEngine:
             project=self.project_name,
             pulled_files=pulled,
             conflicts=conflicts,
+            source="overleaf",
             message=(
                 f"Merge conflict in: {', '.join(conflicts)}. Local changes preserved. "
-                f"Resolve with `git merge --allow-unrelated-histories {OVERLEAF_BRANCH}`, "
-                "commit, then sync again."
+                "The author picks each version in the Web UI (Resolve conflicts) or with "
+                "`lgit resolve`."
             ),
         )
         self._publish("sync_conflict", report.message, {"conflicts": conflicts})
@@ -353,9 +355,11 @@ class SyncEngine:
             status="conflict",
             project=self.project_name,
             conflicts=conflicts,
+            source="github",
             message=(
                 f"Conflict with GitHub in: {', '.join(conflicts)}. Local changes preserved. "
-                f"Resolve with `git pull origin {branch}`, commit, then sync again."
+                "The author picks each version in the Web UI (Resolve conflicts) or with "
+                "`lgit resolve --source github`."
             ),
         )
         self._publish("sync_conflict", report.message, {"conflicts": conflicts})
@@ -749,13 +753,17 @@ class SyncEngine:
     def sync_bidirectional(self, push_github: bool = True) -> SyncReport:
         """Perform 3-way Git merge between local branch and Overleaf, then incremental push."""
         with self._lock():
-            report = self._sync_locked(push_github, None)
-            for _ in range(STALE_RETRIES):
-                if report.status != "synced" or not self.stale or not self.verified:
-                    break
-                # Overleaf was edited under us: download it again, merge, and send the rest.
-                report = self._sync_locked(push_github, report)
-            return report
+            return self._sync_rounds(push_github)
+
+    def _sync_rounds(self, push_github: bool) -> SyncReport:
+        """A sync under a lock the caller holds, repeated while Overleaf moves under it."""
+        report = self._sync_locked(push_github, None)
+        for _ in range(STALE_RETRIES):
+            if report.status != "synced" or not self.stale or not self.verified:
+                break
+            # Overleaf was edited under us: download it again, merge, and send the rest.
+            report = self._sync_locked(push_github, report)
+        return report
 
     def _sync_locked(self, push_github: bool, earlier: SyncReport | None) -> SyncReport:
         self.stale = []
