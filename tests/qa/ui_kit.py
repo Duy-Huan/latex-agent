@@ -47,7 +47,7 @@ RECORDER = """
 # Actions that share one template button: each of them is a handler of its own.
 GENERIC = {
     "hostButton": ["openHost", "disconnectHost", "removeHost"],
-    "folderButton": ["chooseFolder"],
+    "folderButton": ["chooseFolder", "chooseParent", "browseFolders"],
 }
 
 # Listeners bound from script: found by hand, each needs a case that names it.

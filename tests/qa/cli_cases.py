@@ -12,6 +12,7 @@ import sys
 import tempfile
 import time
 import urllib.request
+import zipfile
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
@@ -300,6 +301,17 @@ def run_matrix(base: Path) -> list[Result]:
     c("new", ["copy", "--from-overleaf", OL_ID, "--parent", str(made)], says="Not linked")
     c("new", ["copy2", "--from-overleaf", "c" * 24, "--parent", str(made)], NO)
     c("new", ["bare", "-t", "article", "--no-memory", "--parent", str(made)])
+    zipped = made / "template.zip"
+    with zipfile.ZipFile(zipped, "w") as zf:
+        zf.writestr("t/main.tex", "\\documentclass{article}\n")
+        zf.writestr("t/latexmkrc", "system('x')\n")
+    from_zip = ["--from-zip", str(zipped), "--parent", str(made)]
+    c("new", ["unzipped", *from_zip, "--save-template", "conf"], says="Left out")
+    c("new", ["two", *from_zip, "-t", "article"], NO, "only one")
+    evil = made / "evil.zip"
+    with zipfile.ZipFile(evil, "w") as zf:
+        zf.writestr("../main.tex", "\\documentclass{article}\n")
+    c("new", ["evil", "--from-zip", str(evil), "--parent", str(made)], NO, "Unsafe")
     cli.check(
         "new", "lgit new --no-memory writes no .agents/", not (made / "bare/.agents").exists()
     )

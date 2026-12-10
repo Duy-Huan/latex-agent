@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import contextlib
+import io
 import json
 import subprocess
 import sys
 import tempfile
 import time
+import zipfile
 from collections.abc import Iterator
 from dataclasses import asdict
 from pathlib import Path
@@ -146,6 +148,16 @@ def cases(api: Api, paper: Path) -> None:
     g("POST", "/api/projects/new", json=new)
     g("POST", "/api/projects/new", NO, json=new)
     g("POST", "/api/projects/new", NO, json={**new, "name": "x2", "template": "novel"})
+    zipped = io.BytesIO()
+    with zipfile.ZipFile(zipped, "w") as zf:
+        zf.writestr("main.tex", "\\documentclass{article}\n")
+    form = {"name": "from-zip", "parent": str(base / "papers")}
+    upload = {"file": ("t.zip", zipped.getvalue(), "application/zip")}
+    g("POST", "/api/projects/new-zip", data=form, files=upload)
+    g("POST", "/api/projects/new-zip", NO, data=form, files=upload)
+    bad = {"file": ("t.zip", b"not a zip", "application/zip")}
+    g("POST", "/api/projects/new-zip", NO, data={**form, "name": "x3"}, files=bad)
+    g("DELETE", "/api/projects/from-zip")
     g("POST", "/api/projects/matrix/activate")
     g("DELETE", "/api/projects/from-api")
     g("DELETE", "/api/projects/ghost", NO)
@@ -158,6 +170,8 @@ def cases(api: Api, paper: Path) -> None:
     g("GET", "/api/host/status")
     g("GET", "/api/host/folders")
     g("GET", f"/api/host/folders?path={base / 'nowhere'}", NO)
+    g("GET", f"/api/host/folders?path={base}&files=pdf", name="folders and PDF files")
+    g("GET", "/api/host/folders?files=key", NO)
     g("GET", "/api/host/open-project")
     g("POST", "/api/host/open-project", json={"path": str(other), "name": "opened"})
     _settled(api)
