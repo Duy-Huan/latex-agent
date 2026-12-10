@@ -1051,6 +1051,22 @@ def git_push_cmd(
     _push_to_github(GitManager(proj.path), proj.name)
 
 
+@git_app.command("pull")
+def git_pull_cmd(
+    project: str | None = typer.Option(None, "--project", "-p", help="Target project name."),
+) -> None:
+    """Merge what other computers pushed to GitHub (Overleaf is not touched)."""
+    from leafgit.sync_engine import SyncEngine
+
+    proj = _get_project(project)
+    engine = SyncEngine(proj.path, proj.overleaf_id, proj.name, OverleafClient(), EventBus())
+    with _git_errors():
+        report = engine.pull_github()
+    console.print(report.message, markup=False, soft_wrap=True)
+    if report.status == "conflict":
+        raise typer.Exit(code=1)
+
+
 @app.command("push")
 def push(
     project: str | None = typer.Option(None, "--project", "-p", help="Target project name."),

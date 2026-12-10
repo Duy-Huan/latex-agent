@@ -396,6 +396,8 @@ def run_matrix(base: Path) -> list[Result]:
     c("git commit", ["-m", "kept here"], says="not on GitHub yet")
     c("git push", [], says="Pushed")
     c("git push", ["-p", "ghost"], NO)
+    c("git pull", [], says="Already up to date")
+    c("git pull", ["-p", "ghost"], NO)
     git(paper, "remote", "set-url", "origin", str(cli.base / "missing.git"))
     (paper / "gitcase4.tex").write_text("four\n", encoding="utf-8")
     c("git commit", ["-m", "push fails", "--push"], NO, "Error")

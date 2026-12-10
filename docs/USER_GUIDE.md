@@ -276,6 +276,7 @@ The **GitHub Commit & Push** card lists changed files with checkboxes: **Commit*
 ```bash
 lgit git commit [file...] -m "message" [--push] -p NAME
 lgit git push -p NAME
+lgit git pull -p NAME
 ```
 
 ## Sync
@@ -316,6 +317,12 @@ If two sides changed the same place, the merge is aborted and your files stay as
 | `git-ignored here but on Overleaf` | Delete it on Overleaf |
 | `not synced (do it on Overleaf)` | Do that change by hand, then sync |
 | `too large for Overleaf (2 MB)` | Split the file |
+
+### The same paper on two computers
+
+GitHub is the copy both computers work from; Overleaf gets what you sync, and your edits there come back with the next sync. Pull when you start (**Pull from GitHub**, or `lgit git pull`), sync or push when you finish. LeafGit says when GitHub has commits you do not have yet.
+
+Nothing is overwritten: uncommitted work is committed first, a push that is behind is refused, and when both sides changed the same lines you pick the version (see Conflicts). The last synced Overleaf state travels with the repository, so the second computer does not take deleted files back or ask about edits it only had not seen.
 
 ## Conflicts
 
@@ -575,6 +582,7 @@ Every command accepts `--help`. `-p NAME` chooses the paper; without it, the att
 | `lgit repo init-lfs` | Git LFS for large files |
 | `lgit git commit [FILE...] -m MSG [--push]` | Commit |
 | `lgit git push` | Push to GitHub |
+| `lgit git pull` | Merge what other computers pushed (Web: Pull from GitHub) |
 | `lgit worktrees` | Git worktrees and newer edits elsewhere |
 | `lgit sync [-d] [-m] [--dry-run] [--no-github]` | Two-way sync |
 | `lgit pull [--no-backup]` | Copy Overleaf here |

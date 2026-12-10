@@ -1072,6 +1072,19 @@ def create_app(config_dir: Path | None = None, auth_token: str | None = None) ->
         )
         return result
 
+    @fastapi_app.post("/api/git/fetch")
+    def git_fetch() -> dict[str, Any]:
+        """Ask GitHub what is new, without merging anything."""
+        gm = GitManager(_active_project().path)
+        reached = gm.run_raw(["fetch", "origin"]).returncode == 0
+        return {"reached": reached, "behind": gm.remote_state()["behind"]}
+
+    @fastapi_app.post("/api/git/pull")
+    def git_pull() -> dict[str, Any]:
+        proj = _active_project()
+        engine = SyncEngine(proj.path, proj.overleaf_id, proj.name, OverleafClient(), bus)
+        return engine.pull_github().model_dump()
+
     @fastapi_app.post("/api/overleaf/pull")
     def overleaf_pull(req: OverleafPullRequest) -> dict[str, Any]:
         proj = _active_project()

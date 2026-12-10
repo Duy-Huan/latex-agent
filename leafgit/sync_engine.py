@@ -7,6 +7,7 @@ import contextlib
 import hashlib
 import json
 import os
+import re
 import subprocess
 import tempfile
 from collections.abc import Callable
@@ -34,6 +35,10 @@ from leafgit.registry import ProjectRegistry
 
 OVERLEAF_BRANCH = "leafgit/overleaf-remote"
 STALE_RETRIES = 2  # extra rounds when Overleaf is edited while a sync writes to it
+# The last synced Overleaf state travels with the paper on GitHub, one hidden ref per project, so
+# a second computer merges from the same base instead of guessing.
+_SHARED_BASE = "refs/leafgit/overleaf/"
+_REF_SAFE_ID = re.compile(r"[A-Za-z0-9_-]+")
 
 
 class SyncState(BaseModel):
@@ -364,6 +369,28 @@ class SyncEngine:
         )
         self._publish("sync_conflict", report.message, {"conflicts": conflicts})
         return report
+
+    def _adopt_shared_base(self) -> None:
+        """Move the tracking branch to the base another computer left on GitHub.
+
+        Only forwards: a local base that does not lead to it stays, and the 3-way merge then
+        asks about differences as it would without a shared base.
+        """
+        if not _REF_SAFE_ID.fullmatch(self.overleaf_id):
+            return
+        fetched = f"refs/leafgit/fetched/{self.overleaf_id}"
+        wanted = f"+{_SHARED_BASE}{self.overleaf_id}:{fetched}"
+        if self.git.run_raw(["fetch", "origin", wanted]).returncode != 0:
+            return  # no GitHub, or no computer has shared a base yet
+        forwards = ["merge-base", "--is-ancestor", OVERLEAF_BRANCH, fetched]
+        if not self._branch_exists(OVERLEAF_BRANCH) or self.git.run_raw(forwards).returncode == 0:
+            self.git._run(["branch", "-f", OVERLEAF_BRANCH, fetched])
+
+    def _share_base(self) -> None:
+        """Best effort and never forced: GitHub refuses a base that would go back."""
+        if _REF_SAFE_ID.fullmatch(self.overleaf_id) and self._branch_exists(OVERLEAF_BRANCH):
+            ref = f"refs/heads/{OVERLEAF_BRANCH}:{_SHARED_BASE}{self.overleaf_id}"
+            self.git.run_raw(["push", "origin", ref])
 
     def _is_git_ignored(self, rel: str) -> bool:
         return self.git.run_raw(["check-ignore", "--", rel]).returncode == 0
@@ -750,6 +777,32 @@ class SyncEngine:
                 self._advance_overleaf_base(sorted(held), base)
             return files
 
+    def pull_github(self) -> SyncReport:
+        """Merge what other computers pushed to GitHub; Overleaf is not touched.
+
+        Uncommitted work is committed first, and a conflict leaves everything as it was.
+        """
+        with self._lock():
+            branch = self.git.status().branch
+            if branch in ("HEAD", OVERLEAF_BRANCH):
+                raise GitError(f"Check out your working branch before pulling (now on {branch}).")
+            fetched = self.git.run_raw(["fetch", "origin", branch])
+            if fetched.returncode != 0:
+                raise GitError(f"Cannot pull '{branch}' from GitHub: {fetched.stderr.strip()}")
+            new = int(self.git._run(["rev-list", "--count", "HEAD..FETCH_HEAD"]))
+            if new:
+                self._ensure_gitignore_leafgit()
+                self.git.auto_backup("pre-github-pull")
+                if conflict := self._merge_github(branch):
+                    return conflict
+            self._adopt_shared_base()
+            message = f"Pulled {new} commit(s) from GitHub." if new else "Already up to date."
+            report = SyncReport(
+                status="synced", project=self.project_name, source="github", message=message
+            )
+            self._publish("git_pull", message, report.model_dump())
+            return report
+
     def sync_bidirectional(self, push_github: bool = True) -> SyncReport:
         """Perform 3-way Git merge between local branch and Overleaf, then incremental push."""
         with self._lock():
@@ -799,8 +852,10 @@ class SyncEngine:
         if user_branch in ("HEAD", OVERLEAF_BRANCH):
             raise GitError(f"Check out your working branch before syncing (now on {user_branch}).")
         self.git.auto_backup("pre-3way-sync")
-        if push_github and (conflict := self._merge_github(user_branch)):
-            return conflict
+        if push_github:
+            if conflict := self._merge_github(user_branch):
+                return conflict
+            self._adopt_shared_base()
 
         try:
             pulled = self._pull_snapshot(user_branch)
@@ -845,8 +900,10 @@ class SyncEngine:
         if verified:
             head = self.git._run(["rev-parse", "HEAD"])
             self._advance_overleaf_base(unsynced)
-            if push_github and self.git._run(["rev-parse", "HEAD"]) != head:
-                self.git.push(branch=user_branch)
+            if push_github:
+                if self.git._run(["rev-parse", "HEAD"]) != head:
+                    self.git.push(branch=user_branch)
+                self._share_base()
         large = [r for r in getattr(self.overleaf, "too_large", []) if r in unsynced]
         changed, leaked = self.changed_on_overleaf, self.ignored_on_overleaf
         unsynced = [r for r in unsynced if r not in self.stale]

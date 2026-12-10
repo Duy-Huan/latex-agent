@@ -145,6 +145,7 @@ Shell layout (`index.html`, every identifier prefixed `layout`): the left bar `#
 | `~/.local/share/leafgit/vscode/` | code-server, LaTeX Workshop, its settings and socket |
 | `~/.config/leafgit/templates/` | The author's own paper templates |
 | In the repo: branch `leafgit/overleaf-remote` | Overleaf snapshot, used as the merge base |
+| On GitHub: `refs/leafgit/overleaf/<overleaf_id>` | The same merge base for a second computer; pushed after a verified sync, never forced, adopted only forwards |
 | In the repo: `.paper_materials/`, `others/`, `skills/` | Materials, data, writing rules. Go to GitHub, not to Overleaf. |
 
 The package contains no token, cookie or SSH key. dnf does not touch the folders in your home.
