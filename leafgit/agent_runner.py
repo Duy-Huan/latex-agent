@@ -9,6 +9,7 @@ import re
 import signal
 import subprocess
 import uuid
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -27,7 +28,12 @@ def _env() -> dict[str, str]:
     return {k: v for k, v in os.environ.items() if k != "LEAFGIT_AUTH_TOKEN"}
 
 
-def _run(argv: list[str], cwd: Path, timeout: int) -> tuple[int, str, str]:
+def _run(
+    argv: list[str],
+    cwd: Path,
+    timeout: int,
+    on_start: Callable[[subprocess.Popen[str]], None] | None = None,
+) -> tuple[int, str, str]:
     try:
         # Its own session and no stdin: the CLI cannot sit waiting for an answer.
         proc = subprocess.Popen(
@@ -47,6 +53,8 @@ def _run(argv: list[str], cwd: Path, timeout: int) -> tuple[int, str, str]:
         ) from exc
     except OSError as exc:
         raise AgentError(f"Could not start '{argv[0]}': {exc}") from exc
+    if on_start is not None:
+        on_start(proc)  # lets the caller stop a turn nobody waits for
     try:
         out, err = proc.communicate(timeout=timeout)
     except subprocess.TimeoutExpired as exc:
@@ -63,16 +71,20 @@ def _run(argv: list[str], cwd: Path, timeout: int) -> tuple[int, str, str]:
 _LIMITS: dict[str, dict[str, list[str]]] = {
     "claude": {
         "text": ["--tools", "", "--strict-mcp-config", "--no-session-persistence"],
+        "suggest": ["--tools", "", "--strict-mcp-config", "--no-session-persistence"],
         "ask": ["--tools", "Read,Grep,Glob", "--strict-mcp-config"],
         "agent": ["--dangerously-skip-permissions"],
     },
     "codex": {
         "text": ["--sandbox", "read-only"],
+        # run outside any repository (ai_suggest.py)
+        "suggest": ["--sandbox", "read-only", "--skip-git-repo-check"],
         "ask": ["--sandbox", "read-only"],
         "agent": ["--dangerously-bypass-approvals-and-sandbox"],
     },
     "agy": {
         "text": ["--sandbox"],
+        "suggest": ["--sandbox"],
         "ask": ["--sandbox", "--mode", "plan"],
         "agent": ["--mode", "accept-edits"],
     },
@@ -145,7 +157,7 @@ def _commands(
         return [["agy", "-p", prompt, "--output-format", "json", *limits, *pick]]
     base = ["claude", "-p", *pick, *limits]
     tail = ["--", prompt]  # everything after "--" is read as prompt text
-    if mode == "text":
+    if mode in ("text", "suggest"):
         return [[*base, *tail]]
     try:
         sid = str(uuid.UUID(session_uid))  # LeafGit chat ids are UUIDs without dashes
@@ -164,6 +176,7 @@ def run_agent(
     mode: str = "",
     conversations: dict[str, str] | None = None,
     timeout: int = TIMEOUT,
+    on_start: Callable[[subprocess.Popen[str]], None] | None = None,
 ) -> str:
     """One reply from the CLI. `conversations` keeps agy's own conversation id per chat."""
     name = _ALIASES.get(provider.strip().lower())
@@ -174,7 +187,7 @@ def run_agent(
     if name == "agy" and known:
         commands = [[*commands[0], "--conversation", known]]
     for argv in commands:
-        code, out, err = _run(argv, cwd, timeout)
+        code, out, err = _run(argv, cwd, timeout, on_start)
         if code == 0 or _NO_CONVERSATION not in out + err:
             break
     if code != 0:

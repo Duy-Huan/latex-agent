@@ -923,6 +923,262 @@ def latex_workshop(ui: UI, paths: Paths) -> None:
     ui.js("t => window.setEditorValue(t)", original)
 
 
+# ---- Completion typed key by key, and AI ghost text -----------------------------------
+TYPING_DOC = r"""\documentclass{article}
+\newcommand{\vect}[1]{\mathbf{#1}}
+\begin{document}
+\section{Intro}\label{sec:intro}
+
+\end{document}
+"""
+
+
+@flow
+def completion_typing(ui: UI, paths: Paths) -> None:
+    ready = "!!(window.lwCompletionOpen && window.lwGhostShow)"  # editor modules from the CDN
+    ui.true(ready, 30)
+    keys = ui.page.keyboard
+    original = (paths["paper"] / "main.tex").read_text(encoding="utf-8")
+    popup = ".cm-tooltip-autocomplete"
+
+    def start() -> None:
+        """The test document, with the cursor on the empty line of the body."""
+        ui.js(
+            """t => { window.setEditorValue(t); const v = window.cmView;
+            v.dispatch({selection: {anchor: t.indexOf('\\n\\\\end{document}')}}); v.focus(); }""",
+            TYPING_DOC,
+        )
+
+    def typed() -> str:
+        """What now stands between the section line and the end of the document."""
+        text = ui.js("window.getEditorValue()")
+        return text.split("{sec:intro}\n", 1)[1].rsplit("\n\\end{document}", 1)[0]
+
+    def type_(text: str) -> None:
+        keys.type(text, delay=15)
+
+    def offered(label: str) -> None:
+        ui.until(
+            lambda: label in ui.page.locator(f"{popup} .cm-completionLabel").all_text_contents(),
+            f"{label!r} offered",
+        )
+
+    def accept(label: str, key: str = "Tab") -> None:
+        offered(label)
+        ui.until(
+            lambda: (
+                label in (ui.page.locator(f"{popup} li[aria-selected]").first.text_content() or "")
+            ),
+            f"{label!r} selected",
+        )
+        keys.press(key)
+
+    def expect(text: str) -> None:
+        ui.until(lambda: typed() == text, f"{text!r}, got {typed()!r}", 5)
+
+    ui.js("() => lwLoadRefs()")
+    ui.api("GET", "/api/latex/completions")
+    with ui.case("Completion", "typing a backslash opens the list", listener="editor: completion"):
+        start()
+        type_("\\")
+        offered("\\section")
+        ui.page.screenshot(path=str(ui.shots / "completion-backslash.png"))
+        keys.press("Escape")
+        ui.gone(popup)
+    with ui.case("Completion", "Tab accepts, Tab leaves the braces"):
+        start()
+        type_("\\sec")
+        accept("\\section")
+        type_("Title")
+        keys.press("Tab")
+        type_("x")
+        expect("\\section{Title}x")
+    with ui.case("Completion", "Tab and Shift-Tab move between placeholders"):
+        start()
+        type_("\\fra")
+        accept("\\frac")
+        type_("a")
+        keys.press("Tab")
+        type_("b")
+        keys.press("Shift+Tab")
+        type_("c")
+        keys.press("Tab")
+        keys.press("Tab")
+        type_("!")
+        expect("\\frac{c}{b}!")
+    with ui.case("Completion", "an environment name brings its \\end and one brace"):
+        start()
+        type_("\\begin{itemi")
+        accept("itemize", "Enter")
+        type_("one")
+        expect("\\begin{itemize}\n  \\item one\n\\end{itemize}")
+    with ui.case("Completion", "a typed \\begin{x} gets its \\end{x} with Enter"):
+        start()
+        type_("\\begin{claim}")
+        keys.press("Enter")
+        type_("body")
+        expect("\\begin{claim}\n  body\n\\end{claim}")
+    with ui.case("Completion", "\\fig offers the whole figure, Tab goes to the caption"):
+        (paths["paper"] / "plot.png").write_bytes(b"png")
+        ui.js("() => lwLoadRefs()")
+        start()
+        type_("\\figu")
+        accept("\\begin{figure}")
+        ui.page.screenshot(path=str(ui.shots / "completion-figure.png"))
+        accept("plot.png")  # the list of image files opens by itself
+        keys.press("Tab")
+        type_("Cap")
+        text = typed()
+        assert "\\includegraphics[width=\\linewidth]{plot.png}" in text, text
+        assert "\\caption{Cap}" in text and text.endswith("\\end{figure}"), text
+        (paths["paper"] / "plot.png").unlink()
+    with ui.case("Completion", "\\end{ offers the open environment"):
+        start()
+        type_("\\begin{center}")
+        keys.press("Enter")
+        type_("x")
+        ui.js(
+            "() => { const v = window.cmView, at = v.state.selection.main.head;"
+            " v.dispatch({changes: {from: at, to: at + '\\n\\\\end{center}'.length}}); }"
+        )
+        keys.press("Enter")
+        type_("\\end{cen")
+        accept("center")
+        assert typed().endswith("\\end{center}"), typed()
+    with ui.case("Completion", "Enter after a complete command is a new line"):
+        start()
+        type_("\\alpha")
+        offered("\\alpha")
+        keys.press("Enter")
+        type_("y")
+        expect("\\alpha\ny")
+    with ui.case("Completion", "a line break \\\\ offers nothing", NO):
+        start()
+        type_("a \\\\")
+        ui.page.wait_for_timeout(300)
+        ui.gone(popup)
+        keys.press("Enter")
+        type_("b")
+        expect("a \\\\\nb")
+    with ui.case("Completion", "labels inside \\ref{ and keys inside \\cite"):
+        start()
+        type_("\\ref{")
+        accept("sec:intro", "Enter")
+        expect("\\ref{sec:intro}")
+        start()
+        type_("\\cit")
+        accept("\\cite")
+        accept("vaswani2017")  # the key list opens by itself
+        keys.press("Tab")
+        type_(".")
+        expect("\\cite{vaswani2017}.")
+    with ui.case("Completion", "files inside \\input{ and packages inside \\usepackage{"):
+        start()
+        type_("\\input{sec")
+        accept("sections/intro")
+        expect("\\input{sections/intro}")
+        start()
+        type_("\\usepackage{amsma")
+        accept("amsmath")
+        expect("\\usepackage{amsmath}")
+    with ui.case("Completion", "commands of the paper are offered with their braces"):
+        start()
+        type_("\\vect")
+        accept("\\vect")
+        type_("v")
+        keys.press("Tab")
+        type_(".")
+        expect("\\vect{v}.")
+    with ui.case("Completion", "Tab and Shift-Tab indent when nothing is open"):
+        start()
+        keys.press("Tab")
+        type_("z")
+        expect("  z")
+        keys.press("Shift+Tab")
+        expect("z")
+
+    asked: list[str] = []
+    ui.page.on(
+        "request",
+        lambda r: asked.append(r.url) if r.url.endswith("/api/ai/suggest") else None,
+    )
+    ghost = ".cm-lw-ghost"
+
+    def sentence(text: str = "We show") -> None:
+        ui.page.wait_for_timeout(2100)  # the server accepts one request every 2 s
+        start()
+        type_(text)
+
+    with ui.case("AI suggest", "off by default: typing sends nothing", NO):
+        assert (
+            ui.js("document.getElementById('btnAiSuggest').getAttribute('aria-pressed')") == "false"
+        )
+        sentence()
+        ui.page.wait_for_timeout(2000)
+        assert not asked and ui.js(f"!document.querySelector('{ghost}')")
+    with ui.case("AI suggest", "on: the bar says what is sent and to which model"):
+        ui.click("#btnAiSuggest")
+        ui.shown("#aiSuggestBar")
+        ui.has("#aiSuggestBar", "Text near the cursor is sent to")
+        ui.toast("text near the cursor is sent")
+        ui.until(lambda: ui.page.locator("#aiSuggestModel option").count() > 3, "model list")
+        ui.page.locator("#aiSuggestModel").select_option("claude|haiku")
+    with ui.case("AI suggest", "a pause shows grey text, Tab accepts it", listener="editor: ghost"):
+        sentence()
+        ui.has(ghost, "suggested words", 20)
+        ui.api("POST", "/api/ai/suggest")
+        expect("We show")  # only shown, not yet part of the document
+        ui.page.screenshot(path=str(ui.shots / "ai-ghost.png"))
+        keys.press("Tab")
+        expect("We show suggested words")
+    with ui.case("AI suggest", "Esc dismisses it"):
+        sentence()
+        ui.shown(ghost, 20)
+        keys.press("Escape")
+        ui.gone(ghost)
+        expect("We show")
+    with ui.case("AI suggest", "it never covers the completion list", NO):
+        sentence()
+        ui.shown(ghost, 20)
+        type_(" \\sec")
+        ui.shown(popup)
+        ui.page.wait_for_timeout(2500)
+        assert ui.js(f"!document.querySelector('{ghost}')")
+    with ui.case("AI suggest", "remembered after a reload"):
+        ui.home()
+        ui.true(ready, 30)
+        ui.shown("#aiSuggestBar")
+        assert (
+            ui.js("document.getElementById('btnAiSuggest').getAttribute('aria-pressed')") == "true"
+        )
+    with ui.case("AI suggest", "no model available is said once", STUB):
+        stub(
+            ui,
+            "**/api/ai/suggest",
+            {"status": "unavailable", "suggestion": "", "message": "no model here"},
+        )
+        sentence()
+        ui.toast("AI suggestions unavailable: no model here")
+        before = len(asked)
+        sentence()
+        ui.page.wait_for_timeout(2000)
+        assert len(asked) == before and ui.js(f"!document.querySelector('{ghost}')")
+        ui.page.unroute("**/api/ai/suggest")
+    with ui.case("AI suggest", "typing on drops the request in flight"):
+        ui.page.locator("#aiSuggestModel").select_option("agy|")  # also ends the back-off
+        sentence("We go slowly")
+        # asked as soon as the typing paused; the next key cancels it
+        ui.until(lambda: ui.js("!!lwAiRequest"), "a request in flight")
+        type_(" more")
+        ui.api("POST", "/api/ai/suggest/cancel")
+    with ui.case("AI suggest", "turned off again"):
+        ui.click("#btnAiSuggest")
+        ui.gone("#aiSuggestBar")
+        ui.toast("AI suggestions off")
+    ui.js("() => localStorage.removeItem('lwAiSuggestModel')")
+    ui.js("t => window.setEditorValue(t)", original)
+
+
 @flow
 def ai_popup(ui: UI, paths: Paths) -> None:
     paper = paths["paper"]
@@ -2293,6 +2549,7 @@ def tickets(ui: UI, paths: Paths) -> None:
         ui.gone("#issueForm")
     with ui.case("Issues", "a ticket without selection is refused", NO):
         ui.home()
+        ui.true("!!window.cmView", 30)  # the editor comes from the CDN
         ui.js("window.cmView.dispatch({selection: {anchor: 0}})")
         ui.click("#btnTicketFromSelection")
         ui.toast("Select the LaTeX lines first")

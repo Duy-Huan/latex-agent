@@ -363,6 +363,11 @@
     .lw-diag-resizer:hover, .lw-diag-resizer:focus-visible { background: var(--accent); }
     .lw-fix-btn { font-size: 10px; border: 1px solid currentColor; border-radius: 6px; padding: 0 5px; margin-left: 6px; opacity: 0.85; }
     .cm-diagnostic { white-space: pre-line; }
+    /* AI ghost text and the completion list */
+    .cm-lw-ghost { color: #7d8590; opacity: 0.8; white-space: pre-wrap; font-style: italic; }
+    .cm-tooltip-autocomplete > ul { max-height: 16em !important; }
+    .cm-tooltip-autocomplete > ul > li { padding: 2px 6px !important; }
+    .cm-tooltip-autocomplete > ul > li[aria-selected] { background: #1f7a63 !important; color: #fff !important; }
     @media (max-width: 767px) {
       /* Sessions: list, chat and terminal drawer stack instead of squeezing the chat to nothing */
       #tabAgents { flex-direction: column; overflow-y: auto; }
@@ -869,11 +874,22 @@
         <span id="compileStatusLabel" class="text-slate-400">Ready</span>
       </div>
 
+      <div id="aiSuggestBar" class="hidden px-3 py-1 flex flex-wrap items-center gap-x-2 gap-y-1 bg-slate-900/60 border-b border-slate-800 text-[11px] text-slate-400">
+        <label for="aiSuggestModel">Text near the cursor is sent to</label>
+        <select id="aiSuggestModel" onchange="lwPickSuggestModel(this.value)" class="bg-slate-800 border border-slate-700 rounded px-1 py-0.5 text-slate-200 max-w-[16rem]">
+          <option value="claude|haiku">Claude · haiku (fast)</option>
+        </select>
+        <span>Tab accepts · Esc dismisses</span>
+      </div>
+
       <!-- lw: LaTeX Workshop bar -->
       <div id="lwBar" class="h-7 bg-slate-900/40 border-b border-slate-800 px-3 flex items-center gap-2 text-[11px] text-slate-400">
         <button id="lwOutlineBtn" type="button" onclick="lwToggleOutline()" class="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200" title="Document outline: sections, figures, labels">☰ Outline</button>
         <button id="lwSyncBtn" type="button" onclick="lwForwardSearch()" class="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200" title="Show this line in the PDF (Ctrl+Alt+J). Double-click the PDF to jump back.">⇄ PDF</button>
         <button id="lwWordBtn" type="button" onclick="lwShowWords()" class="px-2 py-0.5 rounded hover:bg-slate-800 text-slate-300" title="Word count">Words: –</button>
+        <button id="btnAiSuggest" type="button" onclick="lwToggleSuggest()" aria-pressed="false" class="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 border border-slate-700 text-[11px] text-slate-200 whitespace-nowrap" title="Grey AI suggestions while you type; text near the cursor is sent to the selected model">
+            👻 AI suggest: Off
+        </button>
         <label class="flex items-center gap-1 cursor-pointer select-none ml-auto" title="Save and compile 2 s after you stop typing">
           <input id="lwAutoCompile" type="checkbox" onchange="lwSetAutoCompile(this.checked)" class="accent-emerald-500" /><span>Auto-compile</span>
         </label>
@@ -8019,68 +8035,181 @@
       lwLintTimer = setTimeout(lwFetchLint, 600);
     });
 
-    // ---- Completion: commands, environments, \ref and \cite keys ---------
-    const LW_COMMANDS = [
-      ['section', '\\section{${1}}'], ['subsection', '\\subsection{${1}}'], ['subsubsection', '\\subsubsection{${1}}'],
-      ['paragraph', '\\paragraph{${1}}'], ['textbf', '\\textbf{${1}}'], ['textit', '\\textit{${1}}'],
-      ['emph', '\\emph{${1}}'], ['texttt', '\\texttt{${1}}'], ['underline', '\\underline{${1}}'],
-      ['cite', '\\cite{${1}}'], ['citep', '\\citep{${1}}'], ['citet', '\\citet{${1}}'],
-      ['ref', '\\ref{${1}}'], ['eqref', '\\eqref{${1}}'], ['autoref', '\\autoref{${1}}'], ['cref', '\\cref{${1}}'],
-      ['label', '\\label{${1}}'], ['footnote', '\\footnote{${1}}'], ['caption', '\\caption{${1}}'],
-      ['includegraphics', '\\includegraphics[width=\\linewidth]{${1}}'], ['input', '\\input{${1}}'],
-      ['usepackage', '\\usepackage{${1}}'], ['newcommand', '\\newcommand{\\${1}}{${2}}'],
-      ['item', '\\item ${1}'], ['frac', '\\frac{${1}}{${2}}'], ['sqrt', '\\sqrt{${1}}'],
-      ['sum', '\\sum_{${1}}^{${2}}'], ['int', '\\int_{${1}}^{${2}}'], ['mathbf', '\\mathbf{${1}}'],
-      ['mathrm', '\\mathrm{${1}}'], ['mathcal', '\\mathcal{${1}}'], ['url', '\\url{${1}}'],
-      ['alpha', '\\alpha'], ['beta', '\\beta'], ['gamma', '\\gamma'], ['delta', '\\delta'],
-      ['lambda', '\\lambda'], ['sigma', '\\sigma'], ['theta', '\\theta'], ['times', '\\times'],
-      ['leq', '\\leq'], ['geq', '\\geq'], ['approx', '\\approx'], ['rightarrow', '\\rightarrow'],
+    // ---- Completion as in Overleaf: commands, environments, keys, files, packages ----
+    // `#` marks a placeholder (Tab / Shift-Tab move between them).
+    const LW_COMMAND_ARGS = [
+      'section{#}', 'subsection{#}', 'subsubsection{#}', 'chapter{#}', 'part{#}', 'paragraph{#}', 'subparagraph{#}',
+      'section*{#}', 'subsection*{#}', 'textbf{#}', 'textit{#}', 'emph{#}', 'texttt{#}', 'underline{#}', 'textsc{#}',
+      'textsf{#}', 'textrm{#}', 'textcolor{#}{#}', 'color{#}', 'cite{#}', 'citep{#}', 'citet{#}', 'citeauthor{#}',
+      'citeyear{#}', 'parencite{#}', 'textcite{#}', 'nocite{#}', 'ref{#}', 'eqref{#}', 'autoref{#}', 'cref{#}', 'Cref{#}',
+      'pageref{#}', 'nameref{#}', 'label{#}', 'footnote{#}', 'caption{#}', 'includegraphics[width=\\linewidth]{#}',
+      'input{#}', 'include{#}', 'usepackage{#}', 'documentclass{#}', 'bibliography{#}', 'bibliographystyle{#}',
+      'addbibresource{#}', 'newcommand{\\#}{#}', 'renewcommand{\\#}{#}', 'newenvironment{#}{#}{#}', 'newtheorem{#}{#}',
+      'DeclareMathOperator{\\#}{#}', 'title{#}', 'author{#}', 'date{#}', 'thanks{#}', 'institute{#}', 'keywords{#}',
+      'frac{#}{#}', 'dfrac{#}{#}', 'tfrac{#}{#}', 'binom{#}{#}', 'sqrt{#}', 'sum_{#}^{#}', 'prod_{#}^{#}',
+      'int_{#}^{#}', 'oint_{#}^{#}', 'lim_{#}', 'max_{#}', 'min_{#}', 'mathbf{#}', 'mathrm{#}', 'mathcal{#}',
+      'mathbb{#}', 'mathit{#}', 'mathsf{#}', 'mathtt{#}', 'mathfrak{#}', 'boldsymbol{#}', 'hat{#}', 'bar{#}',
+      'tilde{#}', 'vec{#}', 'dot{#}', 'ddot{#}', 'widehat{#}', 'widetilde{#}', 'overline{#}', 'underbrace{#}_{#}',
+      'overbrace{#}^{#}', 'operatorname{#}', 'text{#}', 'url{#}', 'href{#}{#}', 'vspace{#}', 'hspace{#}',
+      'setlength{#}{#}', 'multicolumn{#}{#}{#}', 'multirow{#}{*}{#}', 'cmidrule{#}', 'resizebox{#}{!}{#}',
+      'scalebox{#}{#}', 'parbox{#}{#}', 'mbox{#}', 'fbox{#}', 'stackrel{#}{#}', 'overset{#}{#}', 'underset{#}{#}',
+      'bibitem{#}', 'setcounter{#}{#}', 'addtocounter{#}{#}', 'pagestyle{#}', 'thispagestyle{#}',
     ];
+    const LW_SYMBOLS = (
+      'item centering hline toprule midrule bottomrule newline newpage clearpage linebreak pagebreak noindent ' +
+      'maketitle tableofcontents listoffigures listoftables appendix linewidth textwidth columnwidth textheight ' +
+      'hfill vfill bigskip medskip smallskip quad qquad par LaTeX TeX today and left right big Big bigg Bigg ' +
+      'tiny scriptsize footnotesize small normalsize large Large LARGE huge Huge bfseries itshape rmfamily ttfamily ' +
+      'alpha beta gamma delta epsilon varepsilon zeta eta theta vartheta iota kappa lambda mu nu xi pi varpi rho ' +
+      'varrho sigma varsigma tau upsilon phi varphi chi psi omega Gamma Delta Theta Lambda Xi Pi Sigma Upsilon Phi ' +
+      'Psi Omega times cdot cdots ldots vdots ddots dots div pm mp ast star circ bullet oplus otimes odot cup cap ' +
+      'setminus wedge vee neg forall exists nexists in notin ni subset subseteq supset supseteq emptyset varnothing ' +
+      'leq geq neq approx equiv sim simeq cong propto ll gg prec succ perp parallel mid to rightarrow leftarrow ' +
+      'Rightarrow Leftarrow leftrightarrow Leftrightarrow mapsto longrightarrow Longrightarrow implies iff ' +
+      'uparrow downarrow infty partial nabla angle degree prime ell Re Im aleph hbar top bot langle rangle ' +
+      'lfloor rfloor lceil rceil sum prod int lim log ln exp sin cos tan max min sup inf arg det dim ' +
+      'displaystyle limits nolimits nonumber notag'
+    ).split(' ');
+    const LW_COMMON = ['section', 'subsection', 'begin', 'textbf', 'textit', 'emph', 'cite', 'ref', 'label', 'frac',
+      'item', 'includegraphics', 'usepackage', 'caption', 'subsubsection', 'eqref', 'footnote', 'centering'];
+    const LW_LIST = '\n\t\\item #\n';
+    const LW_BODY = '\n\t#\n';
+    const LW_FIGURE = '[t]\n\t\\centering\n\t\\includegraphics[width=\\linewidth]{#}\n\t\\caption{#}\n\t\\label{fig:#}\n';
+    const LW_TABLE = '[t]\n\t\\centering\n\t\\caption{#}\n\t\\label{tab:#}\n\t\\begin{tabular}{#}\n\t\t\\toprule\n\t\t#\n\t\t\\bottomrule\n\t\\end{tabular}\n';
     const LW_ENVS = {
-      figure: '[t]\n\t\\centering\n\t\\includegraphics[width=\\linewidth]{${1}}\n\t\\caption{${2}}\n\t\\label{fig:${3}}\n',
-      table: '[t]\n\t\\centering\n\t\\caption{${1}}\n\t\\label{tab:${2}}\n\t\\begin{tabular}{${3}}\n\t\t\\toprule\n\t\t${4}\n\t\t\\bottomrule\n\t\\end{tabular}\n',
-      equation: '\n\t${1}\n\t\\label{eq:${2}}\n', align: '\n\t${1}\n', itemize: '\n\t\\item ${1}\n',
-      enumerate: '\n\t\\item ${1}\n', abstract: '\n\t${1}\n', theorem: '\n\t${1}\n', lemma: '\n\t${1}\n',
-      proof: '\n\t${1}\n', minipage: '{0.48\\linewidth}\n\t${1}\n', tikzpicture: '\n\t${1}\n',
-      verbatim: '\n${1}\n', tabular: '{${1}}\n\t${2}\n',
+      figure: LW_FIGURE, 'figure*': LW_FIGURE, table: LW_TABLE, 'table*': LW_TABLE,
+      equation: '\n\t#\n\t\\label{eq:#}\n', 'equation*': LW_BODY, align: LW_BODY, 'align*': LW_BODY,
+      gather: LW_BODY, 'gather*': LW_BODY, multline: LW_BODY, split: LW_BODY, aligned: LW_BODY, cases: LW_BODY,
+      matrix: LW_BODY, pmatrix: LW_BODY, bmatrix: LW_BODY, itemize: LW_LIST, enumerate: LW_LIST,
+      description: '\n\t\\item[#] #\n', abstract: LW_BODY, theorem: LW_BODY, lemma: LW_BODY, proof: LW_BODY,
+      definition: LW_BODY, corollary: LW_BODY, proposition: LW_BODY, remark: LW_BODY, example: LW_BODY,
+      tabular: '{#}\n\t#\n', tabularx: '{\\linewidth}{#}\n\t#\n', longtable: '{#}\n\t#\n', array: '{#}\n\t#\n',
+      center: LW_BODY, flushleft: LW_BODY, flushright: LW_BODY, quote: LW_BODY, quotation: LW_BODY,
+      minipage: '{0.48\\linewidth}\n\t#\n', subfigure: '{0.48\\linewidth}\n\t#\n', tikzpicture: LW_BODY,
+      algorithm: '[t]\n\t\\caption{#}\n\t\\label{alg:#}\n\t#\n', algorithmic: '[1]\n\t\\State #\n',
+      lstlisting: '\n#\n', verbatim: '\n#\n', frame: '{#}\n\t#\n', columns: LW_BODY, column: '{0.5\\textwidth}\n\t#\n',
+      thebibliography: '{99}\n\t\\bibitem{#} #\n', appendices: LW_BODY, document: LW_BODY,
     };
+    const LW_PACKAGES = ('amsmath amssymb amsthm amsfonts mathtools bm graphicx xcolor hyperref cleveref booktabs ' +
+      'multirow array tabularx longtable siunitx natbib biblatex cite geometry inputenc fontenc babel microtype ' +
+      'caption subcaption float placeins enumitem algorithm algpseudocode algorithmic listings minted tikz ' +
+      'pgfplots url setspace fancyhdr titlesec csquotes lipsum todonotes xspace nicefrac lineno vietnam fontspec').split(' ');
+    const LW_CLASSES = 'article report book letter beamer IEEEtran llncs acmart elsarticle standalone memoir'.split(' ');
+    const LW_BIBSTYLES = 'plain unsrt abbrv alpha plainnat abbrvnat unsrtnat IEEEtran splncs04 elsarticle-num acm apalike'.split(' ');
+    const LW_FILE_RE = /\.(tex|sty|cls)$/;
 
-    // The text before the cursor decides what to offer.
+    // Placeholders numbered in order, plus one at the end so that Tab leaves the last braces.
+    function lwTemplate(text) {
+      let n = 0;
+      const out = text.replace(/#/g, () => `\${${++n}}`);
+      return n ? `${out}\${${n + 1}}` : out;
+    }
+
+    function lwNoComments(text) {
+      return text.replace(/(^|[^\\])((?:\\\\)*)%.*$/gm, '$1$2');
+    }
+
+    // The environments opened and not closed yet, innermost last.
+    function lwOpenEnvs(text) {
+      const open = [];
+      for (const m of lwNoComments(text).matchAll(/\\(begin|end)\{([a-zA-Z*]+)\}/g)) {
+        if (m[1] === 'begin') open.push(m[2]);
+        else if (open.includes(m[2])) open.splice(open.lastIndexOf(m[2]), 1);
+      }
+      return open;
+    }
+
+    // True when `\begin{name}` outnumbers `\end{name}`, so one more `\end` is wanted.
+    function lwNeedsEnd(text, name) {
+      return lwOpenEnvs(text).includes(name);
+    }
+
+    // The text of the line before the cursor decides what to offer.
     function lwCompletionContext(before) {
+      if (lwNoComments(before) !== before) return null;
+      const found = (kind, prefix) => ({ kind, prefix, from: before.length - prefix.length });
+      const last = list => list.split(',').pop().trimStart();
       let m = /\\[a-zA-Z]*cite[a-zA-Z]*\*?(?:\[[^\]]*\])*\{([^{}]*)$/.exec(before);
-      if (m) return { kind: 'cite', prefix: m[1].split(',').pop().trimStart(), from: before.length - m[1].split(',').pop().trimStart().length };
+      if (m) return found('cite', last(m[1]));
       m = /\\(?:[a-zA-Z]*ref|eqref|autoref|cref|Cref|vref|pageref)\*?\{([^{}]*)$/.exec(before);
-      if (m) return { kind: 'ref', prefix: m[1], from: before.length - m[1].length };
-      m = /\\begin\{([a-zA-Z*]*)$/.exec(before);
-      if (m) return { kind: 'env', prefix: m[1], from: before.length - m[1].length };
-      m = /\\([a-zA-Z]*)$/.exec(before);
-      if (m) return { kind: 'cmd', prefix: m[1], from: before.length - m[1].length - 1 };
+      if (m) return found('ref', last(m[1]));
+      m = /\\(begin|end)\{([a-zA-Z*]*)$/.exec(before);
+      if (m) return found(m[1] === 'begin' ? 'env' : 'end', m[2]);
+      m = /\\includegraphics\*?(?:\[[^\]]*\])?\{([^{}]*)$/.exec(before);
+      if (m) return found('image', m[1]);
+      m = /\\(?:input|include|subfile)\{([^{}]*)$/.exec(before);
+      if (m) return found('tex', m[1]);
+      m = /\\(usepackage|RequirePackage|documentclass|bibliographystyle|bibliography|addbibresource)(?:\[[^\]]*\])?\{([^{}]*)$/.exec(before);
+      if (m) {
+        const kinds = { documentclass: 'class', bibliographystyle: 'bibstyle', bibliography: 'bib', addbibresource: 'bibfile' };
+        return found(kinds[m[1]] || 'package', last(m[2]));
+      }
+      m = /(\\+)([a-zA-Z]*\*?)$/.exec(before);
+      // `\\` is a line break, not the start of a command
+      if (m && m[1].length % 2) return { kind: 'cmd', prefix: m[2], from: before.length - m[2].length - 1 };
       return null;
     }
 
-    function lwCompleteOptions(ctx) {
+    // `text` is the open document: its own labels and definitions count before it is saved.
+    function lwCompleteOptions(ctx, text = '') {
       if (!ctx) return [];
-      const starts = text => text.toLowerCase().startsWith(ctx.prefix.toLowerCase());
+      const prefix = ctx.prefix.toLowerCase();
+      const starts = value => value.toLowerCase().startsWith(prefix);
+      const plain = (values, type, detail) => values.filter(starts).map(v => ({ label: v, detail, type, template: v }));
+      const source = lwNoComments(text);
+      const files = lwRefs.files || {};
       if (ctx.kind === 'cite') {
-        return lwRefs.cites.filter(c => starts(c.key) || c.title.toLowerCase().includes(ctx.prefix.toLowerCase()) && ctx.prefix.length > 2)
+        return lwRefs.cites.filter(c => starts(c.key) || c.title.toLowerCase().includes(prefix) && prefix.length > 2)
           .map(c => ({ label: c.key, detail: `${c.author.split(' and ')[0]} ${c.year}`.trim(), info: c.title, type: 'constant', template: c.key }));
       }
       if (ctx.kind === 'ref') {
-        return lwRefs.labels.filter(l => starts(l.key))
-          .map(l => ({ label: l.key, detail: `${l.file}:${l.line}`, type: 'variable', template: l.key }));
+        const known = new Set(lwRefs.labels.map(l => l.key));
+        const here = new Set([...source.matchAll(/\\label\s*\{([^{}]+)\}/g)].map(m => m[1]).filter(key => !known.has(key)));
+        return [...lwRefs.labels, ...[...here].map(key => ({ key }))].filter(l => starts(l.key))
+          .map(l => ({ label: l.key, detail: l.file ? `${l.file}:${l.line}` : 'this file', type: 'variable', template: l.key }));
       }
+      if (ctx.kind === 'image') return plain(files.image || [], 'text', 'image');
+      if (ctx.kind === 'tex') return plain((files.tex || []).map(f => f.replace(/\.tex$/, '')), 'text', 'file');
+      if (ctx.kind === 'bib') return plain((files.bib || []).map(f => f.replace(/\.bib$/, '')), 'text', 'bibliography');
+      if (ctx.kind === 'bibfile') return plain(files.bib || [], 'text', 'bibliography');
+      if (ctx.kind === 'package') return plain(LW_PACKAGES, 'namespace', 'package');
+      if (ctx.kind === 'class') return plain(LW_CLASSES, 'class', 'class');
+      if (ctx.kind === 'bibstyle') return plain(LW_BIBSTYLES, 'class', 'style');
+      const own = [...(lwRefs.environments || []),
+        ...[...source.matchAll(/\\(?:(?:re)?newenvironment|newtheorem)\*?\s*\{([a-zA-Z*]+)\}/g)].map(m => m[1])];
+      const envs = [...new Set([...Object.keys(LW_ENVS), ...own])];
+      const block = name => `${name}}${lwTemplate((Object.hasOwn(LW_ENVS, name) ? LW_ENVS[name] : LW_BODY) + `\\end{${name}}`)}`;
       if (ctx.kind === 'env') {
-        return Object.keys(LW_ENVS).filter(starts).map(name => ({
-          label: name, detail: 'environment', type: 'keyword',
-          template: `${name}}${LW_ENVS[name]}\\end{${name}}`,
-        }));
+        const options = envs.filter(starts).map(name => ({ label: name, detail: 'environment', type: 'keyword', template: block(name) }));
+        if (ctx.prefix && !options.length) {  // only when no known name matches
+          options.push({ label: ctx.prefix, detail: 'new environment', type: 'keyword', template: block(ctx.prefix), boost: -99 });
+        }
+        return options;
       }
-      return LW_COMMANDS.filter(([name]) => starts(name)).map(([name, template]) => ({
-        label: `\\${name}`, detail: 'command', type: 'function', template,
-      }));
+      if (ctx.kind === 'end') {
+        return [...new Set(lwOpenEnvs(source).reverse())].filter(starts)
+          .map((name, i) => ({ label: name, detail: 'close', type: 'keyword', template: `${name}}`, boost: 50 - i }));
+      }
+      const commands = new Map();
+      const add = (name, template, extra) => {
+        if (!starts(name)) return;
+        const common = LW_COMMON.indexOf(name);
+        commands.set(name, { label: `\\${name}`, detail: 'command', type: 'function', template, boost: common < 0 ? 0 : 40 - common, ...extra });
+      };
+      LW_SYMBOLS.forEach(name => add(name, `\\${name}`));
+      LW_COMMAND_ARGS.forEach(entry => add(/^[a-zA-Z]+\*?/.exec(entry)[0], lwTemplate(`\\${entry}`)));
+      add('begin', '\\begin{${1}}');
+      const mine = [...(lwRefs.commands || []),
+        ...[...source.matchAll(/\\(?:(?:re)?newcommand|providecommand|DeclareMathOperator)\*?\s*\{?\s*\\([a-zA-Z]+)\s*\}?\s*(?:\[(\d)\])?/g)]
+          .map(m => ({ name: m[1], args: Number(m[2] || 0) }))];
+      mine.forEach(c => add(c.name, lwTemplate(`\\${c.name}${'{#}'.repeat(c.args)}`), { detail: 'defined in this paper', boost: 45 }));
+      const blocks = envs.filter(name => starts('begin') || prefix.length > 1 && starts(name))
+        .map(name => ({ label: `\\begin{${name}}`, detail: 'environment', type: 'keyword', template: `\\begin{${block(name)}`, boost: -20 }));
+      return [...commands.values(), ...blocks];
     }
     window.lwCompletionContext = lwCompletionContext;
     window.lwCompleteOptions = lwCompleteOptions;
+    window.lwNeedsEnd = lwNeedsEnd;
     window.lwSetRefs = refs => { lwRefs = refs; };
 
     async function lwLoadRefs() {
@@ -8106,6 +8235,121 @@
         lwForwardSearch();
       }
     });
+  </script>
+
+  <!-- AI ghost-text suggestions: off until the viewer turns them on -->
+  <script>
+    const LW_AI_DELAY = 900;   // pause after the last key before asking
+    const LW_AI_GAP = 2100;    // the server accepts one request every 2 s
+    let lwAiOn = false;
+    let lwAiTimer = 0;
+    let lwAiRequest = null;    // AbortController of the request in flight
+    let lwAiSent = 0;
+    let lwAiBlockedUntil = 0;  // after a failure: wait a minute before trying again
+    let lwAiTold = false;
+
+    function lwAiCancel() {
+      clearTimeout(lwAiTimer);
+      if (!lwAiRequest) return;
+      lwAiRequest.abort();
+      lwAiRequest = null;
+      fetch('/api/ai/suggest/cancel', { method: 'POST' }).catch(() => {});
+    }
+
+    function lwAiShowState() {
+      const button = document.getElementById('btnAiSuggest');
+      button.textContent = lwAiOn ? '👻 AI suggest: On' : '👻 AI suggest: Off';
+      button.setAttribute('aria-pressed', String(lwAiOn));
+      button.classList.toggle('text-emerald-300', lwAiOn);
+      document.getElementById('aiSuggestBar').classList.toggle('hidden', !lwAiOn);
+    }
+
+    function lwAiReset() {
+      lwAiCancel();
+      lwAiBlockedUntil = 0;
+      lwAiTold = false;
+      if (window.lwGhostClear) window.lwGhostClear();
+    }
+
+    function lwToggleSuggest() {
+      if (!lwAiOn && !window.cmView) return showToast('AI suggestions need the code editor, which could not be loaded', true);
+      lwAiOn = !lwAiOn;
+      lwSafeStorage('lwAiSuggest', lwAiOn ? '1' : '0');
+      lwAiReset();
+      lwAiShowState();
+      if (lwAiOn) lwAiLoadModels();
+      showToast(lwAiOn ? 'AI suggestions on: text near the cursor is sent to the selected model' : 'AI suggestions off');
+    }
+
+    function lwPickSuggestModel(value) {
+      lwSafeStorage('lwAiSuggestModel', value);
+      lwAiReset();
+    }
+
+    const lwAiModel = () => lwSafeStorage('lwAiSuggestModel') || 'claude|haiku';
+
+    async function lwAiLoadModels() {
+      const models = [['claude|haiku', 'Claude · haiku (fast)'], ['agy|', 'Antigravity · default'], ['codex|', 'Codex · default']];
+      const res = await fetch('/api/agent/models').catch(() => null);
+      if (res && res.ok) {
+        for (const m of (await res.json()).models) models.push([`${m.provider}|${m.id}`, `${m.provider} · ${m.label}`]);
+      }
+      const saved = lwAiModel();
+      if (!models.some(([value]) => value === saved)) models.push([saved, saved.replace('|', ' · ')]);
+      document.getElementById('aiSuggestModel')
+        .replaceChildren(...models.map(([value, label]) => new Option(label, value, value === saved, value === saved)));
+    }
+
+    // Called after the author changed the text; asks once the typing pauses.
+    function lwAiOnEdit() {
+      lwAiCancel();
+      if (lwAiOn) lwAiTimer = setTimeout(lwAiAsk, LW_AI_DELAY);
+    }
+
+    async function lwAiAsk() {
+      const view = window.cmView;
+      if (!lwAiOn || !view || !LW_FILE_RE.test(currentFile || '') || Date.now() < lwAiBlockedUntil) return;
+      const wait = lwAiSent + LW_AI_GAP - Date.now();
+      if (wait > 0) {
+        lwAiTimer = setTimeout(lwAiAsk, wait);
+        return;
+      }
+      const { doc, selection } = view.state;
+      const at = selection.main.head;
+      const rest = doc.sliceString(at, doc.lineAt(at).to);
+      const before = doc.sliceString(Math.max(0, at - 2000), at);
+      // Not while text is selected, the list is open, or the cursor sits before more words.
+      if (!selection.main.empty || window.lwCompletionOpen?.(view) || !/^[\s})\]$]*$/.test(rest) || !before.trim()) return;
+      const [provider, model] = lwAiModel().split('|');
+      const request = new AbortController();
+      lwAiRequest = request;
+      lwAiSent = Date.now();
+      let data;
+      try {
+        const res = await fetch('/api/ai/suggest', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ provider, model, before, after: doc.sliceString(at, at + 500) }),
+          signal: request.signal,
+        });
+        data = res.ok ? await res.json() : { status: 'unavailable', message: `HTTP ${res.status}` };
+      } catch (error) {
+        data = { status: 'unavailable', message: error.message };
+      }
+      if (lwAiRequest !== request) return;  // cancelled: the author went on
+      lwAiRequest = null;
+      if (data.status === 'unavailable') {
+        lwAiBlockedUntil = Date.now() + 60000;
+        if (!lwAiTold) showToast(`AI suggestions unavailable: ${data.message}`, true);
+        lwAiTold = true;
+      } else if (data.suggestion && view.state.doc === doc && view.state.selection.main.head === at && !window.lwCompletionOpen?.(view)) {
+        window.lwGhostShow(at, data.suggestion);
+      }
+    }
+
+    lwAiOn = lwSafeStorage('lwAiSuggest') === '1';
+    lwAiShowState();
+    if (lwAiOn) lwAiLoadModels();
   </script>
 
   <!-- Progressive enhancement: CodeMirror 6 (with LaTeX syntax highlighting) + PDF.js -->
@@ -8163,29 +8407,152 @@
 
     try {
       // lw: LaTeX completion and the auto-compile edit hook, added to the running editor.
-      const [{ autocompletion, snippet }, { EditorView: LwView }, { StateEffect }] = await Promise.all([
+      const [
+        { autocompletion, snippet, acceptCompletion, completionKeymap, completionStatus, selectedCompletion, closeCompletion, startCompletion },
+        { EditorView: LwView, keymap },
+        { StateEffect, Prec },
+        { indentWithTab },
+        { indentUnit },
+      ] = await Promise.all([
         import('@codemirror/autocomplete'),
         import('@codemirror/view'),
         import('@codemirror/state'),
+        import('@codemirror/commands'),
+        import('@codemirror/language'),
       ]);
-      const lwSource = (context) => {
-        const line = context.state.doc.lineAt(context.pos);
-        const ctx = window.lwCompletionContext(line.text.slice(0, context.pos - line.from));
-        if (!ctx || (!context.explicit && ctx.kind === 'cmd' && !ctx.prefix)) return null;
-        const options = window.lwCompleteOptions(ctx).map(o => ({
-          label: o.label, detail: o.detail, info: o.info, type: o.type,
-          apply: (view, _c, from, to) => snippet(o.template)(view, null, from, to),
-        }));
-        return { from: line.from + ctx.from, options, validFor: /^[\w:.\-*\\]*$/ };
+      const latex = () => /\.(tex|sty|cls)$/.test(currentFile || '');
+      // Braces opened by a completion offer their own list (keys, files, packages…).
+      const reopen = view => setTimeout(() => {
+        const at = view.state.selection.main.head;
+        const line = view.state.doc.lineAt(at);
+        const ctx = window.lwCompletionContext(line.text.slice(0, at - line.from));
+        if (ctx && ctx.kind !== 'cmd') startCompletion(view);
+      }, 0);
+      const applyOption = (option, kind) => (view, completion, from, to) => {
+        let template = option.template;
+        const next = view.state.doc.sliceString(to, to + 1);
+        // closeBrackets already typed the `}` that an environment name brings with it
+        if ((kind === 'env' || kind === 'end') && next === '}') to += 1;
+        if (kind === 'env') {
+          const name = template.slice(0, template.indexOf('}'));
+          const all = view.state.doc.sliceString(0, from) + `${name}}` + view.state.doc.sliceString(to);
+          if (!window.lwNeedsEnd(all, name)) template = `${name}}`;
+        }
+        // Renaming a command that already has its braces: only the name changes.
+        if (kind === 'cmd' && next === '{') template = template.split(/(?<!\$)[{[_^]/)[0];
+        snippet(template)(view, completion, from, to);
+        reopen(view);
       };
+      const lwSource = context => {
+        const line = context.state.doc.lineAt(context.pos);
+        const before = line.text.slice(0, context.pos - line.from);
+        const ctx = latex() && window.lwCompletionContext(before);
+        if (!ctx) return null;
+        const typed = before.slice(ctx.from);
+        const options = window.lwCompleteOptions(ctx, context.state.doc.toString()).map(o => ({
+          label: o.label, detail: o.detail, info: o.info, type: o.type, boost: o.boost,
+          // A command already typed in full: Enter makes a new line instead of "accepting" it.
+          lwDone: ctx.kind === 'cmd' && o.template === typed,
+          apply: applyOption(o, ctx.kind),
+        }));
+        // cite keys also match words of the title, which the built-in filter would drop
+        return options.length ? { from: line.from + ctx.from, options, filter: ctx.kind !== 'cite' } : null;
+      };
+      // Enter: a typed `\begin{x}` gets its `\end{x}`.
+      const lwEnter = view => {
+        if (selectedCompletion(view.state)?.lwDone) closeCompletion(view);
+        if (completionStatus(view.state) === 'active' || !latex()) return false;
+        const { from, empty } = view.state.selection.main;
+        const line = view.state.doc.lineAt(from);
+        const head = line.text.slice(0, from - line.from);
+        const m = empty && !line.text.slice(from - line.from).trim()
+          && /\\begin\{([a-zA-Z*]+)\}(?:\[[^\]]*\]|\{[^{}]*\})*\s*$/.exec(head);
+        if (!m || !window.lwNeedsEnd(view.state.doc.toString(), m[1])) return false;
+        const indent = /^\s*/.exec(line.text)[0];
+        const body = `\n${indent}${view.state.facet(indentUnit)}${/^(itemize|enumerate)$/.test(m[1]) ? '\\item ' : ''}`;
+        view.dispatch({
+          changes: { from, to: line.to, insert: `${body}\n${indent}\\end{${m[1]}}` },
+          selection: { anchor: from + body.length },
+          scrollIntoView: true,
+          userEvent: 'input',
+        });
+        return true;
+      };
+      window.lwCompletionOpen = view => completionStatus(view.state) !== null;
       window.cmView.dispatch({
         effects: StateEffect.appendConfig.of([
-          autocompletion({ override: [lwSource] }),
+          // The list's keys are bound here so that Enter can be looked at first.
+          autocompletion({ override: [lwSource], defaultKeymap: false, interactionDelay: 0, activateOnTypingDelay: 30 }),
+          Prec.highest(keymap.of([{ key: 'Enter', run: lwEnter }, ...completionKeymap, { key: 'Tab', run: acceptCompletion }])),
+          keymap.of([indentWithTab]),  // nothing open: Tab and Shift-Tab indent
           LwView.updateListener.of(update => { if (update.docChanged) window.lwOnEdit(); }),
         ]),
       });
     } catch (_) {
-      // Offline: commands, \ref and \cite completion stay off; the rest of the editor works
+      // Offline: completion stays off; the rest of the editor works
+    }
+
+    try {
+      // lw: grey ghost text of the AI suggestion (the requests are in the script above).
+      const [{ EditorView: GhostView, Decoration, WidgetType, keymap }, { StateEffect, StateField, Prec }] = await Promise.all([
+        import('@codemirror/view'),
+        import('@codemirror/state'),
+      ]);
+      class GhostText extends WidgetType {
+        constructor(text) { super(); this.text = text; }
+        eq(other) { return other.text === this.text; }
+        toDOM() {
+          const span = document.createElement('span');
+          span.className = 'cm-lw-ghost';
+          span.title = 'AI suggestion: Tab accepts, Esc dismisses';
+          span.textContent = this.text;
+          return span;
+        }
+      }
+      const setGhost = StateEffect.define();
+      const ghost = StateField.define({
+        create: () => null,
+        update(value, tr) {
+          for (const effect of tr.effects) if (effect.is(setGhost)) return effect.value;
+          return tr.docChanged || tr.selection ? null : value;
+        },
+        provide: field => GhostView.decorations.from(field, value => (value
+          ? Decoration.set([Decoration.widget({ widget: new GhostText(value.text), side: 1 }).range(value.pos)])
+          : Decoration.none)),
+      });
+      const clear = view => {
+        if (!view.state.field(ghost, false)) return false;
+        view.dispatch({ effects: setGhost.of(null) });
+        return true;
+      };
+      const accept = view => {
+        const value = view.state.field(ghost, false);
+        if (!value) return false;
+        view.dispatch({
+          changes: { from: value.pos, insert: value.text },
+          selection: { anchor: value.pos + value.text.length },
+          scrollIntoView: true,
+          userEvent: 'input.complete',
+        });
+        return true;
+      };
+      window.lwGhostShow = (pos, text) => window.cmView.dispatch({ effects: setGhost.of({ pos, text }) });
+      window.lwGhostClear = () => clear(window.cmView);
+      window.cmView.dispatch({
+        effects: StateEffect.appendConfig.of([
+          ghost,
+          Prec.highest(keymap.of([{ key: 'Tab', run: accept }, { key: 'Escape', run: clear }])),
+          GhostView.updateListener.of(update => {
+            const typed = update.transactions.some(tr => tr.isUserEvent('input') || tr.isUserEvent('delete'));
+            if (update.docChanged && typed) window.lwAiOnEdit();
+            else if (update.docChanged || update.selectionSet) window.lwAiCancel();
+            // The completion list always wins over ghost text.
+            if (window.lwCompletionOpen?.(update.view) && update.state.field(ghost, false)) queueMicrotask(() => clear(update.view));
+          }),
+        ]),
+      });
+    } catch (_) {
+      // Offline: no ghost text
     }
 
     try {

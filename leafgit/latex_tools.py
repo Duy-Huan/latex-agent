@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import re
 import shutil
 import subprocess
@@ -29,6 +30,14 @@ _LABEL_RE = re.compile(r"\\label\s*\{([^{}]+)\}")
 _FLOAT_RE = re.compile(r"\\begin\{(figure|table)\*?\}")
 _CAPTION_RE = re.compile(r"\\caption\s*(?:\[[^\]]*\])?\s*\{")
 MAX_FILES = 200
+MAX_LISTED = 2000
+IMAGE_SUFFIXES = {".pdf", ".png", ".jpg", ".jpeg", ".eps"}
+_COMMAND_DEF_RE = re.compile(
+    r"\\(?:(?:re)?newcommand|providecommand|DeclareRobustCommand|DeclareMathOperator)\*?"
+    r"\s*\{?\s*\\([a-zA-Z@]+)\s*\}?\s*(?:\[(\d)\])?(\s*\[)?"
+)
+_DEF_RE = re.compile(r"\\def\s*\\([a-zA-Z@]+)((?:#\d)*)")
+_ENV_DEF_RE = re.compile(r"\\(?:(?:re)?newenvironment|newtheorem)\*?\s*\{([a-zA-Z*]+)\}")
 
 
 def _brace_text(text: str, start: int) -> str:
@@ -262,8 +271,35 @@ def problems(root: Path, main_tex: str) -> dict[str, Any]:
     }
 
 
+def _project_files(root: Path) -> list[Path]:
+    """Files of the paper, skipping build output, hidden data and `others/` (never imported)."""
+    found: list[Path] = []
+    for folder, dirs, names in os.walk(root):
+        dirs[:] = sorted(
+            d for d in dirs if d not in IGNORED_DIRS and d != "others" and not d.startswith(".")
+        )
+        found.extend(Path(folder) / n for n in sorted(names) if not n.startswith("."))
+        if len(found) >= MAX_LISTED:
+            break
+    return found[:MAX_LISTED]
+
+
+def _definitions(texts: list[str]) -> tuple[list[dict[str, Any]], list[str]]:
+    """Commands (with their number of mandatory arguments) and environments the paper defines."""
+    commands: dict[str, int] = {}
+    environments: set[str] = set()
+    for text in texts:
+        text = "\n".join(_COMMENT_RE.sub("", ln) for ln in text.splitlines())
+        for name, args, optional in _COMMAND_DEF_RE.findall(text):
+            commands[name] = max(0, int(args or 0) - (1 if optional else 0))
+        for name, params in _DEF_RE.findall(text):
+            commands[name] = params.count("#")
+        environments.update(_ENV_DEF_RE.findall(text))
+    return [{"name": n, "args": a} for n, a in sorted(commands.items())], sorted(environments)
+
+
 def completions(root: Path, main_tex: str) -> dict[str, Any]:
-    """Label and citation keys of the project, for \\ref and \\cite completion."""
+    """What the editor completes from the project: keys, file names and its own commands."""
     root = root.resolve()
     labels = [
         {"key": i["title"], "file": i["file"], "line": i["line"]}
@@ -284,7 +320,31 @@ def completions(root: Path, main_tex: str) -> dict[str, Any]:
                     "year": entry.year,
                 }
             )
-    return {"labels": labels, "cites": cites}
+    files = _project_files(root)
+    # LaTeX reads paths from the folder of the main file.
+    base = (root / main_tex).parent
+    shown = {f: Path(os.path.relpath(f, base)).as_posix() for f in files}
+    commands, environments = _definitions(
+        [_read(f) for f in files if f.suffix in {".tex", ".sty", ".cls"}][:MAX_FILES]
+    )
+    return {
+        "labels": labels,
+        "cites": cites,
+        "commands": commands,
+        "environments": environments,
+        "files": {
+            "tex": [
+                shown[f] for f in files if f.suffix == ".tex" and shown[f] != Path(main_tex).name
+            ],
+            "image": [
+                shown[f]
+                for f in files
+                if f.suffix.lower() in IMAGE_SUFFIXES
+                and not (f.suffix.lower() == ".pdf" and f.with_suffix(".tex").is_file())
+            ],
+            "bib": [shown[f] for f in files if f.suffix == ".bib"],
+        },
+    }
 
 
 _SYNCTEX_FIELD_RE = re.compile(r"^(Page|x|y|h|v|W|H):\s*(-?[\d.]+)\s*$", re.M)
