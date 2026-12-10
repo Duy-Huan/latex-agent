@@ -80,7 +80,9 @@ Overleaf and NotebookLM go through unofficial tools, so their failure must never
 
 ### Links (`leafgit/links.py`, tested in `tests/test_links.py`)
 
-Which Overleaf project and NotebookLM notebook a paper uses is picked by the author from the account's own list and then locked (`ProjectConfig.overleaf_locked`, `NotebookLMConfig.locked`). LeafGit never creates either. Keep it that way: no MCP tool may link, unlock or create, and the CLI commands `link`/`unlock` require a terminal. Changing the Overleaf project drops the sync state and `leafgit/overleaf-remote`.
+Which Overleaf project and NotebookLM notebook a paper uses is the author's choice, from the account's own list or newly created for them, and then locked (`ProjectConfig.overleaf_locked`, `NotebookLMConfig.locked`). LeafGit creates a GitHub repository, Overleaf project or notebook only on the author's explicit tick (Web) or confirmation in a terminal (CLI), never on its own, and never deletes one. Keep it that way: no MCP tool may link, unlock, create or change a repository's visibility, and the CLI commands `link`/`unlock` and every creating or linking command require a terminal. Changing the Overleaf project drops the sync state and `leafgit/overleaf-remote`.
+
+`leafgit/remotes.py` (`lgit new`, `lgit remotes`, `web/new_routes.py`; `tests/test_remotes.py`) sets up New Project's remotes, one resumable step each (`.leafgit/remotes.json`): create or pick, first sync (`SyncEngine.first_sync`; differing content goes to the conflict resolver), then lock. A new repository is public unless the author picks private or internal. Visibility is always read from GitHub (`unknown` if it cannot be), and LeafGit only ever changes public to private.
 
 ### Install in a Toolbx
 
