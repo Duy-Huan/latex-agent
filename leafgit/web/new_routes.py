@@ -5,7 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, File, Form, HTTPException, UploadFile
 from pydantic import BaseModel
 
 from leafgit.registry import get_default_config_dir
@@ -32,7 +32,7 @@ def new_router(config_dir: Path | None) -> APIRouter:
         return {"templates": list_templates(_config()), "parent": str(Path.home())}
 
     @router.post("/api/projects/new", status_code=201)
-    def new_project_api(req: NewProjectRequest) -> dict[str, str]:
+    def new_project_api(req: NewProjectRequest) -> dict[str, Any]:
         try:
             return create_project(
                 req.name.strip(),
@@ -41,6 +41,27 @@ def new_router(config_dir: Path | None) -> APIRouter:
                 req.template or None,
                 (req.overleaf_id or "").strip() or None,
                 req.memory,
+            )
+        except ScaffoldError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    # A template ZIP is uploaded, so this one is a form instead of JSON.
+    @router.post("/api/projects/new-zip", status_code=201)
+    def new_from_zip_api(
+        name: str = Form(...),
+        parent: str = Form(...),
+        file: UploadFile = File(...),  # noqa: B008
+        memory: bool = Form(True),
+        save_template: str = Form(""),
+    ) -> dict[str, Any]:
+        try:
+            return create_project(
+                name.strip(),
+                Path(parent.strip()),
+                _config(),
+                memory=memory,
+                zip_file=file.file,
+                save_template=save_template.strip() or None,
             )
         except ScaffoldError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc

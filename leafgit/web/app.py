@@ -2356,11 +2356,11 @@ def create_app(config_dir: Path | None = None, auth_token: str | None = None) ->
         return {"provider": provider, **Desktop(config_dir).status(f"login-{provider}")}
 
     @fastapi_app.get("/api/host/folders")
-    def folders_api(path: str = "") -> dict[str, Any]:
+    def folders_api(path: str = "", files: Literal["", "pdf"] = "") -> dict[str, Any]:
         from leafgit.desktop import DesktopError, list_folders
 
         try:
-            return list_folders(path)
+            return list_folders(path, f".{files}" if files else "")
         except DesktopError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
 

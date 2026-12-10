@@ -513,7 +513,7 @@
 
   <!-- + New Project: the folder is created by the computer these pages come from -->
   <div id="newProjectModal" onclick="if(event.target===this) closeNewProject()" onkeydown="if(event.key==='Escape') closeNewProject()" class="hidden fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4">
-    <form onsubmit="createNewProject(event)" class="w-full max-w-md space-y-2.5 p-5 bg-[#16161b] border border-zinc-700 rounded-2xl shadow-2xl text-xs text-zinc-100">
+    <form onsubmit="createNewProject(event)" class="w-full max-w-md max-h-[92vh] overflow-y-auto space-y-2.5 p-5 bg-[#16161b] border border-zinc-700 rounded-2xl shadow-2xl text-xs text-zinc-100">
       <div class="flex items-center justify-between">
         <h3 class="text-sm font-semibold">+ New Project</h3>
         <button type="button" onclick="closeNewProject()" class="px-2 py-1 rounded hover:bg-zinc-800 text-zinc-400">✕</button>
@@ -522,12 +522,21 @@
         <select id="npWhere" onchange="chooseProjectHost('new', this.value)" class="w-full bg-slate-950 border border-slate-700 rounded px-2.5 py-1"></select></label>
       <label class="block space-y-1"><span>Name</span>
         <input id="npName" required maxlength="64" pattern="[A-Za-z0-9_][A-Za-z0-9._\-]*" title="Letters, digits, '.', '_' and '-'" placeholder="neurips2027" class="w-full bg-slate-950 border border-slate-700 rounded px-2.5 py-1" /></label>
-      <label class="block space-y-1"><span>Create it in</span>
-        <input id="npParent" required class="w-full bg-slate-950 border border-slate-700 rounded px-2.5 py-1 font-mono" /></label>
+      <div class="space-y-1"><label for="npParent">Create it in</label>
+        <div class="flex gap-2"><input id="npParent" required class="flex-1 min-w-0 bg-slate-950 border border-slate-700 rounded px-2.5 py-1 font-mono" />
+          <button id="npBrowse" type="button" onclick="togglePathBrowser('npBrowser', document.getElementById('npParent').value)" class="shrink-0 px-2.5 py-1 rounded bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-xs text-zinc-100">Browse…</button></div>
+        <div id="npBrowser" class="hidden space-y-1.5"></div></div>
       <label class="block space-y-1"><span>Template</span>
         <select id="npTemplate" class="w-full bg-slate-950 border border-slate-700 rounded px-2.5 py-1"></select></label>
       <label class="block space-y-1"><span>Or copy an Overleaf project you already have (its ID)</span>
-        <input id="npOverleaf" placeholder="Empty: use the template" oninput="document.getElementById('npTemplate').disabled = Boolean(this.value.trim())" class="w-full bg-slate-950 border border-slate-700 rounded px-2.5 py-1 font-mono" /></label>
+        <input id="npOverleaf" placeholder="Empty: use the template" oninput="updateNewProjectSource()" class="w-full bg-slate-950 border border-slate-700 rounded px-2.5 py-1 font-mono disabled:opacity-50" /></label>
+      <div class="space-y-1"><label for="npZip">Or import a template ZIP (e.g. downloaded from Overleaf)</label>
+        <div class="flex gap-2"><input id="npZip" type="file" accept=".zip,application/zip" onchange="updateNewProjectSource()" class="flex-1 min-w-0 text-zinc-300 disabled:opacity-50" />
+          <button id="npZipClear" type="button" onclick="document.getElementById('npZip').value = ''; updateNewProjectSource()" class="hidden shrink-0 px-2 rounded bg-zinc-800 hover:bg-zinc-700 border border-zinc-700">Clear</button></div>
+        <div id="npZipOptions" class="hidden space-y-1">
+          <label class="flex items-center gap-2"><input id="npSaveTemplate" type="checkbox" onchange="updateNewProjectSource()" /> Keep it as my template</label>
+          <input id="npTemplateName" aria-label="Template name" maxlength="64" placeholder="Template name" class="hidden w-full bg-slate-950 border border-slate-700 rounded px-2.5 py-1" />
+        </div></div>
       <label class="flex items-center gap-2"><input id="npMemory" type="checkbox" checked /> Agent memory files (AGENTS.md, .agents/)</label>
       <div id="npError" class="hidden text-rose-300 break-words"></div>
       <button id="npCreate" type="submit" class="w-full px-3 py-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-600 disabled:opacity-50 font-semibold text-white">Create</button>
@@ -544,6 +553,12 @@
       </div>
       <div id="helpBody" class="flex-1 overflow-y-auto px-5 py-3 space-y-4"></div>
     </div>
+    </div>
+  </div>
+
+  <div id="npNotice" role="status" class="hidden fixed bottom-4 left-4 z-50 max-w-md max-h-[40vh] overflow-y-auto p-3 space-y-2 bg-[#16161b] border border-amber-600/60 rounded-xl shadow-2xl text-xs text-zinc-100">
+    <div id="npNoticeText" class="break-words"></div>
+    <button type="button" onclick="document.getElementById('npNotice').classList.add('hidden')" class="px-2 py-0.5 rounded bg-zinc-800 hover:bg-zinc-700 border border-zinc-700">Close</button>
   </div>
 
   <!-- Settings (accounts, paper links, projects, sync, agents, appearance, updates) -->
@@ -641,7 +656,10 @@
         <label class="block space-y-1 text-[11px] text-zinc-400"><span>Where</span>
           <select id="opWhere" onchange="chooseProjectHost('open', this.value)" class="w-full bg-slate-950 border border-slate-700 rounded px-2.5 py-1 text-xs text-slate-100"></select></label>
         <input id="newProjName" type="text" placeholder="Alias (e.g. neurips2026)" class="w-full bg-slate-950 border border-slate-700 rounded px-2.5 py-1 text-xs" />
-        <input id="newProjPath" type="text" placeholder="/workspace/papers/neurips2026" class="w-full bg-slate-950 border border-slate-700 rounded px-2.5 py-1 text-xs" />
+        <div class="flex gap-2">
+          <input id="newProjPath" type="text" placeholder="/workspace/papers/neurips2026" class="flex-1 min-w-0 bg-slate-950 border border-slate-700 rounded px-2.5 py-1 text-xs" />
+          <button id="btnBrowseProjPath" type="button" onclick="togglePathBrowser('folderBrowser', document.getElementById('newProjPath').value)" class="shrink-0 px-2.5 py-1 rounded bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-xs text-zinc-100">Browse…</button>
+        </div>
         <input id="newProjOlId" type="text" placeholder="Overleaf Project ID" class="w-full bg-slate-950 border border-slate-700 rounded px-2.5 py-1 text-xs" />
         <div class="flex items-center gap-2 flex-wrap">
           <button onclick="addProject()" class="px-3 py-1.5 rounded bg-indigo-700 hover:bg-indigo-600 text-xs font-semibold text-white">Add Project</button>
@@ -1770,7 +1788,11 @@
           <button id="btnNlmSync" type="button" onclick="syncNotebookLMSources()" class="px-2.5 py-1.5 rounded-full bg-[#1a2636] hover:bg-[#213147] border border-sky-500/40 text-xs font-medium text-sky-300 transition">⇄ 2-Way Sync</button>
         </div>
         <div id="nlmAddSourceBox" class="hidden space-y-1.5 pt-1">
-          <input id="nlmManualSourceInput" type="text" placeholder="Paste arXiv URL, DOI, or PDF path..." class="w-full bg-[#111216] border border-zinc-700 rounded-lg px-2.5 py-1.5 text-[11px] font-mono text-zinc-100 focus:outline-none focus:border-sky-500" />
+          <div class="flex gap-1.5">
+            <input id="nlmManualSourceInput" type="text" placeholder="Paste arXiv URL, DOI, or PDF path..." class="flex-1 min-w-0 bg-[#111216] border border-zinc-700 rounded-lg px-2.5 py-1.5 text-[11px] font-mono text-zinc-100 focus:outline-none focus:border-sky-500" />
+            <button id="btnNlmBrowse" type="button" onclick="togglePathBrowser('nlmBrowser', '')" title="Choose a local PDF" class="shrink-0 px-2.5 py-1 rounded bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-xs text-zinc-100">Browse…</button>
+          </div>
+          <div id="nlmBrowser" class="hidden space-y-1.5 text-[11px]"></div>
           <div class="flex items-center justify-between gap-1.5">
             <label class="flex items-center gap-1 text-[10px] text-zinc-400 cursor-pointer">
               <input id="nlmSyncMaterialsCheck" type="checkbox" class="accent-sky-500" />
@@ -1942,7 +1964,14 @@
           <option>new-exp</option>
           <option>figure</option>
         </select>
-        <input id="issueFormTarget" required placeholder="sections/03_method.tex#L45-L62 (select lines in the IDE, then ＋ Ticket)" class="w-full bg-slate-950 border border-slate-700 rounded px-2 py-1 text-xs text-slate-100 font-mono" />
+        <div class="flex gap-2">
+          <input id="issueFormTarget" required placeholder="sections/03_method.tex#L45-L62 (select lines in the IDE, then ＋ Ticket)" class="flex-1 min-w-0 bg-slate-950 border border-slate-700 rounded px-2 py-1 text-xs text-slate-100 font-mono" />
+          <button id="btnIssueBrowse" type="button" onclick="toggleTargetPicker()" class="shrink-0 px-2.5 py-1 rounded bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-xs text-zinc-100">Browse…</button>
+        </div>
+        <div id="issueTargetPicker" class="hidden space-y-1">
+          <input id="issueTargetFilter" aria-label="Filter project files" placeholder="Filter project files" oninput="renderTargetPicker()" onkeydown="if(event.key==='Enter') event.preventDefault()" class="w-full bg-slate-950 border border-slate-700 rounded px-2 py-1 text-xs text-slate-100" />
+          <div id="issueTargetList" class="max-h-48 overflow-y-auto text-xs"></div>
+        </div>
         <textarea id="issueFormRequest" rows="4" placeholder="The reviewer's comment, word for word, or your note" class="w-full bg-slate-950 border border-slate-700 rounded px-2 py-1 text-xs text-slate-100"></textarea>
         <input id="issueFormConflicts" placeholder="Conflicts with (REV-005, ...)" class="w-full bg-slate-950 border border-slate-700 rounded px-2 py-1 text-xs text-slate-100" />
         <input id="issueFormDepends" placeholder="Depends on (REV-002, ...)" class="w-full bg-slate-950 border border-slate-700 rounded px-2 py-1 text-xs text-slate-100" />
@@ -2437,34 +2466,64 @@
 
     function closeNewProject() {
       document.getElementById('newProjectModal').classList.add('hidden');
+      document.getElementById('npBrowser').classList.add('hidden');
+    }
+
+    // A template, an Overleaf project or a ZIP: choosing one switches the others off.
+    function updateNewProjectSource() {
+      const el = id => document.getElementById(id);
+      const zip = el('npZip').files[0];
+      const overleaf = Boolean(el('npOverleaf').value.trim());
+      el('npTemplate').disabled = Boolean(zip) || overleaf;
+      el('npOverleaf').disabled = Boolean(zip);
+      el('npZip').disabled = overleaf;
+      el('npZipClear').classList.toggle('hidden', !zip);
+      el('npZipOptions').classList.toggle('hidden', !zip);
+      const keep = Boolean(zip) && el('npSaveTemplate').checked;
+      const name = el('npTemplateName');
+      name.classList.toggle('hidden', !keep);
+      name.required = keep;
+      if (!zip) { el('npSaveTemplate').checked = false; name.value = ''; }
+      if (keep && !name.value) name.value = zip.name.replace(/\.zip$/i, '').replace(/[^A-Za-z0-9._-]+/g, '-').replace(/^[.-]+/, '').slice(0, 64);
+    }
+
+    function newProjectRequest() {
+      const el = id => document.getElementById(id);
+      const value = id => el(id).value.trim();
+      const zip = el('npZip').files[0];
+      const fields = { name: value('npName'), parent: value('npParent'), memory: el('npMemory').checked };
+      if (zip) {
+        const body = new FormData();
+        Object.entries(fields).forEach(([key, val]) => body.append(key, val));
+        if (el('npSaveTemplate').checked) body.append('save_template', value('npTemplateName'));
+        body.append('file', zip);
+        return ['/api/projects/new-zip', { method: 'POST', body }];
+      }
+      const overleaf = value('npOverleaf');
+      return ['/api/projects/new', jsonRequest('POST', {
+        ...fields, template: overleaf ? null : value('npTemplate'), overleaf_id: overleaf || null,
+      })];
     }
 
     async function createNewProject(event) {
       event.preventDefault();
-      const value = id => document.getElementById(id).value.trim();
-      const overleaf = value('npOverleaf');
+      const overleaf = document.getElementById('npOverleaf').value.trim();
       const button = document.getElementById('npCreate');
       const error = document.getElementById('npError');
       button.disabled = true;
       error.classList.add('hidden');
       let message = 'Could not reach LeafGit.';
       try {
-        const res = await fetch('/api/projects/new', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            name: value('npName'),
-            parent: value('npParent'),
-            template: overleaf ? null : value('npTemplate'),
-            overleaf_id: overleaf || null,
-            memory: document.getElementById('npMemory').checked,
-          }),
-        });
+        const res = await fetch(...newProjectRequest());
         const data = await res.json().catch(() => ({}));
         if (res.ok) {
           closeNewProject();
           event.target.reset();
-          document.getElementById('npTemplate').disabled = false;
+          updateNewProjectSource();
+          if (data.skipped?.length) {
+            document.getElementById('npNoticeText').textContent = `Left out of the ZIP: ${data.skipped.join(', ')}`;
+            document.getElementById('npNotice').classList.remove('hidden');
+          }
           await switchProject(data.name);
           loadHosts();
           if (overleaf) {  // the author links it; creating never does
@@ -4717,7 +4776,35 @@
       issueAction('reject', { note }, `Sent ${selectedIssueId} back`);
     }
 
+    let targetFiles = [];
+
+    async function toggleTargetPicker() {
+      const picker = document.getElementById('issueTargetPicker');
+      if (!picker.classList.contains('hidden')) return picker.classList.add('hidden');
+      const data = await hostRequest('/api/files');
+      if (!data) return;
+      const compiled = data.main_tex.replace(/\.tex$/i, '.pdf');
+      targetFiles = data.files.map(f => f.path).filter(p => !BUILD_FILE_RE.test(p) && p !== compiled);
+      document.getElementById('issueTargetFilter').value = '';
+      renderTargetPicker();
+      picker.classList.remove('hidden');
+    }
+
+    function renderTargetPicker() {
+      const query = document.getElementById('issueTargetFilter').value.trim().toLowerCase();
+      document.getElementById('issueTargetList').innerHTML = targetFiles
+        .filter(path => path.toLowerCase().includes(query))
+        .map(path => `<button type="button" onclick="chooseTarget(${jsArg(path)})" class="block w-full truncate text-left px-2 py-0.5 rounded font-mono hover:bg-slate-800">${escHtml(path)}</button>`)
+        .join('') || '<div class="px-2 py-1 text-slate-500">No files</div>';
+    }
+
+    function chooseTarget(path) {
+      document.getElementById('issueTargetPicker').classList.add('hidden');
+      document.getElementById('issueFormTarget').value = path;
+    }
+
     function showIssueForm() {
+      document.getElementById('issueTargetPicker').classList.add('hidden');
       document.getElementById('issueForm').classList.remove('hidden');
       document.getElementById('issueFormSource').focus();
     }
@@ -6798,33 +6885,68 @@
       openProjectPoll = null;
     }
 
-    // The folders of the computer these pages come from, where a window cannot be shown.
-    async function browseFolders(path = '') {
-      const box = document.getElementById('folderBrowser');
-      const data = await hostRequest(`/api/host/folders?path=${encodeURIComponent(path)}`);
-      if (!data) return;
+    // The folders of the computer these pages come from. `repo` offers Git repositories to open,
+    // `folder` any folder, `files` the files of one type.
+    const PATH_BROWSERS = {
+      folderBrowser: { repo: true },
+      npBrowser: { folder: true },
+      nlmBrowser: { files: 'pdf' },
+    };
+
+    async function togglePathBrowser(boxId, start) {
+      const box = document.getElementById(boxId);
+      if (!box.classList.contains('hidden')) return box.classList.add('hidden');
+      const path = start.trim().startsWith('/') || start.trim().startsWith('~') ? start.trim() : '';
+      // A typed folder that does not exist yet starts at the home folder instead.
+      if (!await browseFolders(path, boxId) && path) await browseFolders('', boxId);
+    }
+
+    async function browseFolders(path = '', boxId = 'folderBrowser') {
+      const box = document.getElementById(boxId);
+      const kind = PATH_BROWSERS[boxId];
+      const filter = kind.files ? `&files=${kind.files}` : '';
+      const data = await hostRequest(`/api/host/folders?path=${encodeURIComponent(path)}${filter}`);
+      if (!data) return false;
       const button = (action, value, text, cls = '') =>
-        `<button type="button" onclick="${action}(${jsArg(value)})" class="px-2 py-0.5 rounded bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-[11px] ${cls}">${text}</button>`;
+        `<button type="button" onclick="${action}(${jsArg(value)}${action === 'browseFolders' ? `, '${boxId}'` : ''})" class="px-2 py-0.5 rounded bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-[11px] ${cls}">${text}</button>`;
+      const row = 'flex-1 min-w-0 truncate text-left px-2 py-1 rounded hover:bg-zinc-800';
+      const choose = f => kind.repo
+        ? (f.git ? '<span class="text-[10px] text-emerald-400">Git</span>' + button('chooseFolder', f.path, 'Open') : '')
+        : kind.folder ? button('chooseParent', f.path, 'Select', 'shrink-0') : '';
       const rows = data.folders.map(f => `
         <div class="flex items-center gap-2">
-          <button type="button" onclick="browseFolders(${jsArg(f.path)})" class="flex-1 min-w-0 truncate text-left px-2 py-1 rounded hover:bg-zinc-800">📁 ${escHtml(f.name)}</button>
-          ${f.git ? '<span class="text-[10px] text-emerald-400">Git</span>' + button('chooseFolder', f.path, 'Open') : ''}
-        </div>`).join('');
+          <button type="button" onclick="browseFolders(${jsArg(f.path)}, '${boxId}')" class="${row}">📁 ${escHtml(f.name)}</button>
+          ${choose(f)}
+        </div>`).join('') + (data.files || []).map(f => `
+        <div class="flex"><button type="button" onclick="chooseSourceFile(${jsArg(f.path)})" class="${row}">📄 ${escHtml(f.name)}</button></div>`).join('');
+      const current = kind.folder ? button('chooseParent', data.path, 'Create it here', 'shrink-0')
+        : kind.repo && data.git ? button('chooseFolder', data.path, 'Open this repository', 'shrink-0') : '';
       box.innerHTML = `
         <div class="flex items-center gap-2">
           ${data.parent ? button('browseFolders', data.parent, '↑ Up') : ''}
           <span class="flex-1 min-w-0 break-all font-mono text-[11px] text-zinc-400">${escHtml(data.path)}</span>
-          ${data.git ? button('chooseFolder', data.path, 'Open this repository', 'shrink-0') : ''}
+          ${current}
         </div>
-        <div class="max-h-60 overflow-y-auto">${rows || '<div class="px-2 py-1 text-zinc-500">No folders</div>'}</div>
-        ${data.truncated ? '<div class="text-[11px] text-amber-400">Not all folders are listed: type the path.</div>' : ''}`;
+        <div class="max-h-60 overflow-y-auto">${rows || `<div class="px-2 py-1 text-zinc-500">${kind.files ? 'No folders or PDF files' : 'No folders'}</div>`}</div>
+        ${data.truncated ? '<div class="text-[11px] text-amber-400">Not everything is listed: type the path.</div>' : ''}`;
       box.classList.remove('hidden');
+      return true;
     }
 
     function chooseFolder(path) {
       document.getElementById('folderBrowser').classList.add('hidden');
       document.getElementById('newProjPath').value = path;
       openHostProject();
+    }
+
+    function chooseParent(path) {
+      document.getElementById('npBrowser').classList.add('hidden');
+      document.getElementById('npParent').value = path;
+    }
+
+    function chooseSourceFile(path) {
+      document.getElementById('nlmBrowser').classList.add('hidden');
+      document.getElementById('nlmManualSourceInput').value = path;
     }
 
     async function openHostProject() {

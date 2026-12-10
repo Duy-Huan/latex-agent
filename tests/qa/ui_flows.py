@@ -5,7 +5,9 @@
 
 from __future__ import annotations
 
+import io
 import json
+import zipfile
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -181,6 +183,49 @@ def new_project(ui: UI, paths: Paths) -> None:
         ui.click("#npCreate")
         ui.api("POST", "/api/projects/new", 200, timeout=40)
         ui.until(lambda: (paths["papers"] / "from-ui" / "main.tex").is_file(), "the new paper")
+    ui.home()
+    with ui.case("New project", "Browse walks the folders and picks one"):
+        open_form()
+        ui.fill("#npParent", str(paths["papers"]))
+        ui.click("#npBrowse")
+        ui.shown('#npBrowser [onclick^="chooseParent"]')
+        ui.click('#npBrowser button:has-text("↑ Up")')
+        ui.click(f'#npBrowser button:has-text("📁 {paths["papers"].name}")')
+        ui.click('#npBrowser button:has-text("Create it here")')
+        ui.gone("#npBrowser")
+        ui.true(f"document.getElementById('npParent').value === '{paths['papers']}'")
+    with ui.case("New project", "Browse starts at home for a missing folder, and closes"):
+        ui.fill("#npParent", str(paths["papers"] / "nowhere"))
+        ui.click("#npBrowse")
+        ui.shown("#npBrowser button")
+        ui.click("#npBrowse")
+        ui.gone("#npBrowser")
+    template = io.BytesIO()
+    with zipfile.ZipFile(template, "w") as zf:
+        zf.writestr(
+            "conf/main.tex", "\\documentclass{article}\n\\begin{document}x\\end{document}\n"
+        )
+        zf.writestr("conf/CLAUDE.md", "x\n")
+    upload = {"name": "My Conf.zip", "mimeType": "application/zip", "buffer": template.getvalue()}
+    with ui.case("New project", "a ZIP switches the other sources off, Clear brings them back"):
+        ui.page.locator("#npZip").set_input_files(upload)
+        ui.true("document.getElementById('npTemplate').disabled")
+        ui.true("document.getElementById('npOverleaf').disabled")
+        ui.click("#npSaveTemplate")
+        ui.true("document.getElementById('npTemplateName').value === 'My-Conf'")
+        ui.click("#npZipClear")
+        ui.gone("#npZipOptions")
+        ui.true("!document.getElementById('npTemplate').disabled")
+    with ui.case("New project", "import a ZIP, keep it as a template, show what was left out"):
+        ui.fill("#npName", "from-zip-ui")
+        ui.fill("#npParent", str(paths["papers"]))
+        ui.page.locator("#npZip").set_input_files(upload)
+        ui.click("#npSaveTemplate")
+        ui.click("#npCreate")
+        ui.api("POST", "/api/projects/new-zip", 201, timeout=40)
+        ui.has("#npNoticeText", "conf/CLAUDE.md")
+        ui.click('#npNotice button:has-text("Close")')
+        ui.gone("#npNotice")
     ui.home()
     ui.click("#btnProjectPicker")
     ui.click('#projectPickerList button:has-text("matrix")')
@@ -1232,6 +1277,12 @@ def settings_projects(ui: UI, paths: Paths) -> None:
         ui.click(ui.on("addProject()"))
         ui.toast("Added project")
     settings(ui, "projects")
+    with ui.case("Settings projects", "Browse… lists folders for the path field"):
+        ui.fill("#newProjPath", str(papers))
+        ui.click("#btnBrowseProjPath")
+        ui.shown('#folderBrowser button:has-text("unregistered")')
+        ui.click("#btnBrowseProjPath")
+        ui.gone("#folderBrowser")
     with ui.case("Settings projects", "Open Project browses folders when no window can open"):
         ui.fill("#newProjPath", "")
         ui.fill("#newProjName", "")
@@ -2048,6 +2099,23 @@ def notebooklm(ui: UI, paths: Paths) -> None:
     with ui.case("NotebookLM", "show the add-source box; add and 2-way sync report why", NO):
         ui.click("#btnNlmToggleAddSource")
         ui.shown("#nlmAddSourceBox")
+        stub(
+            ui,
+            "**/api/host/folders**",
+            {
+                "path": "/home/me",
+                "parent": "",
+                "git": False,
+                "folders": [{"name": "refs", "path": "/home/me/refs", "git": False}],
+                "files": [{"name": "a.pdf", "path": "/home/me/a.pdf"}],
+            },
+        )
+        ui.click("#btnNlmBrowse")
+        ui.click('#nlmBrowser button:has-text("refs")')
+        ui.click('#nlmBrowser button:has-text("a.pdf")')
+        ui.gone("#nlmBrowser")
+        ui.true("document.getElementById('nlmManualSourceInput').value === '/home/me/a.pdf'")
+        ui.page.unroute("**/api/host/folders**")
         ui.fill("#nlmManualSourceInput", "https://example.invalid/a.pdf")
         ui.click("#btnNlmPushSource")
         ui.api("POST", "/api/notebooklm/sync-sources", None, 40)
@@ -2211,6 +2279,17 @@ def tickets(ui: UI, paths: Paths) -> None:
         ui.click("#btnTicketFromSelection")
         ui.toast("Select the LaTeX lines first")
     tab(ui, "Issues")
+    with ui.case("Issues", "Browse… picks the target among the files of the paper"):
+        ui.click(ui.on("showIssueForm()"))
+        ui.click("#btnIssueBrowse")
+        ui.fill("#issueTargetFilter", "intro")
+        ui.page.locator("#issueTargetFilter").press("Enter")
+        ui.click('#issueTargetList button:has-text("sections/intro.tex")')
+        ui.gone("#issueTargetPicker")
+        ui.true("document.getElementById('issueFormTarget').value === 'sections/intro.tex'")
+        ui.click("#btnIssueBrowse")
+        ui.click("#btnIssueBrowse")
+        ui.gone("#issueTargetPicker")
     with ui.case("Issues", "create a ticket"):
         ui.click(ui.on("showIssueForm()"))
         ui.fill("#issueFormSource", "reviewer 1")
