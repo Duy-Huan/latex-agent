@@ -94,6 +94,7 @@ Shell layout (`index.html`, every identifier prefixed `layout`): the left bar `#
 | | `tests/qa/`, `tests/evals/` | Test matrix that measures coverage by running things (CLI, HTTP/MCP, Playwright) and agent evals with coder_eval; CI: `test-matrix`, `agent-evals` |
 | Projects | `registry.py` | This machine's project list |
 | | `links.py` | Pick and lock the Overleaf project and notebook |
+| | `remotes.py` | New Project's optional remotes (`lgit new`, `lgit remotes`, `/api/remotes/options`, `/api/projects/{name}/remotes`): create or pick GitHub, Overleaf, NotebookLM only on the author's confirmation, first sync, lock; repository visibility read live from GitHub, public to private only. No MCP tool |
 | | `repo_layout.py` | Create and check the standard directory tree |
 | | `language.py` | The paper's writing language (`en`, `vi`): the rule agents are given, the Vietnamese LaTeX packages |
 | Accounts | `auth_manager.py` | Sign in to GitHub (through `gh`) and Overleaf; NotebookLM status |
@@ -112,7 +113,7 @@ Shell layout (`index.html`, every identifier prefixed `layout`): the left bar `#
 | | `notebooklm_bridge.py` | Cited question answering, source sync |
 | | `plugins.py` | Choose the plugin version in use, update from PyPI / GitHub |
 | | `sysinfo.py` | Version information for `lgit info` and `GET /api/system/info` |
-| | `scaffold.py`, `zip_import.py`, `templates/` | Set up a new paper (`lgit new`, `/api/projects/new`, `/api/projects/new-zip`) from a template, an Overleaf project or a ZIP |
+| | `scaffold.py`, `zip_import.py`, `templates/` | Set up a new paper (`lgit new`, `/api/projects/new`, `/api/projects/new-zip`) from a template, an Overleaf project, a GitHub repository or a ZIP |
 | Help | `help.py`, `guide.py` | What each command and skill does (`lgit help`, `/api/help`); `docs/USER_GUIDE.md` by section (`lgit guide`, `/api/guide`) |
 | VS Code tab | `vscode_server.py`, `cli_vscode.py`, `web/vscode_routes.py` | Install, start and reverse-proxy code-server with LaTeX Workshop |
 | | `issues.py` | Revision Tickets: files, statuses, conflict lock, rebuttal export |

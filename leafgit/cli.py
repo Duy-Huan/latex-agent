@@ -23,7 +23,7 @@ from typer.core import TyperGroup
 
 from leafgit.cli_conflicts import conflicts_app, resolve_cmd
 from leafgit.cli_issues import issue_app
-from leafgit.cli_new import new_cmd
+from leafgit.cli_new import new_cmd, remotes_app
 from leafgit.cli_vscode import vscode_app
 from leafgit.compiler import LatexCompiler
 from leafgit.event_bus import EventBus, SyncEvent
@@ -74,6 +74,7 @@ def _root_options(
 
 
 app.command("new")(new_cmd)
+app.add_typer(remotes_app, name="remotes")
 plugin_app = typer.Typer(help="The overleaf and notebooklm tools: versions and updates.")
 app.add_typer(plugin_app, name="plugin")
 git_app = typer.Typer(help="Commit the paper and push it to GitHub.", no_args_is_help=True)

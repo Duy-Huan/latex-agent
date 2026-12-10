@@ -236,7 +236,7 @@ lgit issue approve REV-001                   # or: reject REV-001 --note "..." (
 lgit issue export-rebuttal --with-latexdiff <base commit>
 ```
 
-`lgit new` sets up Git (`main` plus a `dev` work branch), the standard layout and, unless `--no-memory`, `.agents/` (memory, skills, tickets), which never goes to Overleaf. It never creates or links an Overleaf project: run `lgit link overleaf` yourself. Agents may take a ticket as far as `needs_review`; only you approve it. That is a workflow rule, not a security barrier: an agent with a terminal can still edit the files.
+`lgit new` sets up Git (`main` plus a `dev` work branch), the standard layout and, unless `--no-memory`, `.agents/` (memory, skills, tickets), which never goes to Overleaf. GitHub, Overleaf and NotebookLM are optional: create or pick each one (`--github`, `--overleaf`, `--notebooklm`, or plain `lgit new` to be guided); nothing is created without your confirmation, and a new GitHub repository is public unless you choose otherwise. Agents may take a ticket as far as `needs_review`; only you approve it. That is a workflow rule, not a security barrier: an agent with a terminal can still edit the files.
 
 ## Work on Your Home PC From a Laptop (SSH)
 

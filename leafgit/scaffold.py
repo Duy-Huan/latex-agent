@@ -1,7 +1,7 @@
 """`lgit new`: a new paper repository from a template or an existing Overleaf project.
 
 Templates are data files: the user's own in <config>/templates/<name>/ come before the
-built-in ones. LeafGit never creates an Overleaf project and does not link one here.
+built-in ones. Nothing is created or linked on a service here (see leafgit/remotes.py).
 """
 
 from __future__ import annotations
@@ -15,6 +15,7 @@ from typing import IO, Any
 
 from leafgit.fsutil import atomic_write_bytes
 from leafgit.git_ops import GitError, GitManager
+from leafgit.github_repo import run_gh
 from leafgit.language import add_vietnamese_packages
 from leafgit.links import choices
 from leafgit.overleaf_wrapper import DATA_DIR, OverleafClient, OverleafError
@@ -25,7 +26,9 @@ from leafgit.registry import (
     RegistryError,
     register_repo,
 )
+from leafgit.remotes import check_slug, save_baseline
 from leafgit.repo_layout import RepoLayoutError, init_layout
+from leafgit.sync_engine import compute_file_hashes
 from leafgit.template_info import SPEC_FILE, InfoError, PaperInfo, fill, read_spec
 from leafgit.zip_import import unpack_template
 
@@ -70,6 +73,7 @@ def create_project(
     save_template: str | None = None,
     language: str = "en",
     info: PaperInfo | None = None,
+    github_repo: str | None = None,
 ) -> dict[str, Any]:
     """Create <parent>/<name>, commit it on main, switch to dev, register and activate it.
 
@@ -77,8 +81,10 @@ def create_project(
     what was left out, and save_template keeps the rest as a user template. `info` is what the
     author typed for the template's form; what it leaves out keeps the template's own text.
     """
-    if sum(map(bool, (template, overleaf_id, zip_file))) > 1:
-        raise ScaffoldError("Give only one of a template, an Overleaf project or a ZIP file.")
+    if sum(map(bool, (template, overleaf_id, zip_file, github_repo))) > 1:
+        raise ScaffoldError(
+            "Give only one of a template, an Overleaf project, a GitHub repository or a ZIP file."
+        )
     if save_template and not zip_file:
         raise ScaffoldError("Only an imported ZIP file can be saved as a template.")
     try:
@@ -105,7 +111,7 @@ def create_project(
                     raise ScaffoldError(
                         "No .tex file at the top of the ZIP file has \\documentclass."
                     )
-            elif not overleaf_id:
+            elif not overleaf_id and not github_repo:
                 wanted = template or DEFAULT_TEMPLATE
                 found = _templates(config_dir)
                 if wanted not in found:
@@ -113,6 +119,8 @@ def create_project(
                         f"No template '{wanted}'. Available: {', '.join(sorted(found))}."
                     )
                 source = found[wanted][1]
+            if github_repo:
+                check_slug(github_repo)
             client = OverleafClient()
             if overleaf_id and overleaf_id not in {
                 c["id"] for c in choices(registry, "overleaf", client)
@@ -128,7 +136,15 @@ def create_project(
                     kept = True
                     shutil.copytree(source, saved, dirs_exist_ok=True)
                 done: dict[str, Any] = _fill(
-                    registry, target, source, overleaf_id, client, memory, language, info
+                    registry,
+                    target,
+                    source,
+                    overleaf_id,
+                    client,
+                    memory,
+                    language,
+                    info,
+                    github_repo,
                 )
             except BaseException:
                 _remove(target, keep_folder=existed)
@@ -136,6 +152,7 @@ def create_project(
                     shutil.rmtree(saved, ignore_errors=True)
                 raise
             return {**done, "skipped": skipped} if zip_file else done
+    # ValueError covers a refused GitHub name (RemoteError).
     except (OSError, ValueError, GitError, OverleafError, RegistryError, RepoLayoutError) as exc:
         raise ScaffoldError(str(exc)) from exc
 
@@ -149,15 +166,23 @@ def _fill(
     memory: bool,
     language: str,
     info: PaperInfo | None,
+    github_repo: str | None,
 ) -> dict[str, str]:
     name = target.name
     git = GitManager(target)
-    git._run(["init", "-b", "main"])
     engine: LatexEngine = "pdflatex"
-    if source is None:
+    baseline: dict[str, str] = {}
+    if github_repo:
+        _clone(git, github_repo)
+    else:
+        git._run(["init", "-b", "main"])
+    if github_repo:
+        pass
+    elif source is None:
         # Into an empty folder and without mirroring, so nothing can be deleted.
         if not client.pull(str(overleaf_id), target, mirror=False):
             raise ScaffoldError("The Overleaf project has no files.")
+        baseline = compute_file_hashes(target)
     else:
         shutil.copytree(
             source, target, dirs_exist_ok=True, ignore=shutil.ignore_patterns(".git", SPEC_FILE)
@@ -179,16 +204,32 @@ def _fill(
         (target / rel).mkdir(parents=True, exist_ok=True)
     if memory:
         _add_memory(target, name)
-    git.commit("chore: new paper project")
-    git.create_branch("dev")
+    if github_repo:
+        git.commit("chore: LeafGit layout")
+    else:
+        git.commit("chore: new paper project")
+        git.create_branch("dev")
     register_repo(registry, target, name)
     try:
         registry.update_project(name, main_tex=main_tex, language=language, engine=engine)
         registry.set_active(name)
+        if overleaf_id:
+            save_baseline(target, overleaf_id, baseline)
     except BaseException:
         registry.remove_project(name)
         raise
     return {"name": name, "path": str(target), "branch": "dev"}
+
+
+def _clone(git: GitManager, slug: str) -> None:
+    """The files of an existing GitHub repository, into the new empty folder."""
+    run_gh(["repo", "clone", slug, str(git.repo_path)])
+    if git.run_raw(["rev-parse", "--verify", "--quiet", "HEAD"]).returncode != 0:
+        raise ScaffoldError(f"{slug} has no files yet: start from a template instead.")
+    # Their default branch stays as it is: LeafGit's files go on the work branch. Switch now,
+    # before anything is written that their `dev` might also hold.
+    if git.run_raw(["checkout", "dev"]).returncode != 0:
+        git.create_branch("dev")
 
 
 def _new_template(config_dir: Path, name: str) -> Path:

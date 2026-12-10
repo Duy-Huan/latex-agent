@@ -10,7 +10,7 @@ LeafGit (`lgit`, also installed as `leafgit`) is a tool for writing LaTeX papers
 
 **Who it is for.** Students, researchers and authors who write in LaTeX on Linux (Fedora in a Toolbx, Debian or Ubuntu), macOS or Windows (through WSL2), want to keep working with co-authors on Overleaf, and want Git history and AI help.
 
-**What it is not.** LeafGit never creates an Overleaf project or a NotebookLM notebook: you create them and pick them. It uses unofficial tools to reach Overleaf and NotebookLM; when those break, writing, compiling and Git keep working. A Toolbx is not a sandbox: LeafGit, its web terminal and the agents have the rights of your user.
+**What it is not.** LeafGit creates nothing on GitHub, Overleaf or NotebookLM unless you ask for it (a tick in the Web IDE, a confirmation in a terminal), and never deletes anything there. It uses unofficial tools to reach Overleaf and NotebookLM; when those break, writing, compiling and Git keep working. A Toolbx is not a sandbox: LeafGit, its web terminal and the agents have the rights of your user.
 
 ## Install
 
@@ -144,7 +144,7 @@ A project is a Git repository registered with LeafGit.
 Use **+ New Project** in the header, or:
 
 ```bash
-lgit new NAME (--template article|ieee|thesis | --from-zip FILE | --from-overleaf ID)
+lgit new NAME [--template article|ieee|thesis | --from-zip FILE | --from-overleaf ID]
               [--parent FOLDER] [--language en|vi] [--no-memory] [--save-template NAME]
 ```
 
@@ -154,6 +154,24 @@ lgit new NAME (--template article|ieee|thesis | --from-zip FILE | --from-overlea
 - **From Overleaf:** copies a project that is already in your account. It does not link it; afterwards run `lgit link overleaf ID -p NAME`.
 - The first commit is on `main` and you work on `dev`. With agent memory (the default) the paper also gets `AGENTS.md` and `.agents/`.
 - **Where** chooses this computer or a connected server, and **Browse…** picks the folder. Every path field in the interface has a Browse button.
+
+### GitHub, Overleaf and NotebookLM for a new paper
+
+**+ New Project** and `lgit new` ask about each service on its own: none, create one, or use one you have. Any combination works, with a template or a ZIP. A service you are not signed in to is switched off, and says why.
+
+```bash
+lgit new                                  # guided: asks everything
+lgit new my-paper -t article --github create --overleaf create
+lgit new my-paper --overleaf PROJECT_ID --github owner/name --notebooklm create
+lgit remotes -p my-paper                  # what happened, and who can read the repository
+lgit remotes -p my-paper --retry          # run what did not finish
+```
+
+- Each service is synced the first time and then locked. Without a template or ZIP, the paper starts from the files of the repository or Overleaf project you picked.
+- Content that differs is never overwritten: it goes to **Resolve conflicts** (or `lgit resolve`), then retry the step. An Overleaf project that LeafGit has just created takes your paper.
+- A failed step keeps what was already made and can be retried alone.
+- **A new GitHub repository is public by default.** Anyone can read all of it, including unpublished text, `.paper_materials` and `others/`, and a double-blind venue may treat that as revealing the authors. Choose private (`--private`) or, for an organization's repository, internal (`--visibility internal`). An existing repository keeps its visibility.
+- The **Git & Sync** page shows who can read the repository, as GitHub says now. **Make private…** (or `lgit remotes visibility private`) turns a public one private; forks, clones and cached copies made while it was public are not removed. LeafGit never makes a repository public that way.
 
 ### Open a paper you have
 
@@ -529,7 +547,8 @@ Every command accepts `--help`. `-p NAME` chooses the paper; without it, the att
 | `lgit auth overleaf [--cookie]` | Overleaf sign-in |
 | `lgit auth notebooklm` | NotebookLM sign-in |
 | `lgit login --cookie C` | Sign `overleaf-cli` in with a cookie |
-| `lgit new NAME` | Create a paper (`--template`, `--from-zip`, `--from-overleaf`, `--parent`, `--language`, `--with-memory/--no-memory`, `--save-template`) |
+| `lgit new NAME` | Create a paper (`--template`, `--from-zip`, `--from-overleaf`, `--parent`, `--language`, `--with-memory/--no-memory`, `--save-template`, `--github`, `--overleaf`, `--notebooklm`, `--visibility`, `--private`, `--interactive`) |
+| `lgit remotes` | Create or pick a paper's remotes (`-p`, `--github`, `--overleaf`, `--notebooklm`, `--visibility`, `--private`, `--retry`); `lgit remotes visibility [private]` |
 | `lgit register [PATH]` | Register a repository (`--name`, `--overleaf-id`) |
 | `lgit unregister [PATH]` | Forget it |
 | `lgit bootstrap URL` | Clone and register |

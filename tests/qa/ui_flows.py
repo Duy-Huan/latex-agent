@@ -167,12 +167,42 @@ def new_project(ui: UI, paths: Paths) -> None:
             open_form()
             close()
             ui.gone("#newProjectModal")
-    with ui.case("New project", "an Overleaf ID disables the template choice"):
+
+    def choose(selector: str, value: str) -> None:
+        ui.page.locator(selector).select_option(value, timeout=15000)
+
+    def accounts_checked() -> None:
+        ui.true("!document.getElementById('npMode-github').disabled", 30)
+
+    with ui.case("New project", "an existing project offers its own files; why one is off"):
         open_form()
-        ui.fill("#npOverleaf", "abc")
-        ui.true("document.getElementById('npTemplate').disabled")
-        ui.fill("#npOverleaf", "")
-        ui.true("!document.getElementById('npTemplate').disabled")
+        accounts_checked()
+        ui.true("document.getElementById('npMode-notebooklm').disabled")
+        ui.has("#npWhy-notebooklm", "not signed in")
+        choose("#npMode-overleaf", "existing")
+        ui.shown("#npPick-overleaf")
+        ui.true("document.getElementById('npTemplate').value === ''")
+        choose("#npMode-overleaf", "none")
+        ui.true("document.getElementById('npTemplate').value !== ''")
+    with ui.case("New project", "a new repository is public unless chosen; a tick is needed", NO):
+        choose("#npMode-github", "create")
+        ui.fill("#npName", "online")
+        ui.has("#npConfirmText", "PUBLIC repository: anyone can read it")
+        ui.has("#npPublicWarn", "Double-blind")
+        ui.shown("#npPublicWarn")
+        choose("#npVisibility", "private")
+        ui.gone("#npPublicWarn")
+        ui.has("#npConfirmText", "a private GitHub repository (online)")
+        choose("#npVisibility", "internal")
+        ui.true("!document.getElementById('npName-github').checkValidity()")
+        ui.fill("#npName-github", "lab/online")
+        ui.true("document.getElementById('npName-github').checkValidity()")
+        ui.fill("#npName-github", "")
+        choose("#npVisibility", "private")
+        ui.click("#npCreate")  # not ticked: the browser keeps the form
+        ui.shown("#newProjectModal")
+        ui.true("!document.getElementById('npConfirm').validity.valid")
+        choose("#npMode-github", "none")  # the next case uses this dialog
     with ui.case("New project", "a folder with files is refused", NO):
         ui.fill("#npName", "matrix")
         ui.fill("#npParent", str(paths["papers"]))
@@ -211,7 +241,6 @@ def new_project(ui: UI, paths: Paths) -> None:
     with ui.case("New project", "a ZIP switches the other sources off, Clear brings them back"):
         ui.page.locator("#npZip").set_input_files(upload)
         ui.true("document.getElementById('npTemplate').disabled")
-        ui.true("document.getElementById('npOverleaf').disabled")
         ui.click("#npSaveTemplate")
         ui.true("document.getElementById('npTemplateName').value === 'My-Conf'")
         ui.click("#npZipClear")
@@ -227,6 +256,54 @@ def new_project(ui: UI, paths: Paths) -> None:
         ui.has("#npNoticeText", "conf/CLAUDE.md")
         ui.click('#npNotice button:has-text("Close")')
         ui.gone("#npNotice")
+    ui.home()
+    refuse = paths["base"] / "overleaf" / "no-create"
+    with ui.case("New project", "GitHub and Overleaf; a failed step is retried alone"):
+        refuse.touch()
+        open_form()
+        accounts_checked()
+        ui.fill("#npName", "online-ui")
+        ui.fill("#npParent", str(paths["papers"]))
+        choose("#npMode-github", "create")
+        choose("#npMode-overleaf", "create")
+        ui.click("#npConfirm")
+        ui.click("#npCreate")
+        ui.has('#npRemoteList [data-step="github"]', "done", 60)
+        ui.has('#npRemoteList [data-step="overleaf"]', "failed", 60)
+        refuse.unlink()
+        ui.click('#npRemoteList [data-step="overleaf"] button:has-text("Retry")')
+        ui.has('#npRemoteList [data-step="overleaf"]', "done", 60)
+        ui.click('#npRemotePanel button:has-text("Close")')
+        ui.gone("#npRemotePanel")
+    with ui.case("New project", "the repository shows as public, follows GitHub, goes private"):
+        seen = paths["base"] / "github" / "matrix" / "online-ui.git" / "visibility"
+        ui.click("#tabBtnSync")
+        ui.has("#repoVisibility", "⚠ public", 30)
+        seen.write_text("--private")  # changed on github.com
+        ui.click("#repoRefresh")
+        ui.has("#repoVisibility", "private", 30)
+        ui.gone("#repoMakePrivate")
+        seen.write_text("--public")
+        ui.click("#repoRefresh")
+        ui.click("#repoMakePrivate")  # the harness accepts the confirmation
+        ui.api("POST", "/api/projects/online-ui/visibility/private", 200, timeout=30)
+        ui.has("#repoVisibility", "private", 30)
+    ui.home()
+    with ui.case("New project", "an existing project that differs goes to the resolver"):
+        open_form()
+        accounts_checked()
+        ui.fill("#npName", "differs-ui")
+        ui.fill("#npParent", str(paths["papers"]))
+        choose("#npMode-overleaf", "existing")
+        choose("#npPick-overleaf", OTHER_ID)
+        choose("#npTemplate", "article")
+        ui.click("#npCreate")
+        ui.has('#npRemoteList [data-step="overleaf"]', "conflict", 60)
+        ui.click('#npRemoteList button:has-text("Resolve conflicts")')
+        ui.shown("#conflictModal")
+        ui.click("#cfCancel")
+        ui.gone("#conflictModal")
+        ui.click('#npRemotePanel button:has-text("Close")')
     ui.home()
     ui.click("#btnProjectPicker")
     ui.click('#projectPickerList button:has-text("matrix")')

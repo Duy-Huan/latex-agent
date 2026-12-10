@@ -186,6 +186,26 @@ def cases(api: Api, paper: Path) -> None:
     bad = {"file": ("t.zip", b"not a zip", "application/zip")}
     g("POST", "/api/projects/new-zip", NO, data={**form, "name": "x3"}, files=bad)
     g("DELETE", "/api/projects/from-zip")
+    # Online remotes (fake GitHub and Overleaf; NotebookLM signed out: the step fails)
+    g("GET", "/api/remotes/options")
+    steps = "/api/projects/from-api/remotes"
+    g("POST", f"{steps}/github", NO, json={"mode": "create"})  # not ticked
+    ticked = {"mode": "create", "confirm": True}
+    g("POST", f"{steps}/github", json={**ticked, "visibility": "private"})
+    g("POST", f"{steps}/overleaf", json=ticked)
+    g("POST", f"{steps}/notebooklm", json=ticked, name="remotes: NotebookLM signed out")
+    g("GET", steps)
+    seen = "/api/projects/from-api/visibility"
+    g("GET", f"{seen}?refresh=1")
+    g("POST", f"{seen}/private", NO, json={})
+    g("POST", f"{seen}/private", NO, json={"confirm": True})  # it is private already
+    g("GET", "/api/projects/ghost/visibility", NO)
+    g("GET", "/api/projects/ghost/remotes", NO)
+    ghost = {"mode": "existing", "value": "matrix/x"}
+    g("POST", "/api/projects/ghost/remotes/github", NO, json=ghost)
+    cloned = {"name": "from-gh", "parent": str(base / "papers"), "github_repo": "matrix/from-api"}
+    g("POST", "/api/projects/new", json=cloned)
+    g("DELETE", "/api/projects/from-gh")
     g("POST", "/api/projects/matrix/activate")
     g("DELETE", "/api/projects/from-api")
     g("DELETE", "/api/projects/ghost", NO)
