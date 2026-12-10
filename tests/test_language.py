@@ -96,3 +96,8 @@ def test_api_and_new_project(papers: ProjectRegistry, config_dir: Path, tmp_path
     create_project("bai-bao", tmp_path, config_dir, language="vi")
     assert ProjectRegistry(config_dir).get_project("bai-bao").language == "vi"
     assert has_vietnamese_setup(tmp_path / "bai-bao", "main.tex")
+
+
+def test_new_refuses_another_language(papers: ProjectRegistry) -> None:
+    done = CliRunner().invoke(app, ["new", "x", "--template", "article", "--language", "fr"])
+    assert done.exit_code == 1 and "'en' or 'vi'" in done.output

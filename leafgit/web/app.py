@@ -932,7 +932,11 @@ def create_app(config_dir: Path | None = None, auth_token: str | None = None) ->
 
     @fastapi_app.post("/api/ai/suggest")
     def ai_suggest(req: AiSuggestRequest) -> dict[str, str]:
-        return suggester.suggest(req.provider, req.model, req.before, req.after)
+        try:
+            language = _registry().get_project(None).language
+        except RegistryError:
+            language = "en"
+        return suggester.suggest(req.provider, req.model, req.before, req.after, language)
 
     @fastapi_app.post("/api/ai/suggest/cancel")
     def ai_suggest_cancel() -> dict[str, bool]:

@@ -215,3 +215,9 @@ def test_completions_know_the_papers_commands_and_files(
     )
     monkeypatch.setattr(latex_tools, "MAX_LISTED", 1)
     assert len(latex_tools._project_files(tmp_path)) == 1
+
+
+def test_the_papers_language_is_asked_for() -> None:
+    from leafgit.ai_suggest import prompt_for
+
+    assert "written in Vietnamese" in prompt_for("a", "", "vi")
