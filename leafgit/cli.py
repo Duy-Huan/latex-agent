@@ -234,6 +234,42 @@ def project_list() -> None:
     console.print(table)
 
 
+@project_app.command("config")
+def project_config(
+    project: str | None = typer.Option(None, "--project", "-p", help="Target project name."),
+    apply: bool = typer.Option(False, "--apply", help="Use what the repository says here."),
+    keep: bool = typer.Option(False, "--keep", help="Write this computer's settings instead."),
+) -> None:
+    """Compare `.config/leafgit.yaml` (from GitHub) with this computer."""
+    from leafgit import manifest
+
+    proj = _get_project(project)
+    if apply and keep:
+        console.print("Error: give --apply or --keep, not both.")
+        raise typer.Exit(code=1)
+    with _cli_errors(manifest.ManifestError, OverleafError, RegistryError, ValueError):
+        found = manifest.differences(proj)
+        if not found:
+            console.print("This computer matches the repository's settings.")
+            return
+        for item in found:
+            line = f"{item['label']}: the repository says {item['repo']!r}, here {item['here']!r}"
+            console.print(line, markup=False, soft_wrap=True)
+        if not apply and not keep:
+            console.print("Choose with --apply or --keep.")
+            return
+        _require_person()
+        what = "Use the repository's settings here?" if apply else "Overwrite them with yours?"
+        if not typer.confirm(what, default=False):
+            raise typer.Exit(code=1)
+        if apply:
+            manifest.apply(ProjectRegistry(), proj.name)
+            console.print("Applied.")
+        else:
+            manifest.keep_mine(ProjectRegistry(), proj.name)
+            console.print("Kept this computer's settings and committed them.")
+
+
 @project_app.command("use")
 def project_use(name: str = typer.Argument(..., help="Project name to activate.")) -> None:
     """Switch the active project."""

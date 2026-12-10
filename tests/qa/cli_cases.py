@@ -173,6 +173,7 @@ def run_matrix(base: Path) -> list[Result]:
     c("project list", [], says="second")
     c("project use", ["matrix"])
     c("project use", ["ghost"], NO, "not found")
+    c("project config", [], says="matches")
     c("ps", ["--json"], says="matrix")
     c("status", [], says="main")
     c("config", [], says="")

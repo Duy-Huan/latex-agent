@@ -324,6 +324,8 @@ GitHub is the copy both computers work from; Overleaf gets what you sync, and yo
 
 Nothing is overwritten: uncommitted work is committed first, a push that is behind is refused, and when both sides changed the same lines you pick the version (see Conflicts). The last synced Overleaf state travels with the repository, so the second computer does not take deleted files back or ask about edits it only had not seen.
 
+Each paper carries `.config/leafgit.yaml` (name, main document, engine, writing language, the Overleaf project and notebook; no token or path). On the second computer create the project **From GitHub**; Git & Sync then shows where the file differs and you choose **Use the repository's** or **Keep mine** (`lgit project config --apply` or `--keep`). Nothing changes without that choice, and a link to a project your account does not have is refused.
+
 ## Conflicts
 
 A conflict means your version and Overleaf's (or GitHub's) differ in the same place. Nothing is merged until you choose.

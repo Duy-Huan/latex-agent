@@ -18,6 +18,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any, Literal, get_args
 
+from leafgit import manifest
 from leafgit.auth_manager import AuthManager
 from leafgit.event_bus import FileLock
 from leafgit.fsutil import atomic_write_text
@@ -325,6 +326,9 @@ def _github(
             keep(attempted=True)
             slug = _create_repository(proj, entry, tried, user)
         keep(id=slug)
+    # So another computer that clones the paper knows its settings and links.
+    if not (proj.path / manifest.MANIFEST).exists():
+        manifest.record(proj)
     if not _origin(git):
         git._run(["remote", "add", "origin", f"https://github.com/{slug}.git"])
     elif repo_slug(proj.path).lower() != slug.lower():

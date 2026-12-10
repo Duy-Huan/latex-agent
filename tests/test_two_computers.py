@@ -8,6 +8,7 @@ import pytest
 from fastapi.testclient import TestClient
 from typer.testing import CliRunner
 
+from leafgit import manifest
 from leafgit.cli import app
 from leafgit.event_bus import EventBus
 from leafgit.git_ops import GitError
@@ -205,3 +206,47 @@ def test_web_and_cli_pull(
     (repo / "old.tex").write_text("mine\n", encoding="utf-8")
     done = CliRunner().invoke(app, ["git", "pull", "-p", "p"])
     assert done.exit_code == 1 and "old.tex" in done.output
+
+
+def test_the_repository_says_which_settings_it_wants(
+    first: tuple[Overleaf, Path, Path], config_dir: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    overleaf, repo, bare = first
+    registry = ProjectRegistry(config_dir)
+    registry.add_project("p", repo, "local_only")
+    manifest.record(registry.get_project("p"))
+    client = TestClient(create_app(config_dir))
+    assert client.get("/api/project/config").json() == {"differences": [], "error": ""}
+    run = CliRunner()
+    assert "matches" in run.invoke(app, ["project", "config", "-p", "p"]).output
+
+    registry.update_project("p", language="vi")  # this computer now disagrees with the file
+    found = client.get("/api/project/config").json()["differences"]
+    assert [d["field"] for d in found] == ["language"]
+    shown = run.invoke(app, ["project", "config", "-p", "p"])
+    assert "--apply or --keep" in shown.output
+    both = run.invoke(app, ["project", "config", "-p", "p", "--apply", "--keep"])
+    assert both.exit_code == 1
+    refused = run.invoke(app, ["project", "config", "-p", "p", "--apply"])
+    assert refused.exit_code == 1 and "terminal" in refused.output  # an agent cannot choose
+
+    monkeypatch.setattr("leafgit.cli._require_person", lambda: None)
+    no = run.invoke(app, ["project", "config", "-p", "p", "--apply"], input="n\n")
+    assert no.exit_code == 1 and registry.get_project("p").language == "vi"
+    yes = run.invoke(app, ["project", "config", "-p", "p", "--apply"], input="y\n")
+    assert "Applied" in yes.output
+    assert ProjectRegistry(config_dir).get_project("p").language == "en"
+
+    ProjectRegistry(config_dir).update_project("p", language="vi")
+    kept = run.invoke(app, ["project", "config", "-p", "p", "--keep"], input="y\n")
+    assert "Kept" in kept.output and manifest.differences(registry.get_project("p")) == []
+
+    ProjectRegistry(config_dir).update_project("p", language="en")
+    assert client.post("/api/project/config", json={"action": "apply"}).json()["differences"] == []
+    ProjectRegistry(config_dir).update_project("p", language="en")
+    assert client.post("/api/project/config", json={"action": "keep"}).status_code == 200
+
+    (repo / manifest.MANIFEST).write_text("name: [", encoding="utf-8")
+    assert client.get("/api/project/config").json()["error"]
+    (repo / manifest.MANIFEST).unlink()
+    assert client.post("/api/project/config", json={"action": "apply"}).status_code == 400

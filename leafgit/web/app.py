@@ -81,6 +81,10 @@ class TikzRenderRequest(BaseModel):
     dpi: int = 150
 
 
+class ProjectConfigRequest(BaseModel):
+    action: Literal["apply", "keep"]
+
+
 class GitCommitRequest(BaseModel):
     message: str
     push: bool = False
@@ -1071,6 +1075,31 @@ def create_app(config_dir: Path | None = None, auth_token: str | None = None) ->
             )
         )
         return result
+
+    @fastapi_app.get("/api/project/config")
+    def project_config_diff() -> dict[str, Any]:
+        """Where `.config/leafgit.yaml`, as pulled from GitHub, differs from this computer."""
+        from leafgit import manifest
+
+        try:
+            return {"differences": manifest.differences(_active_project()), "error": ""}
+        except manifest.ManifestError as exc:
+            return {"differences": [], "error": str(exc)}
+
+    @fastapi_app.post("/api/project/config")
+    def project_config_choose(req: ProjectConfigRequest) -> dict[str, Any]:
+        """The author's choice; there is no MCP tool for it."""
+        from leafgit import manifest
+
+        proj = _active_project()
+        try:
+            if req.action == "apply":
+                manifest.apply(_registry(), proj.name, OverleafClient())
+            else:
+                manifest.keep_mine(_registry(), proj.name)
+        except (manifest.ManifestError, RegistryError, ValueError) as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        return {"differences": manifest.differences(_active_project())}
 
     @fastapi_app.post("/api/git/fetch")
     def git_fetch() -> dict[str, Any]:
