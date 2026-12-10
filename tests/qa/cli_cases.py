@@ -188,6 +188,13 @@ def run_matrix(base: Path) -> list[Result]:
     # Writing
     c("compile", ["--clean"], says="Compiled")
     c("compile", ["--highlight"], says="Compiled")
+    c("template list", [], says="built-in")
+    c("template add", ["from-ol", "--from-overleaf", OL_ID], says="Added")
+    c("template add", ["from-ol", "--from-overleaf", OL_ID], NO, "already")
+    c("template add", ["article", "--from-overleaf", OL_ID], NO, "built-in")
+    c("template remove", ["from-ol"], NO, "terminal")
+    c("template remove", ["from-ol"], says="Removed", answer="y")
+    c("template remove", ["article"], NO, "no template", answer="y")
     c("latex spell", [], says="misspelt")
     c("latex spell", ["--add", "beamforming"], says="Added")
     c("latex spell", ["ghost.tex"], NO, "not found")

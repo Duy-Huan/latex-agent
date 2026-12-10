@@ -16,7 +16,7 @@ import threading
 from collections.abc import AsyncIterator, Callable, Coroutine, Mapping
 from pathlib import Path
 from typing import Any, Literal
-from urllib.parse import urlsplit
+from urllib.parse import quote, urlsplit
 
 from fastapi import FastAPI, File, HTTPException, Query, Request, UploadFile, WebSocket
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse
@@ -1046,14 +1046,21 @@ def create_app(config_dir: Path | None = None, auth_token: str | None = None) ->
         )
 
     @fastapi_app.get("/api/pdf")
-    def get_pdf() -> FileResponse:
+    def get_pdf() -> Response:
         proj = _active_project()
         from leafgit.compiler import pdf_path_for
 
         pdf_path = pdf_path_for(proj.path, proj.main_tex)
         if not pdf_path.exists():
             raise HTTPException(status_code=404, detail="Compiled PDF not found. Compile first.")
-        return FileResponse(pdf_path, media_type="application/pdf", filename=pdf_path.name)
+        # Read in one go: a compile may be rewriting the file, and a length announced before
+        # reading would no longer fit what is sent.
+        disposition = f"attachment; filename*=utf-8''{quote(pdf_path.name)}"
+        return Response(
+            pdf_path.read_bytes(),
+            media_type="application/pdf",
+            headers={"Content-Disposition": disposition},
+        )
 
     @fastapi_app.get("/api/git/status")
     def git_status() -> dict[str, Any]:

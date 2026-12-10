@@ -25,6 +25,7 @@ from leafgit.cli_account import account_app
 from leafgit.cli_conflicts import conflicts_app, resolve_cmd
 from leafgit.cli_issues import issue_app
 from leafgit.cli_new import new_cmd, remotes_app
+from leafgit.cli_templates import templates_app
 from leafgit.cli_versions import versions_app
 from leafgit.cli_vscode import vscode_app
 from leafgit.compiler import LatexCompiler
@@ -83,6 +84,7 @@ git_app = typer.Typer(help="Commit the paper and push it to GitHub.", no_args_is
 app.add_typer(git_app, name="git")
 app.add_typer(versions_app, name="version")
 app.add_typer(account_app, name="account")
+app.add_typer(templates_app, name="template")
 project_app = typer.Typer(help="Manage registered local LaTeX paper repositories.")
 app.add_typer(project_app, name="project")
 

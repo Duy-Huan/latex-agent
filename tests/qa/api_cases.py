@@ -277,6 +277,11 @@ def cases(api: Api, paper: Path) -> None:
     g("POST", "/api/spelling/words", json={"word": "reciever"})
     g("POST", "/api/spelling/words", NO, json={"word": "two words"})
     g("GET", "/api/project/language?project=ghost", NO)
+    form = {"name": "from-ol", "overleaf_id": OL_ID}
+    g("POST", "/api/templates", data=form)
+    g("POST", "/api/templates", NO, data=form)
+    g("DELETE", "/api/templates/from-ol")
+    g("DELETE", "/api/templates/article", NO)
     g("GET", "/api/compile/options")
     g("POST", "/api/compile/options", json={"highlight": True})
     g("POST", "/api/compile", json={})

@@ -517,6 +517,7 @@ def editor_and_pdf(ui: UI, paths: Paths) -> None:
             "window.cmView.dispatch({changes: {from: getEditorValue().indexOf('\\\\end{document}'), insert: 'We built a reciever.\\n'}, userEvent: 'input.type'})"
         )
         ui.shown(".cm-lintRange.cm-spell", 20)
+        ui.page.wait_for_timeout(2000)  # a check still running would close the tooltip
         ui.page.locator(".cm-lintRange.cm-spell").first.hover()
         ui.click(".cm-tooltip button:has-text('receiver')")
         ui.true("getEditorValue().includes('We built a receiver.')")
@@ -1689,6 +1690,47 @@ def versions_and_account(ui: UI, paths: Paths) -> None:
     with ui.case("Accounts", "stop using the account"):
         ui.click("#btnAccountOff")
         ui.has("#accountBadge", "Not set up")
+    ui.click(ui.on("closeAuthModal()"))
+
+
+@flow
+def templates(ui: UI, paths: Paths) -> None:
+    settings(ui, "templates")
+    with ui.case("Templates", "list, and open the Overleaf Gallery"):
+        ui.api("GET", "/api/templates")
+        ui.has("#templateList", "article (built-in)")
+        ui.api("GET", "/api/remotes/options", 200, 60)
+        with ui.page.context.expect_page() as opened:
+            ui.click("#btnGallery")
+        opened.value.close()
+        ui.click("#btnGalleryRefresh")
+        ui.api("GET", "/api/remotes/options", 200, 60)
+    with ui.case("Templates", "save an Overleaf project as my template, then remove it"):
+        ui.fill("#tplName", "ui-template")
+        ui.until(
+            lambda: ui.page.locator(f'#tplOverleaf option[value="{OL_ID}"]').count() == 1,
+            "the project",
+            30,
+        )
+        ui.page.select_option("#tplOverleaf", OL_ID)
+        ui.click("#btnTemplateAdd")
+        ui.toast("Added the template ui-template", 60)
+        ui.has("#templateList", "ui-template (user)")
+        ui.click('#templateList li:has-text("ui-template") button')
+        ui.toast("Removed the template ui-template", 30)
+    with ui.case("Templates", "create a paper from an Overleaf project"):
+        ui.until(
+            lambda: ui.page.locator(f'#tplOverleaf option[value="{OL_ID}"]').count() == 1,
+            "the project",
+            30,
+        )
+        ui.page.select_option("#tplOverleaf", OL_ID)
+        ui.click("#btnTemplatePaper")
+        ui.shown("#newProjectModal")
+        ui.true(f"document.getElementById('npPick-overleaf').value === '{OL_ID}'", 60)
+    with ui.case("Templates", "New Project links to the templates tab"):
+        ui.click("#npGallery")
+        ui.shown("#settings-templates")
     ui.click(ui.on("closeAuthModal()"))
 
 

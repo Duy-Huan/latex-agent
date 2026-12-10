@@ -229,6 +229,12 @@ my-paper/
 
 `lgit repo init [--type paper|thesis]` adds what is missing and never moves or overwrites. `lgit repo check [--all] [--strict]` reports secrets, broken references, files too large for Overleaf (2 MB) or GitHub, and misplaced files; it exits with 1 on errors. `lgit repo init-lfs` sets up Git LFS for large data files. The full specification is `docs/PROJECT_LAYOUT.md` in the LeafGit source repository.
 
+### Templates
+
+`lgit template list` and **Settings > Templates** show the built-in templates and yours. Add your own from a ZIP file (`lgit template add NAME --from-zip file.zip`) or from an Overleaf project (`--from-overleaf ID`); remove one with `lgit template remove NAME`. Your templates are used by New Project and travel with your LeafGit account.
+
+For the **Overleaf Gallery**: **Browse Overleaf Gallery** opens it in a new tab; press **Open as Template** there, and Overleaf makes a project in your account. Back in LeafGit press **Refresh my projects** (the new one is marked), then **Save as my template** or **Create a paper from this project**. LeafGit only reads that project and never deletes it.
+
 ## Writing
 
 Edit `.tex` and `.bib` files in the IDE. `Ctrl+S` saves and compiles.

@@ -95,6 +95,7 @@ Shell layout (`index.html`, every identifier prefixed `layout`): the left bar `#
 | Projects | `registry.py` | This machine's project list |
 | | `links.py` | Pick and lock the Overleaf project and notebook |
 | | `remotes.py` | New Project's optional remotes (`lgit new`, `lgit remotes`, `/api/remotes/options`, `/api/projects/{name}/remotes`): create or pick GitHub, Overleaf, NotebookLM only on the author's confirmation, first sync, lock; repository visibility read live from GitHub, public to private only. No MCP tool |
+| | `template_store.py`, `cli_templates.py` | Add (ZIP or Overleaf project, read only) and remove user templates: `lgit template`, `/api/templates`, Settings > Templates. No MCP tool |
 | | `repo_layout.py` | Create and check the standard directory tree |
 | | `language.py` | The paper's writing language (`en`, `vi`): the rule agents are given, the Vietnamese LaTeX packages |
 | Accounts | `auth_manager.py` | Sign in to GitHub (through `gh`) and Overleaf; NotebookLM status |

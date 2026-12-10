@@ -541,6 +541,7 @@
         <div id="npBrowser" class="hidden space-y-1.5"></div></div>
       <label class="block space-y-1"><span>Template</span>
         <select id="npTemplate" class="w-full bg-slate-950 border border-slate-700 rounded px-2.5 py-1"></select></label>
+      <button id="npGallery" type="button" onclick="closeNewProject(); openSettings('templates')" class="text-[11px] text-emerald-400 hover:underline">More templates: Overleaf Gallery, or add your own…</button>
       <fieldset class="space-y-2 border border-zinc-800 rounded-lg p-2.5">
         <legend class="px-1">Online (optional)</legend>
         <div id="npChecking" class="hidden text-zinc-400">Checking your accounts…</div>
@@ -632,6 +633,7 @@
           <button id="settingsNav-paper" type="button" onclick="showSettings('paper')" class="w-full text-left px-2.5 py-1.5 rounded-lg text-zinc-400 hover:bg-zinc-800">Project settings</button>
           <button id="settingsNav-projects" type="button" onclick="showSettings('projects')" class="w-full text-left px-2.5 py-1.5 rounded-lg text-zinc-400 hover:bg-zinc-800">Projects</button>
           <button id="settingsNav-remote" type="button" onclick="showSettings('remote')" class="w-full text-left px-2.5 py-1.5 rounded-lg text-zinc-400 hover:bg-zinc-800">Remote</button>
+          <button id="settingsNav-templates" type="button" onclick="showSettings('templates')" class="w-full text-left px-2.5 py-1.5 rounded-lg text-zinc-400 hover:bg-zinc-800">Templates</button>
           <button id="settingsNav-sync" type="button" onclick="showSettings('sync')" class="w-full text-left px-2.5 py-1.5 rounded-lg text-zinc-400 hover:bg-zinc-800">Auto-sync</button>
           <button id="settingsNav-agents" type="button" onclick="showSettings('agents')" class="w-full text-left px-2.5 py-1.5 rounded-lg text-zinc-400 hover:bg-zinc-800">Agents</button>
           <button id="settingsNav-appearance" type="button" onclick="showSettings('appearance')" class="w-full text-left px-2.5 py-1.5 rounded-lg text-zinc-400 hover:bg-zinc-800">Appearance</button>
@@ -752,6 +754,32 @@
         <div id="openProjectStatus" class="hidden text-[11px] text-slate-300 font-mono"></div>
         <div id="folderBrowser" class="hidden space-y-1.5"></div>
       </div>
+          </section>
+          <section id="settings-templates" class="space-y-4 hidden">
+          <div class="p-3.5 rounded-xl bg-[#101014] border border-zinc-800 space-y-2.5">
+            <span class="font-semibold text-zinc-200">Templates</span>
+            <ul id="templateList" class="space-y-1"></ul>
+          </div>
+          <div class="p-3.5 rounded-xl bg-[#101014] border border-zinc-800 space-y-2.5">
+            <span class="font-semibold text-zinc-200">Overleaf Gallery</span>
+            <p class="text-[11px] text-zinc-400">Press <b>Open as Template</b> there: Overleaf makes a project in your account. Come back, refresh, and pick it below.</p>
+            <div class="flex gap-2">
+              <button id="btnGallery" type="button" onclick="openGallery()" class="px-3 py-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 border border-zinc-700">Browse Overleaf Gallery ↗</button>
+              <button id="btnGalleryRefresh" type="button" onclick="loadTemplateSources()" class="px-3 py-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 border border-zinc-700">Refresh my projects</button>
+            </div>
+          </div>
+          <div class="p-3.5 rounded-xl bg-[#101014] border border-zinc-800 space-y-2">
+            <span class="font-semibold text-zinc-200">Add your own</span>
+            <input id="tplName" type="text" placeholder="Template name (e.g. my-lab)" class="w-full bg-slate-950 border border-slate-700 rounded px-2.5 py-1 text-xs" />
+            <label class="block text-[11px] text-zinc-400">From an Overleaf project
+              <select id="tplOverleaf" class="w-full bg-slate-950 border border-slate-700 rounded px-2.5 py-1 text-xs text-slate-100"></select></label>
+            <label class="block text-[11px] text-zinc-400">or from a ZIP file
+              <input id="tplZip" type="file" accept=".zip" class="block w-full text-xs" /></label>
+            <div class="flex gap-2">
+              <button id="btnTemplateAdd" type="button" onclick="addTemplate()" class="px-3 py-1.5 rounded bg-emerald-700 hover:bg-emerald-600 text-xs font-semibold text-white">Save as my template</button>
+              <button id="btnTemplatePaper" type="button" onclick="paperFromOverleaf()" class="px-3 py-1.5 rounded bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-xs">Create a paper from this project</button>
+            </div>
+          </div>
           </section>
           <section id="settings-remote" class="space-y-4 hidden">
           <p class="text-[11px] text-zinc-400">Servers are other computers with LeafGit, reached over SSH with your key. No password is stored.</p>
@@ -2894,7 +2922,7 @@
       document.getElementById('npError').classList.add('hidden');
       document.getElementById('newProjectModal').classList.remove('hidden');
       document.getElementById('npName').focus();
-      npLoadRemotes();
+      await npLoadRemotes();
     }
 
     function closeNewProject() {
@@ -7383,6 +7411,8 @@
     }
 
     async function loadProjectLinks(name = '') {
+      // The rows of the last visit go at once: they may belong to another project.
+      for (const service of Object.keys(LINK_LABELS)) renderLinkRow(service, null);
       const list = await fetch('/api/projects').then(r => r.json()).catch(() => null);
       const select = document.getElementById('settingsProject');
       settingsProject = name || list?.active_project || '';
@@ -7392,7 +7422,7 @@
       for (const service of Object.keys(LINK_LABELS)) changeLink(service, `/api/links/${service}`);
     }
 
-    const SETTINGS_SECTIONS = ['accounts', 'paper', 'projects', 'remote', 'sync', 'agents', 'appearance', 'updates', 'info'];
+    const SETTINGS_SECTIONS = ['accounts', 'paper', 'projects', 'templates', 'remote', 'sync', 'agents', 'appearance', 'updates', 'info'];
 
     function showSettings(section) {
       if (section === 'info') loadSystemInfo();
@@ -7402,9 +7432,87 @@
         document.getElementById(`settingsNav-${key}`).classList.toggle('bg-zinc-800', key === section);
       }
       if (section === 'paper') loadProjectLinks();
+      if (section === 'templates') loadTemplates();
       if (section === 'sync') loadDaemonStatus();
       if (section === 'agents') { loadMcpTools(); loadNodeConfig(); }
       if (section === 'updates') loadUpdateStatus();
+    }
+
+    async function loadTemplates() {
+      const data = await hostRequest('/api/templates');
+      if (!data) return;
+      document.getElementById('templateList').replaceChildren(...data.templates.map(t => {
+        const row = document.createElement('li');
+        row.className = 'flex items-center gap-2';
+        const name = document.createElement('span');
+        name.className = 'flex-1 min-w-0 truncate';
+        name.textContent = `${t.name} (${t.source})`;
+        row.append(name);
+        if (t.source === 'user') {
+          const button = document.createElement('button');
+          button.type = 'button';
+          button.className = 'px-2 py-0.5 rounded bg-zinc-800 hover:bg-zinc-700 border border-zinc-700';
+          button.textContent = 'Remove';
+          button.onclick = () => removeTemplate(t.name);
+          row.append(button);
+        }
+        return row;
+      }));
+      loadTemplateSources();
+    }
+
+    // Overleaf projects seen before the Gallery was opened: the others are marked new.
+    let galleryKnown = null;
+
+    async function loadTemplateSources() {
+      const data = await hostRequest('/api/remotes/options');
+      if (!data) return;
+      const found = data.overleaf;
+      const select = document.getElementById('tplOverleaf');
+      const picked = select.value; // a late answer must not undo the author's choice
+      select.replaceChildren(new Option(found.ok ? 'Choose a project…' : found.reason, ''), ...found.items.map(item => {
+        const fresh = galleryKnown && !galleryKnown.has(item.id);
+        return new Option(`${fresh ? 'NEW · ' : ''}${item.title || item.id}`, item.id);
+      }));
+      const fresh = found.items.find(item => galleryKnown && !galleryKnown.has(item.id));
+      if (fresh) select.value = fresh.id;
+      else if (found.items.some(item => item.id === picked)) select.value = picked;
+    }
+
+    function openGallery() {
+      galleryKnown = new Set([...document.getElementById('tplOverleaf').options].map(o => o.value));
+      window.open('https://www.overleaf.com/latex/templates', '_blank', 'noopener');
+    }
+
+    async function addTemplate() {
+      const form = new FormData();
+      const zip = document.getElementById('tplZip').files[0];
+      form.append('name', document.getElementById('tplName').value.trim());
+      if (zip) form.append('file', zip);
+      else form.append('overleaf_id', document.getElementById('tplOverleaf').value);
+      const data = await hostRequest('/api/templates', { method: 'POST', body: form });
+      if (!data) return;
+      showToast(`Added the template ${data.name}${data.skipped.length ? `; left out ${data.skipped.join(', ')}` : ''}`);
+      document.getElementById('tplName').value = '';
+      document.getElementById('tplZip').value = '';
+      loadTemplates();
+    }
+
+    async function removeTemplate(name) {
+      if (!confirm(`Delete your template ${name}?`)) return;
+      if (!await hostRequest(`/api/templates/${encodeURIComponent(name)}`, { method: 'DELETE' })) return;
+      showToast(`Removed the template ${name}`);
+      loadTemplates();
+    }
+
+    async function paperFromOverleaf() {
+      const id = document.getElementById('tplOverleaf').value;
+      if (!id) return showToast('Choose an Overleaf project first', true);
+      closeAuthModal();
+      await openNewProject();
+      document.getElementById('npMode-overleaf').value = 'existing';
+      document.getElementById('npPick-overleaf').value = id;
+      updateNewProjectSource();
     }
 
     let systemInfoText = '';

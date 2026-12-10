@@ -8,8 +8,9 @@ from typing import Any
 from fastapi import APIRouter, File, Form, HTTPException, UploadFile
 from pydantic import BaseModel
 
-from leafgit import remotes
+from leafgit import remotes, template_store
 from leafgit.github_repo import GitHubError
+from leafgit.overleaf_wrapper import OverleafError
 from leafgit.registry import (
     Language,
     ProjectRegistry,
@@ -18,6 +19,7 @@ from leafgit.registry import (
     get_default_config_dir,
 )
 from leafgit.scaffold import ScaffoldError, create_project, list_templates
+from leafgit.zip_import import ZipImportError
 
 
 class NewProjectRequest(BaseModel):
@@ -51,6 +53,27 @@ def new_router(config_dir: Path | None) -> APIRouter:
     def templates_api() -> dict[str, Any]:
         # `parent` is the default folder on the computer that creates the project.
         return {"templates": list_templates(_config()), "parent": str(default_projects_dir())}
+
+    @router.post("/api/templates", status_code=201)
+    def add_template_api(
+        name: str = Form(...),
+        file: UploadFile | None = File(None),  # noqa: B008
+        overleaf_id: str = Form(""),
+    ) -> dict[str, Any]:
+        try:
+            return template_store.add_template(
+                _config(), name.strip(), file.file if file else None, overleaf_id.strip() or None
+            )
+        except (ScaffoldError, ZipImportError, OverleafError) as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @router.delete("/api/templates/{name}")
+    def remove_template_api(name: str) -> dict[str, Any]:
+        try:
+            template_store.remove_template(_config(), name)
+        except ScaffoldError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        return {"removed": name}
 
     @router.post("/api/projects/new", status_code=201)
     def new_project_api(req: NewProjectRequest) -> dict[str, Any]:
