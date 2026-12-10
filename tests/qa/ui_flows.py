@@ -672,6 +672,17 @@ def help_window(ui: UI, paths: Paths) -> None:
         ui.api("GET", "/api/help")
         ui.has("#helpBody", "latex-figure-craft")
         ui.has("#helpBody", "/leafgit-remote")
+    with ui.case("Help", "the user guide has a table of contents"):
+        ui.click("#helpTabGuide")
+        ui.api("GET", "/api/guide")
+        ui.shown("#helpToc button")
+        ui.click("#helpToc button")
+        ui.shown("#helpBody section")
+        ui.fill("#helpSearch", "zzzzzz")
+        ui.has("#helpBody", "Nothing found")
+        ui.fill("#helpSearch", "")
+        ui.click("#helpTabSkills")
+        ui.has("#helpBody", "latex-figure-craft")
     with ui.case("Help", "search narrows the list"):
         ui.fill("#helpSearch", "tikz_diagram")
         ui.has("#helpBody", "tikz_diagram")

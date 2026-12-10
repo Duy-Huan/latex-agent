@@ -197,6 +197,8 @@ def run_matrix(base: Path) -> list[Result]:
     c("latex lint", [], says="0 error(s)")
     c("help", [], says="latex-figure-craft")
     c("help", ["nope"], NO)
+    c("guide", [])
+    c("guide", ["zzzz"], NO)
     c("language", ["en"], says="English")
     c("language", ["fr"], NO)
     c("attach", ["ghost"], NO)

@@ -1277,6 +1277,29 @@ def monitor(
         console.print(table)
 
 
+@app.command("guide")
+def guide_cmd(
+    topic: list[str] | None = typer.Argument(None, help="Words of a section name."),
+) -> None:
+    """The user guide: lists the sections, or shows the ones named."""
+    from rich.markdown import Markdown
+
+    from leafgit import guide
+
+    words = " ".join(topic or [])
+    found = guide.find(words) if words else guide.sections()
+    if not found:
+        console.print(f"No section '{words}'. Run: lgit guide" if words else "No guide found.")
+        raise typer.Exit(code=1)
+    if words:
+        for part in found:
+            console.print(Markdown(part["text"]))
+        return
+    console.print("Sections of the user guide (lgit guide <name>):", markup=False)
+    for part in found:
+        console.print(f"  {part['id']}", markup=False, soft_wrap=True)
+
+
 @app.command("help")
 def help_cmd(
     name: str = typer.Argument("", help="A skill or command to explain."),

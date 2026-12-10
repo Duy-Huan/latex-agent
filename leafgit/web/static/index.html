@@ -553,13 +553,18 @@
 
   <!-- Help: what each command and skill does -->
   <div id="helpModal" onclick="if(event.target===this) closeHelp()" onkeydown="if(event.key==='Escape') closeHelp()" class="hidden fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4">
-    <div class="w-full max-w-2xl h-[80vh] flex flex-col bg-[#16161b] border border-zinc-700 rounded-2xl shadow-2xl text-xs text-zinc-100">
+    <div class="w-full max-w-4xl h-[85vh] flex flex-col bg-[#16161b] border border-zinc-700 rounded-2xl shadow-2xl text-xs text-zinc-100">
       <div class="flex items-center gap-2 px-5 py-3 border-b border-zinc-800">
         <h3 class="text-sm font-semibold">Help</h3>
+        <button id="helpTabSkills" type="button" onclick="showHelpTab('skills')" class="lw-chip">Commands &amp; skills</button>
+        <button id="helpTabGuide" type="button" onclick="showHelpTab('guide')" class="lw-chip">User guide</button>
         <input id="helpSearch" type="search" oninput="renderHelp()" placeholder="Search…" class="flex-1 min-w-0 bg-slate-950 border border-slate-700 rounded px-2.5 py-1" />
         <button type="button" onclick="closeHelp()" class="px-2 py-1 rounded hover:bg-zinc-800 text-zinc-400">✕</button>
       </div>
-      <div id="helpBody" class="flex-1 overflow-y-auto px-5 py-3 space-y-4"></div>
+      <div class="flex flex-1 min-h-0">
+        <nav id="helpToc" class="hidden sm:block w-44 shrink-0 overflow-y-auto border-r border-zinc-800 p-2 space-y-0.5"></nav>
+        <div id="helpBody" class="flex-1 min-w-0 overflow-y-auto px-5 py-3 space-y-4"></div>
+      </div>
     </div>
     </div>
   </div>
@@ -2625,6 +2630,22 @@
     }
 
     let helpGroups = [];
+    let helpTab = 'skills';
+    let helpGuide = null;
+
+    async function showHelpTab(tabName) {
+      helpTab = tabName;
+      if (tabName === 'guide' && !helpGuide) {
+        const data = await hostRequest('/api/guide');
+        if (!data) return;
+        helpGuide = data.sections;
+      }
+      renderHelp();
+    }
+
+    function helpGo(id) {
+      document.getElementById(`guide-${id}`)?.scrollIntoView({ block: 'start' });
+    }
 
     async function openHelp() {
       const data = await hostRequest('/api/help');
@@ -2642,6 +2663,19 @@
 
     function renderHelp() {
       const query = document.getElementById('helpSearch').value.toLowerCase().trim();
+      for (const [id, name] of [['helpTabSkills', 'skills'], ['helpTabGuide', 'guide']]) {
+        document.getElementById(id).classList.toggle('lw-chip-on', helpTab === name);
+      }
+      const toc = document.getElementById('helpToc');
+      toc.classList.toggle('sm:block', helpTab === 'guide');
+      if (helpTab === 'guide') {
+        const shown = (helpGuide || []).filter(s => s.text.toLowerCase().includes(query));
+        toc.innerHTML = shown.map(s => `<button type="button" onclick="helpGo(${jsArg(s.id)})" class="block w-full text-left px-2 py-1 rounded hover:bg-zinc-800 text-zinc-400">${escHtml(s.title)}</button>`).join('');
+        document.getElementById('helpBody').innerHTML = shown.map(s => `<section id="guide-${escHtml(s.id)}">${renderChatMarkdown(s.text)}</section>`).join('')
+          || '<div class="text-zinc-500">Nothing found.</div>';
+        return;
+      }
+      toc.innerHTML = '';
       const sections = helpGroups.map(group => {
         const items = group.items.filter(i => `${i.name} ${i.does} ${i.when}`.toLowerCase().includes(query));
         if (!items.length) return '';

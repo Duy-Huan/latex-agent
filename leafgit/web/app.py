@@ -493,7 +493,7 @@ def create_app(config_dir: Path | None = None, auth_token: str | None = None) ->
         task.add_done_callback(agent_tasks.discard)
 
     fastapi_app = FastAPI(
-        title="LeafGit Web IDE & Sync Dashboard", version="1.14.1", lifespan=lifespan
+        title="LeafGit Web IDE & Sync Dashboard", version="1.15.0", lifespan=lifespan
     )
     bus = EventBus(config_dir=config_dir)
     session_store = AgentSessionStore(config_dir=config_dir)
@@ -1315,6 +1315,12 @@ def create_app(config_dir: Path | None = None, auth_token: str | None = None) ->
 
         proj = _active_project()
         return {"project": proj.name, "state": PaperOrchestra(proj.path).reset().model_dump()}
+
+    @fastapi_app.get("/api/guide")
+    def guide_api() -> dict[str, Any]:
+        from leafgit import guide
+
+        return {"sections": guide.sections()}
 
     @fastapi_app.get("/api/help")
     def help_api() -> dict[str, Any]:
