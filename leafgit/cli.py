@@ -904,6 +904,8 @@ def language_cmd(
     from leafgit.language import LANGUAGES, add_vietnamese_packages, has_vietnamese_setup
 
     try:
+        from leafgit import manifest
+
         registry = ProjectRegistry()
         proj = registry.get_project(project)
         if language:
@@ -911,6 +913,7 @@ def language_cmd(
                 console.print("Error: the language is 'en' or 'vi'.", markup=False)
                 raise typer.Exit(code=1)
             proj = registry.update_project(proj.name, language=language)
+            manifest.record(proj, "language")
     except RegistryError as exc:
         console.print(f"Error: {exc}", markup=False)
         raise typer.Exit(code=1) from exc

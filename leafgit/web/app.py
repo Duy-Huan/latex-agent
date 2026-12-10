@@ -1348,12 +1348,14 @@ def create_app(config_dir: Path | None = None, auth_token: str | None = None) ->
 
     @fastapi_app.put("/api/project/language")
     def set_language_api(req: LanguageRequest) -> dict[str, Any]:
+        from leafgit import manifest
         from leafgit.language import add_vietnamese_packages
 
         proj = _registry().update_project(_active_project().name, language=req.language)
         problem = ""
         if req.add_packages and proj.language == "vi":
             problem = add_vietnamese_packages(proj.path, proj.main_tex, proj.engine)
+        manifest.record(proj, "language")
         return {**_language_state(proj), "problem": problem}
 
     @fastapi_app.get("/api/skills")

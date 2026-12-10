@@ -31,6 +31,7 @@ IGNORED_DIRS = {
     ".agents",  # agent memory, tickets and skills: never for co-authors
     ".claude",
     ".leafgit",
+    ".config",  # LeafGit's project file (manifest.py): not part of the paper
     "build",  # LaTeX build outputs (see compiler.BUILD_DIR)
     ".paper_materials",
     "skills",
