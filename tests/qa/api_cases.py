@@ -256,6 +256,8 @@ def cases(api: Api, paper: Path) -> None:
     g("GET", "/api/latex/outline")
     g("GET", "/api/latex/problems")
     g("GET", "/api/help")
+    g("GET", "/api/git/tree?limit=5")
+    g("GET", "/api/git/tree?limit=0", NO)
     g("GET", "/api/project/language")
     g("PUT", "/api/project/language", json={"language": "en"})
     g("PUT", "/api/project/language", NO, json={"language": "fr"})

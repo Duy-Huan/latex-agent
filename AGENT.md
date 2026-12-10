@@ -78,3 +78,7 @@ log_agent_session(
 ```
 
 This records the session in LeafGit's SQLite audit log and appends a git-friendly summary to `.paper_materials/agent_sessions/sessions.jsonl` (excluded from Overleaf sync).
+
+## For maintainers of LeafGit itself
+
+This guide is for writing papers. The rules for releasing LeafGit are in `CLAUDE.md`, "Releases".

@@ -1401,6 +1401,18 @@ def git_and_sync(ui: UI, paths: Paths) -> None:
         ui.api("GET", "/api/git/status")
         ui.click(ui.on("loadGitTree()"))
         ui.api("GET", "/api/git/tree")
+    with ui.case("Git", "the graph draws lanes and a commit opens its files"):
+        ui.shown("#gitTreeGraph .gt-row svg circle")
+        ui.click("#gitTreeGraph button.gt-row:not([disabled])")
+        ui.api("GET", "/api/scm/commit")
+        ui.has("#gitTreeGraph", "file")
+        ui.click("#gitTreeGraph button.gt-row:not([disabled])")
+        ui.true("document.querySelectorAll('[id^=gtFiles-]:not(.hidden)').length === 0")
+    with ui.case("Git", "a long history offers to load more commits"):
+        ui.js("() => { gtLimit = 1; return loadGitTree(); }")
+        ui.click(ui.on("gtMore()"))
+        ui.true("gtLimit === 3")
+        ui.js("() => { gtLimit = 150; return loadGitTree(); }")
     with ui.case("Git", "an empty commit message is refused", NO):
         ui.fill("#commitMessage", "")
         ui.click("#btnGitCommit")

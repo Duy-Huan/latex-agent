@@ -1021,14 +1021,14 @@ def create_app(config_dir: Path | None = None, auth_token: str | None = None) ->
         }
 
     @fastapi_app.get("/api/git/tree")
-    def git_tree() -> dict[str, Any]:
+    def git_tree(limit: int = Query(150, ge=1, le=2000)) -> dict[str, Any]:
         proj = _active_project()
         gm = GitManager(proj.path)
         bt = gm.branches_and_tags()
         return {
             "project": proj.name,
             **bt,
-            "graph": gm.graph(limit=25),
+            "graph": gm.graph(limit=limit),
             "worktree_tree": gm.worktree_tree(),
         }
 

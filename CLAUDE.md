@@ -17,6 +17,13 @@ LeafGit (`lgit`) is a local-first LaTeX authoring tool that links local Git pape
 - **`main` only takes `dev`**, through a `dev` -> `main` pull request, once all CI checks pass. Never commit or push to `main` directly.
 - Merging into `main` publishes a release (see below), so merge only when the user asks.
 
+## Releases (decided by the maintainer, from 1.16)
+
+- A release ships, side by side on the GitHub Release: the RPM, a .deb (Debian and Ubuntu family), a macOS installer and a Windows installer that runs LeafGit through WSL2 (no native Windows build). **No npm package** (publishing there was dropped).
+- Updates come from the GitHub releases of this repository, each install getting its own kind of package.
+- Free options first: no paid code signing or developer accounts; document how to allow the unsigned installers.
+- The author is Duy-Huan Nguyen; Settings > Info and `lgit info` name them.
+
 ## Commands
 
 ```bash

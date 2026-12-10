@@ -1202,7 +1202,7 @@
 
     <!-- GitTree: Visual Commit Graph + Branches/Tags + Worktree File Tree -->
     <div class="grid grid-cols-1 lg:grid-cols-12 gap-4">
-      <div class="lg:col-span-8 bg-slate-900 border border-slate-800 rounded-xl p-4 flex flex-col space-y-3">
+      <div class="lg:col-span-12 min-w-0 bg-slate-900 border border-slate-800 rounded-xl p-4 flex flex-col space-y-3">
         <div class="flex items-center justify-between flex-wrap gap-2">
           <div class="flex items-center gap-2">
             <h3 class="text-sm font-semibold text-emerald-400">🌳 GitTree — Commit Graph &amp; Branches</h3>
@@ -1210,11 +1210,11 @@
           </div>
           <button onclick="loadGitTree()" class="text-xs text-emerald-400 hover:underline">↻ Refresh Graph</button>
         </div>
-        <div id="gitTreeGraph" class="bg-slate-950 border border-slate-800 rounded-lg p-3 space-y-1.5 text-xs font-mono max-h-72 overflow-y-auto"></div>
+        <div id="gitTreeGraph" class="bg-slate-950 border border-slate-800 rounded-lg px-1 text-xs font-mono max-h-[32rem] overflow-auto"></div>
         <ul id="gitLog" class="hidden"></ul>
       </div>
 
-      <div class="lg:col-span-4 bg-slate-900 border border-slate-800 rounded-xl p-4 flex flex-col space-y-3">
+      <div class="lg:col-span-12 bg-slate-900 border border-slate-800 rounded-xl p-4 flex flex-col space-y-3">
         <div class="flex items-center justify-between">
           <h3 class="text-sm font-semibold text-sky-400">📂 Worktree File Tree</h3>
           <span id="worktreeCount" class="text-xs text-slate-400">0 files</span>
@@ -4059,9 +4059,134 @@
       }
     }
 
+    // ---- Commit graph (lanes like Git Graph) -------------------------------
+    const GT_COLORS = ['#3b82f6', '#ec4899', '#22c55e', '#f59e0b', '#a855f7', '#06b6d4', '#ef4444', '#84cc16'];
+    const GT_ROW = 28, GT_LANE = 14;
+    let gtLimit = 150;
+    let gtOpen = '';       // the commit whose files are shown
+    let gtRows = [];
+
+    // Which lane each commit sits in, and the lines through its row. `commits` lists
+    // children before parents; a lane waits for the sha its line leads to.
+    function gtLayout(commits) {
+      const lanes = [], colors = [];
+      let next = 0;
+      const free = () => { const i = lanes.indexOf(null); return i < 0 ? lanes.length : i; };
+      const take = (i, sha) => { lanes[i] = sha; colors[i] = next++ % GT_COLORS.length; };
+      return commits.map(commit => {
+        let col = lanes.indexOf(commit.sha);
+        const tip = col < 0;
+        if (tip) { col = free(); take(col, commit.sha); }
+        const lines = [], color = colors[col];
+        lanes.forEach((sha, i) => {
+          if (sha === null) return;
+          if (sha === commit.sha) {
+            if (!(tip && i === col)) lines.push({ from: i, to: col, half: 'top', color: colors[i] });
+            if (i !== col) lanes[i] = null;
+          } else {
+            lines.push({ from: i, to: i, half: 'full', color: colors[i] });
+          }
+        });
+        lanes[col] = null;
+        commit.parents.forEach((parent, n) => {
+          let k = n === 0 ? col : lanes.indexOf(parent);
+          if (k < 0) { k = free(); take(k, parent); }
+          if (n === 0) { lanes[col] = parent; colors[col] = color; }
+          lines.push({ from: col, to: k, half: 'bottom', color: n === 0 ? color : colors[k] });
+        });
+        return { commit, col, color, lines };
+      });
+    }
+
+    function gtSvg(row, width) {
+      const x = i => 9 + i * GT_LANE, mid = GT_ROW / 2;
+      const paths = row.lines.map(line => {
+        const [y1, y2] = line.half === 'top' ? [0, mid] : line.half === 'bottom' ? [mid, GT_ROW] : [0, GT_ROW];
+        const a = x(line.from), b = x(line.to), bend = (y1 + y2) / 2;
+        const d = a === b ? `M${a} ${y1}V${y2}` : `M${a} ${y1}C${a} ${bend} ${b} ${bend} ${b} ${y2}`;
+        return `<path d="${d}" fill="none" stroke="${row.commit.working && line.half === 'bottom' ? '#71717a' : GT_COLORS[line.color]}" stroke-width="2"/>`;
+      }).join('');
+      const color = row.commit.working ? '#71717a' : GT_COLORS[row.color];
+      const hollow = row.commit.working || row.commit.head;
+      return `<svg width="${width}" height="${GT_ROW}" aria-hidden="true">${paths}<circle cx="${x(row.col)}" cy="${mid}" r="${row.commit.head ? 5 : 4}" fill="${hollow ? '#09090b' : color}" stroke="${color}" stroke-width="2"/></svg>`;
+    }
+
+    function gtRefs(refs, color) {
+      return (refs || '').split(',').map(r => r.trim()).filter(Boolean).map(ref => {
+        const head = ref.startsWith('HEAD'), tag = ref.startsWith('tag:');
+        const name = ref.replace('HEAD -> ', '').replace('tag: ', '');
+        const icon = tag ? '🏷' : head ? '◉' : '⎇';
+        return `<span class="px-1.5 rounded border text-[10px] shrink-0 ${head ? 'font-bold' : ''}" style="border-color:${GT_COLORS[color]};background:${GT_COLORS[color]}22">${icon} ${escHtml(name)}</span>`;
+      }).join('');
+    }
+
+    function gtRender(data) {
+      const commits = (data.graph || []).map(entry => ({
+        ...entry, head: /(^|, )HEAD\b/.test(entry.refs || ''),
+      }));
+      const changed = (data.worktree_tree || []).filter(item => item.status !== 'clean').length;
+      const head = commits.find(c => c.head);
+      if (changed && head) {
+        commits.unshift({ sha: '', parents: [head.sha], working: true, message: `Uncommitted changes (${changed})`, date: '', author: '' });
+      }
+      const rows = gtLayout(commits);
+      gtRows = rows;
+      const lanes = Math.max(1, ...rows.map(r => Math.max(r.col, ...r.lines.map(l => Math.max(l.from, l.to))) + 1));
+      const width = lanes * GT_LANE + 8;
+      const columns = `grid-template-columns:${width}px minmax(0,1fr) 6rem minmax(0,8rem) 5rem`;
+      const header = `<div class="grid gap-2 px-1 py-1 sticky top-0 bg-slate-950 border-b border-slate-800 text-[10px] uppercase tracking-wide text-slate-500" style="${columns}"><span>Graph</span><span>Description</span><span>Date</span><span>Author</span><span>Commit</span></div>`;
+      const body = rows.map((row, i) => {
+        const c = row.commit;
+        const open = !c.working && c.sha === gtOpen;
+        return `<button type="button" ${c.working ? 'disabled' : `onclick="gtToggle(${i})" aria-expanded="${open}"`} class="gt-row grid gap-2 items-center w-full text-left px-1 ${c.working ? 'text-slate-400 italic' : 'hover:bg-slate-900'} ${open ? 'bg-slate-900' : ''}" style="${columns};height:${GT_ROW}px">
+          ${gtSvg(row, width)}
+          <span class="flex items-center gap-1.5 min-w-0">${gtRefs(c.refs, row.color)}<span class="truncate ${c.head ? 'font-bold' : ''} text-slate-100">${escHtml(c.message)}</span></span>
+          <span class="text-slate-500 truncate">${escHtml(c.date)}</span>
+          <span class="text-slate-400 truncate">${escHtml(c.author)}</span>
+          <span class="text-amber-300 truncate">${escHtml(c.sha)}</span>
+        </button><div id="gtFiles-${i}" class="hidden border-y border-slate-800 bg-slate-900/60 px-3 py-2 space-y-0.5"></div>`;
+      }).join('');
+      const more = (data.graph || []).length >= gtLimit && gtLimit < 2000
+        ? '<button type="button" onclick="gtMore()" class="w-full py-1.5 text-emerald-400 hover:underline">Load more commits</button>' : '';
+      document.getElementById('gitTreeGraph').innerHTML = rows.length ? header + body + more : '<div class="text-slate-500 p-2">No commits yet.</div>';
+      const open = rows.findIndex(r => !r.commit.working && r.commit.sha === gtOpen);
+      if (open >= 0) gtShowFiles(open);
+    }
+
+    async function gtShowFiles(index) {
+      const commit = gtRows[index].commit;
+      const box = document.getElementById(`gtFiles-${index}`);
+      box.classList.remove('hidden');
+      box.textContent = 'Reading the commit…';
+      const res = await fetch(`/api/scm/commit?ref=${encodeURIComponent(commit.sha)}`).catch(() => null);
+      if (!res || !res.ok) { box.textContent = 'Could not read this commit.'; return; }
+      const detail = await res.json();
+      // The branch lines go on through the opened commit.
+      const lanes = gtRows[index].lines.filter(l => l.half !== 'top')
+        .map(l => `<span aria-hidden="true" class="absolute top-0 bottom-0" style="left:${12 + l.to * GT_LANE}px;width:2px;background:${GT_COLORS[l.color]}"></span>`).join('');
+      box.style.position = 'relative';
+      box.style.paddingLeft = `${24 + Math.max(...gtRows.map(r => Math.max(r.col, ...r.lines.map(l => l.to)))) * GT_LANE}px`;
+      const colors = { added: 'text-emerald-400', deleted: 'text-rose-400', renamed: 'text-sky-300' };
+      box.innerHTML = lanes + `<div class="text-slate-500">${escHtml(detail.sha)} · ${detail.files.length} file${detail.files.length === 1 ? '' : 's'}</div>` +
+        detail.files.map(f => `<div class="flex gap-2"><span class="w-16 shrink-0 ${colors[f.status] || 'text-amber-300'}">${escHtml(f.status)}</span><span class="truncate">${f.old ? escHtml(f.old) + ' → ' : ''}${escHtml(f.path)}</span></div>`).join('');
+    }
+
+    function gtToggle(index) {
+      const sha = gtRows[index].commit.sha;
+      const wasOpen = gtOpen === sha;
+      gtRows.forEach((_, i) => document.getElementById(`gtFiles-${i}`).classList.add('hidden'));
+      gtOpen = wasOpen ? '' : sha;
+      if (!wasOpen) gtShowFiles(index);
+    }
+
+    function gtMore() {
+      gtLimit = Math.min(gtLimit * 3, 2000);
+      loadGitTree();
+    }
+
     async function loadGitTree() {
       loadWorktreesMonitor();
-      const res = await fetch('/api/git/tree');
+      const res = await fetch(`/api/git/tree?limit=${gtLimit}`);
       if (!res.ok) return;
       const data = await res.json();
 
@@ -4079,29 +4204,7 @@
       );
       btEl.innerHTML = [...branchPills, ...tagPills].join('');
 
-      // Visual GitTree commit graph rows
-      const graphEl = document.getElementById('gitTreeGraph');
-      graphEl.innerHTML = (data.graph || []).map(entry => {
-        const refBadges = (entry.refs || '')
-          .split(',')
-          .map(r => r.trim())
-          .filter(Boolean)
-          .map(r => {
-            const isTag = r.startsWith('tag:');
-            const cls = isTag
-              ? 'bg-amber-900/60 text-amber-300 border-amber-700/60'
-              : 'bg-emerald-900/60 text-emerald-300 border-emerald-700/60';
-            return `<span class="px-1.5 py-0.2 rounded border text-[10px] ${cls}">${escHtml(r)}</span>`;
-          }).join(' ');
-        const topo = (entry.graph || '* ').replace(/\*/g, '●').replace(/\|/g, '│');
-        return `<div class="flex items-center gap-2 py-1 px-1.5 rounded hover:bg-slate-900/80">
-          <span class="text-emerald-400 whitespace-pre select-none font-bold">${topo}</span>
-          <span class="text-amber-300 shrink-0">${escHtml(entry.sha)}</span>
-          ${refBadges}
-          <span class="text-slate-100 truncate flex-1">${escHtml(entry.message)}</span>
-          <span class="text-slate-500 shrink-0">${escHtml(entry.date)}</span>
-        </div>`;
-      }).join('') || '<div class="text-slate-500">No commits yet.</div>';
+      gtRender(data);
 
       // Worktree file status tree
       const wt = data.worktree_tree || [];
@@ -6771,7 +6874,7 @@
       if (!res.ok) { box.textContent = 'Could not read the information.'; return; }
       const info = await res.json();
       const groups = [
-        ['LeafGit', [['Version', info.leafgit + (info.installed ? '' : ' (development checkout)')], ['System', info.system], ['Toolbox', info.toolbox], ['TeX Live', info.texlive], ['Python', info.python]]],
+        ['LeafGit', [['Version', info.leafgit + (info.installed ? '' : ' (development checkout)')], ['Author', info.author], ['System', info.system], ['Toolbox', info.toolbox], ['TeX Live', info.texlive], ['Python', info.python]]],
         ['Plugins', info.plugins.map(p => [p.name, p.version ? `${p.version} (${p.source})` : p.source])],
         ['Tools', Object.entries(info.tools)],
         ['Agents', Object.entries(info.agents)],
