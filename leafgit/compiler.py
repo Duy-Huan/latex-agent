@@ -27,17 +27,7 @@ _BOX_LINE_RE = re.compile(r"at lines? (\d+)")
 
 
 LATEXMK_RC_NAMES = {".latexmkrc", "latexmkrc"}  # latexmk executes these as Perl
-_BIBLIOGRAPHY_RE = re.compile(r"^[^%\n]*\\(?:bibliography|addbibresource)\s*\{", re.MULTILINE)
 _LATEXMK_ENGINE_FLAG = {"pdflatex": "-pdf", "xelatex": "-pdfxe", "lualatex": "-pdflua"}
-
-
-def _has_bibliography(folder: Path) -> bool:
-    """The command may sit in any \\input file, not only in the main document."""
-    return any(
-        _BIBLIOGRAPHY_RE.search(path.read_text(encoding="utf-8", errors="replace"))
-        for path in folder.rglob("*.tex")
-        if path.is_file()
-    )
 
 
 class CompileErrorItem(BaseModel):
@@ -324,8 +314,9 @@ class LatexCompiler:
             clean_build_files(root)
         cmd = self._build_command(engine, main_tex)
         use_latexmk = engine == "latexmk"
-        if not use_latexmk and _has_bibliography(tex_path.parent) and shutil.which("latexmk"):
-            # One engine pass never runs bibtex/biber, leaving every citation undefined.
+        if not use_latexmk and shutil.which("latexmk"):
+            # One engine pass leaves citations and references as [?]: bibtex/biber, a manual
+            # `thebibliography`, \ref and the contents all need further runs.
             # -norc: choosing an engine must not start executing a project's latexmkrc.
             cmd = [
                 "latexmk",

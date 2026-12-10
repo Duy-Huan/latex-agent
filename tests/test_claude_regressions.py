@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import shutil
 import subprocess
 import zipfile
 from collections.abc import Callable
@@ -201,6 +202,7 @@ def test_compiler_tolerates_binary_output_and_nested_main(
     (tmp_path / "paper").mkdir()
     (tmp_path / "paper" / "main.tex").write_text("x", encoding="utf-8")
     monkeypatch.setenv("PATH", f"{bin_dir}:/usr/bin:/bin")
+    monkeypatch.setattr(shutil, "which", lambda name: None)  # the engine alone
     assert LatexCompiler().compile(tmp_path, main_tex="paper/main.tex").success
 
 
@@ -572,14 +574,15 @@ def test_empty_archive_changes_nothing(tmp_path: Path, monkeypatch: pytest.Monke
     assert (tmp_path / "main.tex").is_file()
 
 
-def test_bibliography_uses_latexmk(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_citations_get_every_pass(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A manual `thebibliography` and `\\ref` need more than one pass too, not only BibTeX."""
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
     fake = bin_dir / "latexmk"
     fake.write_text('#!/bin/sh\necho "$@" > args\necho pdf > main.pdf\n', encoding="utf-8")
     fake.chmod(0o755)
     (tmp_path / "main.tex").write_text("\\input{back}\n", encoding="utf-8")
-    (tmp_path / "back.tex").write_text("\\bibliography{refs}\n", encoding="utf-8")
+    (tmp_path / "back.tex").write_text("\\begin{thebibliography}{1}\n", encoding="utf-8")
     monkeypatch.setenv("PATH", f"{bin_dir}:/usr/bin:/bin")
     assert LatexCompiler().compile(tmp_path, engine="xelatex").success
     assert (tmp_path / "args").read_text(encoding="utf-8").startswith("-norc -pdfxe -synctex=1")
