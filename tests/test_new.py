@@ -26,7 +26,15 @@ from leafgit.sync_engine import SyncEngine
 from leafgit.web.app import create_app
 
 runner = CliRunner()
-BUILT_IN = ("article", "ieee", "thesis")
+BUILT_IN = (
+    "article",
+    "ieee",
+    "ieee-journal",
+    "ieee-journal-onecolumn",
+    "thesis",
+    "thesis-hcmute",
+)
+TRANSLATED = BUILT_IN
 
 
 @pytest.fixture(autouse=True)
@@ -101,6 +109,31 @@ def test_built_in_template(template: str, papers: Path, config_dir: Path) -> Non
         assert result.success, result.errors
 
 
+@pytest.mark.parametrize("template", TRANSLATED)
+def test_built_in_template_in_vietnamese(template: str, papers: Path, config_dir: Path) -> None:
+    create_project("bai", papers, config_dir, template=template, language="vi")
+    repo = papers / "bai"
+    translated = scaffold.DATA / "vi" / template
+    for path in translated.rglob("*"):
+        if path.is_file() and path.suffix == ".tex":
+            assert b"@" not in (repo / path.relative_to(translated)).read_bytes()
+    assert (repo / "refs.bib").is_file()  # shared by both languages
+    assert _git(repo, "status", "--porcelain") == ""
+    assert check_layout(repo) == []
+    if shutil.which("pdflatex") and shutil.which("latexmk"):
+        result = LatexCompiler().compile(repo)
+        assert result.success, result.errors
+
+
+def test_a_users_template_is_not_translated(papers: Path, config_dir: Path) -> None:
+    mine = config_dir / "templates" / "thesis-hcmute"
+    mine.mkdir(parents=True)
+    (mine / "main.tex").write_text("\\documentclass{article}\n% mine\n")
+    create_project("p", papers, config_dir, template="thesis-hcmute", language="vi")
+    assert "% mine" in (papers / "p" / "main.tex").read_text()
+    assert not (papers / "p" / "hcmutethesis.sty").exists()
+
+
 def test_template_files_would_be_packaged() -> None:
     """hatchling leaves out what Git ignores; the RPM copies the whole package."""
     root = Path(scaffold.__file__).parent.parent
@@ -124,8 +157,11 @@ def test_user_template_overrides(papers: Path, config_dir: Path) -> None:
     assert list_templates(config_dir) == [
         {"name": "article", "source": "user"},
         {"name": "ieee", "source": "built-in"},
+        {"name": "ieee-journal", "source": "built-in"},
+        {"name": "ieee-journal-onecolumn", "source": "built-in"},
         {"name": "lab", "source": "user"},
         {"name": "thesis", "source": "built-in"},
+        {"name": "thesis-hcmute", "source": "built-in"},
     ]
     create_project("p", papers, config_dir)  # the default template, here the user's
     repo = papers / "p"

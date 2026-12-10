@@ -301,7 +301,14 @@ def run_matrix(base: Path) -> list[Result]:
     # New papers
     made = base / "made"
     made.mkdir()
-    for template in ("article", "ieee", "thesis"):
+    for template in (
+        "article",
+        "ieee",
+        "ieee-journal",
+        "ieee-journal-onecolumn",
+        "thesis",
+        "thesis-hcmute",
+    ):
         c("new", [f"t-{template}", "-t", template, "--parent", str(made)])
     c("new", ["t-article", "-t", "article", "--parent", str(made)], NO, "already")
     c("new", ["t-bad", "-t", "novel", "--parent", str(made)], NO)

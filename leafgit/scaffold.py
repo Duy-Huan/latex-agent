@@ -19,6 +19,7 @@ from leafgit.links import choices
 from leafgit.overleaf_wrapper import DATA_DIR, OverleafClient, OverleafError
 from leafgit.registry import PROJECT_NAME, ProjectRegistry, RegistryError, register_repo
 from leafgit.repo_layout import RepoLayoutError, init_layout
+from leafgit.template_info import SPEC_FILE, PaperInfo, fill, read_spec
 from leafgit.zip_import import unpack_template
 
 DATA = Path(__file__).parent / "templates"
@@ -55,11 +56,13 @@ def create_project(
     zip_file: Path | IO[bytes] | None = None,
     save_template: str | None = None,
     language: str = "en",
+    info: PaperInfo | None = None,
 ) -> dict[str, Any]:
     """Create <parent>/<name>, commit it on main, switch to dev, register and activate it.
 
     With zip_file the template comes out of an untrusted ZIP, "skipped" in the answer lists
-    what was left out, and save_template keeps the rest as a user template.
+    what was left out, and save_template keeps the rest as a user template. `info` is what the
+    author typed for the template's form; what it leaves out keeps the template's own text.
     """
     if sum(map(bool, (template, overleaf_id, zip_file))) > 1:
         raise ScaffoldError("Give only one of a template, an Overleaf project or a ZIP file.")
@@ -112,7 +115,7 @@ def create_project(
                     kept = True
                     shutil.copytree(source, saved, dirs_exist_ok=True)
                 done: dict[str, Any] = _fill(
-                    registry, target, source, overleaf_id, client, memory, language
+                    registry, target, source, overleaf_id, client, memory, language, info
                 )
             except BaseException:
                 _remove(target, keep_folder=existed)
@@ -132,6 +135,7 @@ def _fill(
     client: OverleafClient,
     memory: bool,
     language: str,
+    info: PaperInfo | None,
 ) -> dict[str, str]:
     name = target.name
     git = GitManager(target)
@@ -141,8 +145,16 @@ def _fill(
         if not client.pull(str(overleaf_id), target, mirror=False):
             raise ScaffoldError("The Overleaf project has no files.")
     else:
-        shutil.copytree(source, target, dirs_exist_ok=True, ignore=shutil.ignore_patterns(".git"))
-        _set_title(target, name)
+        shutil.copytree(
+            source, target, dirs_exist_ok=True, ignore=shutil.ignore_patterns(".git", SPEC_FILE)
+        )
+        # A built-in template may have its text in Vietnamese; a user's own is taken as it is.
+        translated = DATA / "vi" / source.name
+        if language == "vi" and source.parent == DATA / "papers" and translated.is_dir():
+            shutil.copytree(translated, target, dirs_exist_ok=True)
+        # A project name has no LaTeX special character once "_" is a space.
+        title = name.replace("_", " ").replace("-", " ")
+        fill(target, read_spec(source), info or PaperInfo(), title, language)
     main_tex = _main_tex(target)
     if language == "vi":  # a preamble that loads its own language package is left alone
         add_vietnamese_packages(target, main_tex, "pdflatex")
@@ -161,15 +173,6 @@ def _fill(
         registry.remove_project(name)
         raise
     return {"name": name, "path": str(target), "branch": "dev"}
-
-
-def _set_title(root: Path, name: str) -> None:
-    # A project name has no LaTeX special character once "_" is a space.
-    title = name.replace("_", " ").replace("-", " ").encode()
-    for path in root.rglob("*.tex"):
-        data = path.read_bytes()
-        if b"@TITLE@" in data:
-            atomic_write_bytes(path, data.replace(b"@TITLE@", title))
 
 
 def _new_template(config_dir: Path, name: str) -> Path:
