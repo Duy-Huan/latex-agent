@@ -1232,7 +1232,7 @@ def help_cmd(
         for item in items:
             shown += 1
             console.print(f"  {item['name']}", markup=False, style="cyan")
-            console.print(f"    {item['does']}\n    Dùng: {item['when']}", markup=False)
+            console.print(f"    {item['does']}\n    When: {item['when']}", markup=False)
     if not shown:
         console.print(f"No skill or command named '{name}'. Run: lgit help", markup=False)
         raise typer.Exit(code=1)

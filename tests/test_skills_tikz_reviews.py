@@ -135,7 +135,7 @@ def test_reviews_manager_and_point_by_point_revision_matrix(sample_git_repo: Pat
     assert applied["status"] == "matrix_saved"
     assert applied["row_count"] == 2
     assert (
-        "| Ý kiến Reviewer | Mức độ | File/Dòng dự kiến sửa | Nội dung giải trình |"
+        "| Reviewer comment | Severity | File/line to change | Response |"
         in applied["markdown_table"]
     )
 

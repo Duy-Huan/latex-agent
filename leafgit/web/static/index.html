@@ -875,8 +875,8 @@
           <span id="staleTexMessage" class="truncate font-medium">Newer version exists in another worktree.</span>
         </div>
         <div class="flex items-center gap-1.5 shrink-0">
-          <button id="btnStaleViewDiff" type="button" onclick="viewStaleWorktreeDiff()" class="px-2 py-0.5 rounded bg-amber-900 hover:bg-amber-800 border border-amber-500/60 text-[11px] font-semibold text-amber-100">👁 Xem Diff</button>
-          <button id="btnStaleMergeLatest" type="button" onclick="mergeStaleWorktreeBranch()" class="px-2 py-0.5 rounded bg-emerald-700 hover:bg-emerald-600 text-[11px] font-semibold text-white">🔀 Merge bản mới</button>
+          <button id="btnStaleViewDiff" type="button" onclick="viewStaleWorktreeDiff()" class="px-2 py-0.5 rounded bg-amber-900 hover:bg-amber-800 border border-amber-500/60 text-[11px] font-semibold text-amber-100">👁 View diff</button>
+          <button id="btnStaleMergeLatest" type="button" onclick="mergeStaleWorktreeBranch()" class="px-2 py-0.5 rounded bg-emerald-700 hover:bg-emerald-600 text-[11px] font-semibold text-white">🔀 Merge newer version</button>
           <button type="button" onclick="document.getElementById('staleTexBanner').classList.add('hidden')" class="px-1 text-amber-300 hover:text-white" title="Dismiss">✕</button>
         </div>
       </div>
@@ -2444,7 +2444,7 @@
         if (!items.length) return '';
         return `<section><h4 class="font-semibold text-zinc-300 mb-1">${escHtml(group.title)}</h4>` + items.map(i =>
           `<div class="py-1.5 border-b border-zinc-800/70"><div class="font-mono text-amber-300">${escHtml(i.name)}</div>
-            <div>${escHtml(i.does)}</div><div class="text-zinc-500">Dùng: ${escHtml(i.when)}</div></div>`).join('') + '</section>';
+            <div>${escHtml(i.does)}</div><div class="text-zinc-500">When: ${escHtml(i.when)}</div></div>`).join('') + '</section>';
       }).join('');
       document.getElementById('helpBody').innerHTML = sections || '<div class="text-zinc-500">Nothing found.</div>';
     }
@@ -7172,9 +7172,9 @@
       const w = d.warnings[0];
       _staleWarningBranch = w.branch;
       _staleWarningPath = filePath;
-      const detail = w.dirty ? 'đang sửa trực tiếp' : `+${w.ahead} commit mới hơn`;
+      const detail = w.dirty ? 'being edited there' : `${w.ahead} newer commit${w.ahead > 1 ? 's' : ''}`;
       document.getElementById('staleTexMessage').textContent =
-        `Cảnh báo bản cũ: Worktree '${w.branch}' đang có bản mới hơn cho ${filePath} (${detail}) — bạn có thể đang đọc phiên bản cũ!`;
+        `Worktree '${w.branch}' has a newer ${filePath} (${detail}): you may be reading an old version.`;
       banner.classList.remove('hidden');
     }
 

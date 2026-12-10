@@ -130,7 +130,7 @@ class ReviewsManager:
 
     def _format_markdown_table(self, rows: list[dict[str, str]]) -> str:
         lines = [
-            "| Ý kiến Reviewer | Mức độ | File/Dòng dự kiến sửa | Nội dung giải trình |",
+            "| Reviewer comment | Severity | File/line to change | Response |",
             "|---|---|---|---|",
         ]
         for r in rows:
