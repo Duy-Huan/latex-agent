@@ -304,10 +304,12 @@ def run_matrix(base: Path) -> list[Result]:
     for template in (
         "article",
         "ieee",
-        "ieee-journal",
-        "ieee-journal-onecolumn",
+        "leafgit-ieee-conf-50-50",
+        "leafgit-ieee-journal-50-50",
+        "leafgit-ieee-journal-100",
+        "leafgit-conference-beamer-slide",
         "thesis",
-        "thesis-hcmute",
+        "leafgit-thesis",
     ):
         c("new", [f"t-{template}", "-t", template, "--parent", str(made)])
     c("new", ["t-article", "-t", "article", "--parent", str(made)], NO, "already")

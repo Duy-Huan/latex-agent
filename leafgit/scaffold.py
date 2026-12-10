@@ -6,6 +6,7 @@ built-in ones. LeafGit never creates an Overleaf project and does not link one h
 
 from __future__ import annotations
 
+import contextlib
 import re
 import shutil
 import tempfile
@@ -17,9 +18,15 @@ from leafgit.git_ops import GitError, GitManager
 from leafgit.language import add_vietnamese_packages
 from leafgit.links import choices
 from leafgit.overleaf_wrapper import DATA_DIR, OverleafClient, OverleafError
-from leafgit.registry import PROJECT_NAME, ProjectRegistry, RegistryError, register_repo
+from leafgit.registry import (
+    PROJECT_NAME,
+    LatexEngine,
+    ProjectRegistry,
+    RegistryError,
+    register_repo,
+)
 from leafgit.repo_layout import RepoLayoutError, init_layout
-from leafgit.template_info import SPEC_FILE, PaperInfo, fill, read_spec
+from leafgit.template_info import SPEC_FILE, InfoError, PaperInfo, fill, read_spec
 from leafgit.zip_import import unpack_template
 
 DATA = Path(__file__).parent / "templates"
@@ -39,11 +46,17 @@ def _templates(config_dir: Path) -> dict[str, tuple[str, Path]]:
     return found
 
 
-def list_templates(config_dir: Path) -> list[dict[str, str]]:
+def list_templates(config_dir: Path) -> list[dict[str, Any]]:
     """The templates by name; a user's template hides the built-in one of that name."""
-    return [
-        {"name": name, "source": src} for name, (src, _) in sorted(_templates(config_dir).items())
-    ]
+    listed = []
+    for name, (source, root) in sorted(_templates(config_dir).items()):
+        item: dict[str, Any] = {"name": name, "source": source}
+        # A broken template.yaml is reported when the template is used, not by the list.
+        with contextlib.suppress(InfoError):
+            if tags := read_spec(root).tags:
+                item["tags"] = tags
+        listed.append(item)
+    return listed
 
 
 def create_project(
@@ -140,6 +153,7 @@ def _fill(
     name = target.name
     git = GitManager(target)
     git._run(["init", "-b", "main"])
+    engine: LatexEngine = "pdflatex"
     if source is None:
         # Into an empty folder and without mirroring, so nothing can be deleted.
         if not client.pull(str(overleaf_id), target, mirror=False):
@@ -154,10 +168,12 @@ def _fill(
             shutil.copytree(translated, target, dirs_exist_ok=True)
         # A project name has no LaTeX special character once "_" is a space.
         title = name.replace("_", " ").replace("-", " ")
-        fill(target, read_spec(source), info or PaperInfo(), title, language)
+        spec = read_spec(source)
+        engine = spec.engine
+        fill(target, spec, info or PaperInfo(), title, language)
     main_tex = _main_tex(target)
     if language == "vi":  # a preamble that loads its own language package is left alone
-        add_vietnamese_packages(target, main_tex, "pdflatex")
+        add_vietnamese_packages(target, main_tex, engine)
     init_layout(target, main_tex=main_tex)
     for rel in _FOLDERS:
         (target / rel).mkdir(parents=True, exist_ok=True)
@@ -167,7 +183,7 @@ def _fill(
     git.create_branch("dev")
     register_repo(registry, target, name)
     try:
-        registry.update_project(name, main_tex=main_tex, language=language)
+        registry.update_project(name, main_tex=main_tex, language=language, engine=engine)
         registry.set_active(name)
     except BaseException:
         registry.remove_project(name)

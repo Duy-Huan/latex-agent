@@ -40,7 +40,8 @@ def new_cmd(
             "Give --template <name>, --from-zip <file> or --from-overleaf <ID>. Templates:"
         )
         for item in list_templates(config_dir):
-            console.print(f"  {item['name']} ({item['source']})", markup=False)
+            tags = ", ".join([item["source"], *item.get("tags", [])])
+            console.print(f"  {item['name']} ({tags})", markup=False)
         raise typer.Exit(code=1)
     try:
         done = create_project(

@@ -65,19 +65,43 @@ def test_every_built_in_takes_the_details(
     spec = read_spec(DATA / "papers" / template)
     if "school" in spec.fields:
         assert r"Trường X \& Y" in text
-    if spec.authors != "thesis":
+    if spec.authors not in ("thesis", "slides"):
         assert "ORCID: 0000-0002-1825-0097" in text
     if shutil.which("pdflatex") and shutil.which("latexmk"):
-        result = LatexCompiler().compile(repo)
+        result = LatexCompiler().compile(repo, engine=spec.engine)
         assert result.success, result.errors
+
+
+def test_a_tag_is_a_short_plain_word(tmp_path: Path) -> None:
+    (tmp_path / "template.yaml").write_text("tags: ['Not A Tag']\n")
+    with pytest.raises(InfoError, match="a tag is"):
+        read_spec(tmp_path)
 
 
 def test_author_styles() -> None:
     two = [Author(name="A", email="a@b.vn"), Author(name="B")]
+    assert format_authors(two, "slides") == "A\\\\ {\\scriptsize a@b.vn} \\and B"
     assert format_authors(two, "thesis") == "A \\\\ B"
     assert format_authors(two, "plain") == "A\\thanks{e-mail: a@b.vn}\n\\and\nB"
     assert format_authors(two, "ieee-journal") == "A,~B%\n\\thanks{A: e-mail: a@b.vn.}"
     assert "\\IEEEauthorblockA{e-mail: a@b.vn}" in format_authors(two, "ieee-conference")
+
+
+def test_authors_of_the_signal_processing_conference_template() -> None:
+    authors = [
+        Author(name="A", affiliation="Uni", email="a@b.vn", orcid="0000-0002-1825-0097"),
+        Author(name="B", affiliation="Uni", email="b@b.vn"),
+        Author(name="C", email="c@b.vn"),
+        Author(name="D"),
+    ]
+    assert format_authors(authors, "ieee-sps").split("\n") == [
+        "\\addauthor{A\\thanks{A: ORCID: 0000-0002-1825-0097.}}{1}",
+        "\\addauthor{B}{1}",
+        "\\addauthor{C\\thanks{C: e-mail: c@b.vn.}}{}",
+        "\\addauthor{D}{}",
+        "\\addaffiliation{1}{Uni}",
+        "\\addemail{1}{a@b.vn, b@b.vn}",
+    ]
 
 
 @pytest.mark.parametrize(
@@ -90,6 +114,7 @@ def test_author_styles() -> None:
         {"school": "two\nlines"},
         {"school": "x" * 301},
         {"unknown": "x"},
+        {"covers": "3"},
     ],
 )
 def test_what_cannot_be_used_is_refused(data: dict[str, object]) -> None:

@@ -29,10 +29,12 @@ runner = CliRunner()
 BUILT_IN = (
     "article",
     "ieee",
-    "ieee-journal",
-    "ieee-journal-onecolumn",
+    "leafgit-conference-beamer-slide",
+    "leafgit-ieee-conf-50-50",
+    "leafgit-ieee-journal-100",
+    "leafgit-ieee-journal-50-50",
+    "leafgit-thesis",
     "thesis",
-    "thesis-hcmute",
 )
 TRANSLATED = BUILT_IN
 
@@ -105,7 +107,8 @@ def test_built_in_template(template: str, papers: Path, config_dir: Path) -> Non
     assert active is not None and active.name == "my_paper-1"
     assert active.overleaf_id == "local_only" and not active.overleaf_locked
     if shutil.which("pdflatex") and shutil.which("latexmk"):
-        result = LatexCompiler().compile(repo)
+        engine = ProjectRegistry(config_dir).get_project(repo.name).engine
+        result = LatexCompiler().compile(repo, engine=engine)
         assert result.success, result.errors
 
 
@@ -121,15 +124,16 @@ def test_built_in_template_in_vietnamese(template: str, papers: Path, config_dir
     assert _git(repo, "status", "--porcelain") == ""
     assert check_layout(repo) == []
     if shutil.which("pdflatex") and shutil.which("latexmk"):
-        result = LatexCompiler().compile(repo)
+        engine = ProjectRegistry(config_dir).get_project(repo.name).engine
+        result = LatexCompiler().compile(repo, engine=engine)
         assert result.success, result.errors
 
 
 def test_a_users_template_is_not_translated(papers: Path, config_dir: Path) -> None:
-    mine = config_dir / "templates" / "thesis-hcmute"
+    mine = config_dir / "templates" / "leafgit-thesis"
     mine.mkdir(parents=True)
     (mine / "main.tex").write_text("\\documentclass{article}\n% mine\n")
-    create_project("p", papers, config_dir, template="thesis-hcmute", language="vi")
+    create_project("p", papers, config_dir, template="leafgit-thesis", language="vi")
     assert "% mine" in (papers / "p" / "main.tex").read_text()
     assert not (papers / "p" / "hcmutethesis.sty").exists()
 
@@ -157,11 +161,17 @@ def test_user_template_overrides(papers: Path, config_dir: Path) -> None:
     assert list_templates(config_dir) == [
         {"name": "article", "source": "user"},
         {"name": "ieee", "source": "built-in"},
-        {"name": "ieee-journal", "source": "built-in"},
-        {"name": "ieee-journal-onecolumn", "source": "built-in"},
         {"name": "lab", "source": "user"},
+        {
+            "name": "leafgit-conference-beamer-slide",
+            "source": "built-in",
+            "tags": ["leafgit-templates"],
+        },
+        {"name": "leafgit-ieee-conf-50-50", "source": "built-in", "tags": ["leafgit-templates"]},
+        {"name": "leafgit-ieee-journal-100", "source": "built-in", "tags": ["leafgit-templates"]},
+        {"name": "leafgit-ieee-journal-50-50", "source": "built-in", "tags": ["leafgit-templates"]},
+        {"name": "leafgit-thesis", "source": "built-in", "tags": ["leafgit-templates"]},
         {"name": "thesis", "source": "built-in"},
-        {"name": "thesis-hcmute", "source": "built-in"},
     ]
     create_project("p", papers, config_dir)  # the default template, here the user's
     repo = papers / "p"

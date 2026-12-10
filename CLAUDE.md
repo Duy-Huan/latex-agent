@@ -120,6 +120,7 @@ code-server and LaTeX Workshop versions and sha256 are pinned in `vscode_server.
 
 ### New papers and revision tickets
 
+- A LeafGit template is a folder `leafgit/templates/papers/leafgit-<name>/` (repository layout, `template.yaml` with `tags: [leafgit-templates]`) plus its Vietnamese files under `templates/vi/`; add it to `BUILT_IN` in `tests/test_new.py`, to `tests/qa/cli_cases.py` and to the guide.
 - `scaffold.py` (`cli_new.py`, `zip_import.py`, `web/new_routes.py`, data in `leafgit/templates/`; `tests/test_new.py`): never creates or links an Overleaf project, never writes into a non-empty folder, rolls back on failure. No MCP tool.
 - `issues.py` (`cli_issues.py`, `web/issue_routes.py`; `tests/test_issues.py`, `test_issue_front_ends.py`): per-repo state in `.agents/issues/`. MCP tools `leafgit_issue_list/get/create/submit_fix` only; none may approve, reject or write guidance, and `write_latex_file` refuses ticket files. Keep it that way. CLI approve/reject need a terminal.
 
