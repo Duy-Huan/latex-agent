@@ -1270,6 +1270,16 @@ def create_app(config_dir: Path | None = None, auth_token: str | None = None) ->
         proj = _active_project()
         return {"project": proj.name, "state": PaperOrchestra(proj.path).reset().model_dump()}
 
+    @fastapi_app.get("/api/help")
+    def help_api() -> dict[str, Any]:
+        from leafgit.help import help_groups
+
+        try:
+            repo = ProjectRegistry(config_dir).get_project(None).path
+        except (RegistryError, ValueError):
+            repo = None
+        return {"groups": help_groups(repo)}
+
     @fastapi_app.get("/api/skills")
     def list_skills_api() -> dict[str, Any]:
         from leafgit.skills_manager import SkillsManager

@@ -616,6 +616,36 @@ def editor_and_pdf(ui: UI, paths: Paths) -> None:
 
 
 @flow
+def help_window(ui: UI, paths: Paths) -> None:
+    def open_help() -> None:
+        ui.click("#layoutMoreBtn")
+        ui.click("#btnHelp")
+
+    with ui.case("Help", "the ? button explains commands and skills"):
+        open_help()
+        ui.api("GET", "/api/help")
+        ui.has("#helpBody", "latex-figure-craft")
+        ui.has("#helpBody", "/leafgit-remote")
+    with ui.case("Help", "search narrows the list"):
+        ui.fill("#helpSearch", "tikz_diagram")
+        ui.has("#helpBody", "tikz_diagram")
+        ui.true("!document.getElementById('helpBody').textContent.includes('acm_sigconf')")
+        ui.fill("#helpSearch", "zzzz")
+        ui.has("#helpBody", "Nothing found")
+    with ui.case("Help", "the close button, Escape and the backdrop close it"):
+        ui.click(ui.on("closeHelp()"))
+        ui.gone("#helpModal")
+        open_help()
+        ui.shown("#helpModal")
+        ui.page.keyboard.press("Escape")
+        ui.gone("#helpModal")
+        open_help()
+        ui.shown("#helpModal")
+        ui.page.mouse.click(5, 300)
+        ui.gone("#helpModal")
+
+
+@flow
 def latex_workshop(ui: UI, paths: Paths) -> None:
     original = (paths["paper"] / "main.tex").read_text(encoding="utf-8")
 

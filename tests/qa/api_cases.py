@@ -213,6 +213,7 @@ def cases(api: Api, paper: Path) -> None:
     g("POST", "/api/compile", json={"clean": True})
     g("GET", "/api/latex/outline")
     g("GET", "/api/latex/problems")
+    g("GET", "/api/help")
     g("GET", "/api/latex/wordcount")
     g("GET", "/api/latex/completions")
     g("POST", "/api/latex/lint", json={"file": "main.tex", "text": "a}"})

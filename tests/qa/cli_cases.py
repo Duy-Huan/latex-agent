@@ -193,6 +193,8 @@ def run_matrix(base: Path) -> list[Result]:
     c("latex wordcount", ["-p", "ghost"], NO)
     c("latex problems", [], says="0 error(s)")
     c("latex lint", [], says="0 error(s)")
+    c("help", [], says="latex-figure-craft")
+    c("help", ["nope"], NO)
     c("latex lint", ["ghost.tex"], NO)
     c("latex problems", ["-p", "ghost"], NO)
     c("export-zip", ["--output", str(base / "out.zip")])

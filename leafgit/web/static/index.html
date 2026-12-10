@@ -355,7 +355,7 @@
     #layoutMoreMenu #btnCommandPalette span { display: none; }
     #layoutMoreMenu > button { width: 100%; justify-content: flex-start; border: 0 !important; background: transparent !important; text-align: left; font-size: 12px; }
     #layoutMoreMenu > button:hover { background: color-mix(in srgb, var(--text-primary) 8%, transparent) !important; }
-    #layoutMoreMenu > #btnThemeToggle::after, #layoutMoreMenu > #btnCommandPalette::after { content: attr(title); margin-left: 8px; font-family: inherit; }
+    #layoutMoreMenu > #btnThemeToggle::after, #layoutMoreMenu > #btnHelp::after, #layoutMoreMenu > #btnCommandPalette::after { content: attr(title); margin-left: 8px; font-family: inherit; }
     .split-resizer { background: transparent; width: 1px; position: relative; z-index: 5; }
     .split-resizer::after { content: ""; position: absolute; inset: 0 -3px; }
     .split-resizer:hover, body.layout-dragging .split-resizer { background: var(--accent); }
@@ -492,13 +492,14 @@
         ⚙<span id="settingsDot" class="hidden absolute -top-1 -right-1 w-2 h-2 rounded-full bg-amber-400" title="A new version is available"></span>
       </button>
       <div class="layout-more relative">
-        <button id="layoutMoreBtn" type="button" onclick="layoutToggleMore()" class="px-2.5 py-1.5 rounded-lg bg-[#1b1b21] hover:bg-[#24242c] border border-zinc-800 text-xs text-zinc-300 transition" title="Accounts, command palette, theme" aria-label="More" aria-haspopup="true">⋯</button>
+        <button id="layoutMoreBtn" type="button" onclick="layoutToggleMore()" class="px-2.5 py-1.5 rounded-lg bg-[#1b1b21] hover:bg-[#24242c] border border-zinc-800 text-xs text-zinc-300 transition" title="Accounts, help, command palette, theme" aria-label="More" aria-haspopup="true">⋯</button>
         <div id="layoutMoreMenu" class="hidden absolute right-0 top-10 w-52 bg-[#18181c] border border-zinc-700/90 rounded-xl shadow-2xl p-1.5 z-50 flex flex-col gap-0.5">
       <button id="btnOpenAuthModal" type="button" onclick="openAuthModal()" class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#1b1b21] hover:bg-[#24242c] border border-zinc-800 text-xs font-medium text-zinc-200 transition" title="Configure GitHub & Overleaf Accounts for Auto-Sync">
         <span>🔐</span><span class="hidden md:inline">Accounts</span>
         <span id="authDotGh" class="w-1.5 h-1.5 rounded-full bg-zinc-600" title="GitHub status"></span>
         <span id="authDotOl" class="w-1.5 h-1.5 rounded-full bg-zinc-600" title="Overleaf status"></span>
       </button>
+      <button id="btnHelp" type="button" onclick="openHelp()" class="px-2.5 py-1.5 rounded-lg bg-[#1b1b21] hover:bg-[#24242c] border border-zinc-800 text-xs font-medium text-zinc-200 transition" title="Help: commands and skills">?</button>
       <button id="btnCommandPalette" type="button" onclick="openCommandPalette()" class="hidden sm:flex items-center gap-1 px-2 py-1.5 rounded-lg bg-[#1b1b21] hover:bg-[#24242c] border border-zinc-800 text-[11px] font-mono text-zinc-400 hover:text-zinc-100 transition" title="Command Palette (Ctrl+K)">
         <span>⌘K</span>
       </button>
@@ -531,6 +532,18 @@
       <div id="npError" class="hidden text-rose-300 break-words"></div>
       <button id="npCreate" type="submit" class="w-full px-3 py-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-600 disabled:opacity-50 font-semibold text-white">Create</button>
     </form>
+  </div>
+
+  <!-- Help: what each command and skill does -->
+  <div id="helpModal" onclick="if(event.target===this) closeHelp()" onkeydown="if(event.key==='Escape') closeHelp()" class="hidden fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="w-full max-w-2xl h-[80vh] flex flex-col bg-[#16161b] border border-zinc-700 rounded-2xl shadow-2xl text-xs text-zinc-100">
+      <div class="flex items-center gap-2 px-5 py-3 border-b border-zinc-800">
+        <h3 class="text-sm font-semibold">Help</h3>
+        <input id="helpSearch" type="search" oninput="renderHelp()" placeholder="Search…" class="flex-1 min-w-0 bg-slate-950 border border-slate-700 rounded px-2.5 py-1" />
+        <button type="button" onclick="closeHelp()" class="px-2 py-1 rounded hover:bg-zinc-800 text-zinc-400">✕</button>
+      </div>
+      <div id="helpBody" class="flex-1 overflow-y-auto px-5 py-3 space-y-4"></div>
+    </div>
   </div>
 
   <!-- Settings (accounts, paper links, projects, sync, agents, appearance, updates) -->
@@ -2276,6 +2289,7 @@
       { label: 'Sync Repo Sessions (Multi-Device Hydrate)', group: 'AI', run: () => { switchTab('agents'); hydrateRepoSessions(); } },
       { label: 'Toggle Dark / Light Mode', group: 'Theme', run: () => toggleThemeMode() },
       { label: 'Open Settings', group: 'Nav', run: () => openSettings() },
+      { label: 'Help: commands and skills', group: 'Nav', run: () => openHelp() },
       { label: 'New Project', group: 'Nav', run: () => openNewProject() },
       { label: 'Open Project (this machine or a server)', group: 'Nav', run: () => toggleProjectPicker(true) },
       { label: 'Check for LeafGit Updates', group: 'Nav', run: () => openSettings('updates') },
@@ -2376,6 +2390,34 @@
       await loadGitStatus();
       await refreshPdf();
       showToast(`Switched to ${name}`);
+    }
+
+    let helpGroups = [];
+
+    async function openHelp() {
+      const data = await hostRequest('/api/help');
+      if (!data) return;
+      helpGroups = data.groups;
+      document.getElementById('helpModal').classList.remove('hidden');
+      document.getElementById('helpSearch').value = '';
+      renderHelp();
+      document.getElementById('helpSearch').focus();
+    }
+
+    function closeHelp() {
+      document.getElementById('helpModal').classList.add('hidden');
+    }
+
+    function renderHelp() {
+      const query = document.getElementById('helpSearch').value.toLowerCase().trim();
+      const sections = helpGroups.map(group => {
+        const items = group.items.filter(i => `${i.name} ${i.does} ${i.when}`.toLowerCase().includes(query));
+        if (!items.length) return '';
+        return `<section><h4 class="font-semibold text-zinc-300 mb-1">${escHtml(group.title)}</h4>` + items.map(i =>
+          `<div class="py-1.5 border-b border-zinc-800/70"><div class="font-mono text-amber-300">${escHtml(i.name)}</div>
+            <div>${escHtml(i.does)}</div><div class="text-zinc-500">Dùng: ${escHtml(i.when)}</div></div>`).join('') + '</section>';
+      }).join('');
+      document.getElementById('helpBody').innerHTML = sections || '<div class="text-zinc-500">Nothing found.</div>';
     }
 
     async function openNewProject() {

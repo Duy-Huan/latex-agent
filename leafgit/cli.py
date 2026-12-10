@@ -1212,6 +1212,32 @@ def monitor(
         console.print(table)
 
 
+@app.command("help")
+def help_cmd(
+    name: str = typer.Argument("", help="A skill or command to explain."),
+) -> None:
+    """Explain LeafGit's chat commands and skills."""
+    from leafgit.help import help_groups
+
+    try:
+        repo = ProjectRegistry().get_project(None).path
+    except (RegistryError, ValueError):
+        repo = None
+    shown = 0
+    for group in help_groups(repo):
+        items = [i for i in group["items"] if not name or i["name"].lstrip("/") == name.lstrip("/")]
+        if not items:
+            continue
+        console.print(f"\n{group['title']}", markup=False, style="bold")
+        for item in items:
+            shown += 1
+            console.print(f"  {item['name']}", markup=False, style="cyan")
+            console.print(f"    {item['does']}\n    Dùng: {item['when']}", markup=False)
+    if not shown:
+        console.print(f"No skill or command named '{name}'. Run: lgit help", markup=False)
+        raise typer.Exit(code=1)
+
+
 @app.command("ui")
 def ui(
     host: str = typer.Option("127.0.0.1", "--host", help="Bind host."),
