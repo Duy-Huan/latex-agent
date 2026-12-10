@@ -22,6 +22,9 @@ depends:
   - openssh-client
   - tmux
   - latexmk
+  - hunspell
+  - hunspell-en-us
+  - hunspell-vi
   - texlive-latex-recommended
   - texlive-latex-extra
   - texlive-xetex

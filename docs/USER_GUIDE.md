@@ -264,6 +264,10 @@ The **Problems** panel marks mistakes in the text you are typing, before you sav
 
 Select lines of LaTeX (or text on the PDF), press **✨ AI Edit Selection** (`Ctrl+I`), and say what you want. You get a word-by-word diff: **Approve** writes it and recompiles, **Reject** leaves the file. Only the selected lines can change.
 
+**Undo and redo** work as in Overleaf: `Ctrl+Z`, `Ctrl+Y` or `Ctrl+Shift+Z`, or the ↶ ↷ buttons. Each file keeps its own history while the page is open, so undo never brings in the text of another file.
+
+**Spelling** is checked as you type, as in Overleaf: a red wave marks a word; hover it to take a suggestion or **Add to dictionary** (kept in `.paper_materials/dictionary.txt`, so co-authors share it). Commands, maths, citation keys, file names and comments are skipped. Words with Vietnamese letters are checked in Vietnamese, the others in the paper's writing language (a Vietnamese paper also accepts English terms). **ABC ✓** above the editor, or Settings > Appearance, switches it off. `lgit latex spell` does the same in the terminal. It uses the system's `hunspell` (package `hunspell`, dictionaries `hunspell-en-US` and `hunspell-vi`).
+
 ## Compile
 
 Press **▶ Compile** (or `Ctrl+S`), or run `lgit compile -p NAME`.

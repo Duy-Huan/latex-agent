@@ -187,6 +187,16 @@ else:
     sys.exit("notebooklm: not available in the matrix")
 """
 
+# Only "reciever" is misspelt.
+FAKE_HUNSPELL = """
+import sys
+words = [w.lstrip("^") for w in sys.stdin.read().split()]
+if sys.argv[-1] == "-l":
+    print("\\n".join(w for w in words if w == "reciever"))
+else:
+    print("@(#) fake\\n& reciever 1 0: receiver")
+"""
+
 # Repositories are bare Git folders in <QA_GITHUB>; Git reaches them through url.insteadOf.
 FAKE_GH = """
 import json, os, subprocess, sys
@@ -303,6 +313,7 @@ def make(base: Path) -> dict[str, str]:
     _script(fake / "overleaf", FAKE_OVERLEAF)
     _script(fake / "gh", FAKE_GH)
     _script(fake / "notebooklm", FAKE_NOTEBOOKLM)
+    _script(fake / "hunspell", FAKE_HUNSPELL)
     for name in ("claude", "agy", "codex"):
         tui = repr(str(REPO / "tests" / "fake_tui.py"))
         _script(fake / name, FAKE_AGENT.replace("__FAKE_TUI__", tui))

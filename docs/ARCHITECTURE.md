@@ -102,6 +102,7 @@ Shell layout (`index.html`, every identifier prefixed `layout`): the left bar `#
 | | `account.py`, `cli_account.py`, `web/account_routes.py` | The private repository `<login>/leafgit-config` shares the paper list and user templates between computers (`lgit account`, `/api/account`); created only after confirmation, refused unless private, downloaded content validated, nothing removed. No MCP tool |
 | Installation | `server.py`, `updates.py` | Background server (`up`/`down`), check for and install new versions |
 | Writing | `compiler.py`, `synctex_mapper.py` | Compile, map PDF ↔ source |
+| | `spelling.py` | Spell check of the prose with `hunspell` (English, Vietnamese by word), the paper's own dictionary; `/api/spelling`, `lgit latex spell`; no MCP tool |
 | | `scoped_edit.py`, `diff_hunks.py` | Edits within a selected range, per-hunk diffs |
 | | `agent_runner.py` | The Web UI runs `claude`/`agy`/`codex` for one turn (chat, editing a selection); when editing a selection, `claude` has no tools and the file changes only after the author approves |
 | | `latex_tools.py` | LaTeX Workshop style: outline, problems from the compile log, word count, `\ref`/`\cite` keys, forward SyncTeX |

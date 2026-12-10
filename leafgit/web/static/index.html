@@ -241,6 +241,7 @@
     #pdfPane { max-width: calc(100% - 280px); }
     #tabIde[data-layout-mode="latex"] :is(#pdfPane, #splitResizer) { display: none; }
     #tabIde[data-layout-mode="pdf"] :is(#editorPane, #splitResizer) { display: none; }
+    #tabIde[data-layout-mode="pdf"] #editorTools { visibility: hidden; }
     #tabIde[data-layout-mode="pdf"] #pdfPane { width: 100% !important; max-width: none; border-left: 0; }
     .layout-mode-btn { padding: 2px 10px; font-size: 11px; font-weight: 500; border-radius: 6px; color: #a1a1aa; }
     .layout-mode-btn:hover { color: #f4f4f5; }
@@ -363,6 +364,7 @@
     .lw-diag-resizer:hover, .lw-diag-resizer:focus-visible { background: var(--accent); }
     .lw-fix-btn { font-size: 10px; border: 1px solid currentColor; border-radius: 6px; padding: 0 5px; margin-left: 6px; opacity: 0.85; }
     .cm-diagnostic { white-space: pre-line; }
+    .cm-lintRange.cm-spell { background-image: none; text-decoration: underline wavy #e5484d; text-underline-offset: 3px; }
     /* AI ghost text and the completion list */
     .cm-lw-ghost { color: #7d8590; opacity: 0.8; white-space: pre-wrap; font-style: italic; }
     .cm-tooltip-autocomplete > ul { max-height: 16em !important; }
@@ -390,8 +392,8 @@
       header > div:first-child > div.relative { min-width: 0 !important; max-width: 4.5rem !important; flex-shrink: 1; }
       header > div:first-child { min-width: 0; flex: 1 1 0; }
       header > div:last-child { gap: 4px !important; }
-      #editorPane > div:first-child { overflow-x: auto; white-space: nowrap; }
-      #editorPane > div:first-child > div { flex-wrap: nowrap; }
+      #editorTools { flex-wrap: nowrap; overflow-x: auto; white-space: nowrap; margin: 0 6px; }
+      #editorTools span#currentFileLabel, #editorTools span#compileStatusLabel { display: inline !important; }
     }
     ::-webkit-scrollbar { width: 6px; height: 6px; }
     ::-webkit-scrollbar-track { background: transparent; }
@@ -826,6 +828,10 @@
             <span class="font-semibold text-zinc-200">Theme</span>
             <div><button type="button" onclick="toggleThemeMode()" class="px-3 py-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 disabled:opacity-50 disabled:cursor-not-allowed">Switch dark / light</button></div>
           </div>
+          <div class="p-3.5 rounded-xl bg-[#101014] border border-zinc-800 space-y-2">
+            <span class="font-semibold text-zinc-200">Editor</span>
+            <label class="flex items-center gap-2 text-xs text-zinc-200"><input id="chkSpelling" type="checkbox" onchange="toggleSpelling(this.checked)" /> Check spelling (English and Vietnamese)</label>
+          </div>
           </section>
           <section id="settings-info" class="space-y-3 hidden">
             <div class="flex items-center justify-between">
@@ -917,8 +923,40 @@
   <!-- TAB 1: Overleaf-like Split-Pane LaTeX IDE + Overleaf AI-Mode Inline Scoped Edit -->
   <main id="tabIde" data-layout-mode="both" class="flex-1 flex flex-col min-h-0 relative">
     <!-- IDE toolbar: file tree toggle and the Overleaf-style view mode switcher -->
-    <div id="layoutIdeBar" class="h-8 shrink-0 bg-slate-900 border-b border-slate-800 px-2 flex items-center justify-between text-xs">
+    <div id="layoutIdeBar" class="min-h-9 py-1 shrink-0 bg-slate-900 border-b border-slate-800 px-2 flex items-center justify-between text-xs">
       <button id="layoutTreeToggle" type="button" onclick="layoutToggleTree()" class="flex items-center gap-1.5 px-1.5 py-0.5 rounded text-slate-400 hover:text-slate-100 hover:bg-slate-800 transition" title="Show / hide the file tree (Ctrl+B)" aria-label="Toggle file tree"><svg class="w-[18px] h-[18px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6a1 1 0 0 1 1-1h5l2 2h9a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1z"/></svg><span>Files</span></button>
+      <div id="editorTools" class="flex-1 min-w-0 flex flex-wrap items-center gap-x-1.5 gap-y-1 mx-3 text-[11px] text-slate-400">
+          <span id="currentFileLabel" class="font-mono text-slate-200">No file selected</span>
+          <button id="btnUndo" type="button" onclick="cmHistory('undo')" class="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 border border-slate-700 text-[11px] text-slate-200" title="Undo (Ctrl+Z)" aria-label="Undo">↶</button>
+          <button id="btnRedo" type="button" onclick="cmHistory('redo')" class="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 border border-slate-700 text-[11px] text-slate-200" title="Redo (Ctrl+Y or Ctrl+Shift+Z)" aria-label="Redo">↷</button>
+          <button id="btnSpell" type="button" onclick="toggleSpelling()" class="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 border border-slate-700 text-[11px]" title="Check spelling (English and Vietnamese)">ABC ✓</button>
+          <button id="btnToggleFind" onclick="toggleFindBar()" class="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 border border-slate-700 text-[11px] text-slate-200" title="Find / Grep / Replace (Ctrl+F)">
+            🔍 Find / Grep
+          </button>
+          <button id="btnTikz" onclick="tikzOpen()" class="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 border border-slate-700 text-[11px] text-slate-200" title="Edit TikZ with live preview">
+            📐 TikZ
+          </button>
+          <button id="btnOpenInlineAi" onclick="openInlineAiFromEditorSelection()" class="px-2 py-0.5 rounded bg-[#2a1f1a] hover:bg-[#382720] border border-[#d97757]/50 text-[11px] text-[#f2a68d] font-medium transition" title="Edit ONLY the highlighted LaTeX lines with AI (Ctrl+I)">
+            ✨ AI Edit Selection
+          </button>
+          <button id="btnTicketFromSelection" onclick="ticketFromSelection()" class="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 border border-slate-700 text-[11px] text-slate-200" title="Create a Revision Ticket for the highlighted LaTeX lines">
+            ＋ Ticket
+          </button>
+          <button id="btnToggleLiveDiff" onclick="toggleLiveDiff()" class="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 border border-slate-700 text-[11px] text-amber-300 font-medium transition" title="Show real-time minor-segment Git diff vs HEAD with per-hunk Revert">
+            ± Live Diff (<span id="liveDiffCount">0</span>)
+          </button>
+          <span class="w-px h-4 bg-slate-700 mx-0.5"></span>
+        <button id="lwOutlineBtn" type="button" onclick="lwToggleOutline()" class="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200" title="Document outline: sections, figures, labels">☰ Outline</button>
+        <button id="lwSyncBtn" type="button" onclick="lwForwardSearch()" class="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200" title="Show this line in the PDF (Ctrl+Alt+J). Double-click the PDF to jump back.">⇄ PDF</button>
+        <button id="lwWordBtn" type="button" onclick="lwShowWords()" class="px-2 py-0.5 rounded hover:bg-slate-800 text-slate-300" title="Word count">Words: –</button>
+        <button id="btnAiSuggest" type="button" onclick="lwToggleSuggest()" aria-pressed="false" class="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 border border-slate-700 text-[11px] text-slate-200 whitespace-nowrap" title="Grey AI suggestions while you type; text near the cursor is sent to the selected model">
+            👻 AI suggest: Off
+        </button>
+        <label class="flex items-center gap-1 cursor-pointer select-none" title="Save and compile 2 s after you stop typing">
+          <input id="lwAutoCompile" type="checkbox" onchange="lwSetAutoCompile(this.checked)" class="accent-emerald-500" /><span>Auto-compile</span>
+        </label>
+        <span id="compileStatusLabel" class="ml-auto text-slate-400 whitespace-nowrap">Ready</span>
+      </div>
       <div class="flex items-center gap-0.5 bg-slate-950 border border-slate-800 rounded-lg p-0.5" role="group" aria-label="View mode">
         <button id="layoutModeLatex" type="button" onclick="layoutSetMode('latex')" class="layout-mode-btn" title="LaTeX only" aria-pressed="false">LaTeX</button>
         <button id="layoutModeBoth" type="button" onclick="layoutSetMode('both')" class="layout-mode-btn" title="Both: editor and PDF side by side" aria-pressed="true">Both</button>
@@ -953,47 +991,12 @@
 
     <!-- Center Pane: Editor -->
     <section id="editorPane" class="flex-1 flex flex-col min-w-[280px] bg-slate-950">
-      <div class="h-9 bg-slate-900/70 border-b border-slate-800 px-3 flex items-center justify-between text-xs text-slate-400">
-        <div class="flex items-center gap-2">
-          <span id="currentFileLabel" class="font-mono text-slate-200">No file selected</span>
-          <button id="btnToggleFind" onclick="toggleFindBar()" class="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 border border-slate-700 text-[11px] text-slate-200" title="Find / Grep / Replace (Ctrl+F)">
-            🔍 Find / Grep
-          </button>
-          <button id="btnTikz" onclick="tikzOpen()" class="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 border border-slate-700 text-[11px] text-slate-200" title="Edit TikZ with live preview">
-            📐 TikZ
-          </button>
-          <button id="btnOpenInlineAi" onclick="openInlineAiFromEditorSelection()" class="px-2 py-0.5 rounded bg-[#2a1f1a] hover:bg-[#382720] border border-[#d97757]/50 text-[11px] text-[#f2a68d] font-medium transition" title="Edit ONLY the highlighted LaTeX lines with AI (Ctrl+I)">
-            ✨ AI Edit Selection
-          </button>
-          <button id="btnTicketFromSelection" onclick="ticketFromSelection()" class="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 border border-slate-700 text-[11px] text-slate-200" title="Create a Revision Ticket for the highlighted LaTeX lines">
-            ＋ Ticket
-          </button>
-          <button id="btnToggleLiveDiff" onclick="toggleLiveDiff()" class="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 border border-slate-700 text-[11px] text-amber-300 font-medium transition" title="Show real-time minor-segment Git diff vs HEAD with per-hunk Revert">
-            ± Live Diff (<span id="liveDiffCount">0</span>)
-          </button>
-        </div>
-        <span id="compileStatusLabel" class="text-slate-400">Ready</span>
-      </div>
-
       <div id="aiSuggestBar" class="hidden px-3 py-1 flex flex-wrap items-center gap-x-2 gap-y-1 bg-slate-900/60 border-b border-slate-800 text-[11px] text-slate-400">
         <label for="aiSuggestModel">Text near the cursor is sent to</label>
         <select id="aiSuggestModel" onchange="lwPickSuggestModel(this.value)" class="bg-slate-800 border border-slate-700 rounded px-1 py-0.5 text-slate-200 max-w-[16rem]">
           <option value="claude|haiku">Claude · haiku (fast)</option>
         </select>
         <span>Tab accepts · Esc dismisses</span>
-      </div>
-
-      <!-- lw: LaTeX Workshop bar -->
-      <div id="lwBar" class="h-7 bg-slate-900/40 border-b border-slate-800 px-3 flex items-center gap-2 text-[11px] text-slate-400">
-        <button id="lwOutlineBtn" type="button" onclick="lwToggleOutline()" class="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200" title="Document outline: sections, figures, labels">☰ Outline</button>
-        <button id="lwSyncBtn" type="button" onclick="lwForwardSearch()" class="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200" title="Show this line in the PDF (Ctrl+Alt+J). Double-click the PDF to jump back.">⇄ PDF</button>
-        <button id="lwWordBtn" type="button" onclick="lwShowWords()" class="px-2 py-0.5 rounded hover:bg-slate-800 text-slate-300" title="Word count">Words: –</button>
-        <button id="btnAiSuggest" type="button" onclick="lwToggleSuggest()" aria-pressed="false" class="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 border border-slate-700 text-[11px] text-slate-200 whitespace-nowrap" title="Grey AI suggestions while you type; text near the cursor is sent to the selected model">
-            👻 AI suggest: Off
-        </button>
-        <label class="flex items-center gap-1 cursor-pointer select-none ml-auto" title="Save and compile 2 s after you stop typing">
-          <input id="lwAutoCompile" type="checkbox" onchange="lwSetAutoCompile(this.checked)" class="accent-emerald-500" /><span>Auto-compile</span>
-        </label>
       </div>
 
       <!-- Stale-TeX Guard Banner: warns when a sibling Git worktree has newer/live edits for currentFile -->
@@ -2477,13 +2480,102 @@
       return window.cmView ? window.cmView.state.doc.toString() : document.getElementById('fallbackEditor').value;
     };
 
+    // As in Overleaf, every file keeps its own undo history: Ctrl+Z never brings the text of
+    // another file into the one on screen.
+    const cmStates = new Map();
+    let cmFileKey = '';
+
     window.setEditorValue = function(text) {
-      if (window.cmView) {
-        window.cmView.dispatch({ changes: { from: 0, to: window.cmView.state.doc.length, insert: text } });
-      } else {
+      const view = window.cmView;
+      if (!view) {
         document.getElementById('fallbackEditor').value = text;
+        return;
       }
+      const key = `${document.getElementById('projectPickerName').textContent}\n${currentFile}`;
+      if (key === cmFileKey) {
+        // The same file changed from outside (an agent, a revert): this can be undone.
+        if (view.state.doc.toString() !== text) {
+          view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: text } });
+        }
+        return;
+      }
+      if (cmFileKey) {
+        cmStates.delete(cmFileKey);
+        cmStates.set(cmFileKey, view.state);
+        if (cmStates.size > 30) cmStates.delete(cmStates.keys().next().value);
+      }
+      cmFileKey = key;
+      const kept = cmStates.get(key);
+      view.setState(kept && kept.doc.toString() === text.replace(/\r\n?/g, '\n') ? kept : window.cmNewState(text));
+      window.applyEditorTheme();
+      window.lwForceLint?.();
     };
+
+    let spellOn = true;
+    try { spellOn = localStorage.getItem('lgit_spell') !== 'off'; } catch (_) { /* private mode */ }
+    let spellComplained = '';
+
+    function showSpelling() {
+      const button = document.getElementById('btnSpell');
+      button.setAttribute('aria-pressed', String(spellOn));
+      button.classList.toggle('text-emerald-300', spellOn);
+      button.classList.toggle('text-slate-500', !spellOn);
+      button.classList.toggle('line-through', !spellOn);
+      document.getElementById('chkSpelling').checked = spellOn;
+    }
+
+    function toggleSpelling(on = !spellOn) {
+      spellOn = on;
+      try { localStorage.setItem('lgit_spell', on ? 'on' : 'off'); } catch (_) { /* private mode */ }
+      showSpelling();
+      window.lwForceLint?.();
+    }
+
+    async function addSpellingWord(word) {
+      const res = await fetch('/api/spelling/words', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ word }),
+      });
+      if (!res.ok) return showToast('Could not add the word', true);
+      showToast(`Added “${word}” to this paper's dictionary`);
+      window.lwForceLint?.();
+    }
+
+    // Source of the editor's second linter: the misspelt words, as Overleaf marks them.
+    async function spellLint(view) {
+      const file = currentFile;
+      if (!spellOn || !file || !file.endsWith('.tex')) return [];
+      const doc = view.state.doc;
+      const res = await fetch('/api/spelling', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ file, text: doc.toString() }),
+      }).catch(() => null);
+      if (!res || !res.ok) return [];
+      const data = await res.json();
+      if (data.error && data.error !== spellComplained) showToast(data.error, true);
+      spellComplained = data.error;
+      return data.problems.map(p => {
+        const from = lwOffset(doc, p.line, p.column);
+        const to = lwOffset(doc, p.end_line, p.end_column);
+        return {
+          from, to, severity: 'info', source: 'spell', markClass: 'cm-spell',
+          message: `Spelling (${p.language}): ${p.word}`,
+          actions: [
+            ...p.suggestions.map(text => ({ name: text, apply: (v, a, b) => v.dispatch({ changes: { from: a, to: b, insert: text }, userEvent: 'input.spell' }) })),
+            { name: 'Add to dictionary', apply: () => addSpellingWord(p.word) },
+          ],
+        };
+      });
+    }
+
+    function cmHistory(action) {
+      const run = action === 'redo' ? window.cmRedo : window.cmUndo;
+      if (!window.cmView || !run) return;
+      run(window.cmView);
+      window.cmView.focus();
+    }
 
     function switchTab(tab) {
       const wasVscode = vscodeShown();
@@ -8540,6 +8632,7 @@
     // Initialize
     fetch('/api/events').then(r => r.json()).then(d => (d.events || []).forEach(appendEvent));
     connectWs();
+    showSpelling();
     takeRequestedProject().finally(() => { loadProjects().then(npPendingRemotes); loadHosts(); });
   </script>
 
@@ -9556,6 +9649,8 @@
         { Compartment },
         { tags },
         { linter, lintGutter, forceLinting },
+        { EditorState, StateEffect: CmEffect },
+        { undo, redo },
       ] = await Promise.all([
         import('codemirror'),
         import('@codemirror/theme-one-dark'),
@@ -9564,6 +9659,8 @@
         import('@codemirror/state'),
         import('@lezer/highlight'),
         import('@codemirror/lint'),
+        import('@codemirror/state'),
+        import('@codemirror/commands'),
       ]);
       const fallback = document.getElementById('fallbackEditor');
       const initial = fallback.value;
@@ -9585,15 +9682,33 @@
       const themeNow = () => (document.documentElement.classList.contains('light')
         ? [syntaxHighlighting(lwLight)] : [oneDarkTheme, syntaxHighlighting(lwDark)]);
       window.applyEditorTheme = () => window.cmView.dispatch({ effects: editorTheme.reconfigure(themeNow()) });
+      const extra = []; // what is added to the running editor later; a new file gets it too
+      // Linting runs after an edit; this asks for it without one (dictionary, spelling on/off).
+      const relint = CmEffect.define();
+      const lintConfig = { delay: 600, needsRefresh: u => u.transactions.some(tr => tr.effects.some(e => e.is(relint))) };
+      const setup = () => [
+        basicSetup, EditorView.lineWrapping, editorTheme.of(themeNow()), StreamLanguage.define(stex),
+        // Spelling gets its own underline and no dot in the margin.
+        lintGutter({ markerFilter: found => found.filter(d => d.source !== 'spell') }),
+        linter(async view => (await Promise.all([window.lwLint(view), window.spellLint(view)])).flat(), lintConfig),
+        ...extra,
+      ];
       window.cmView = new EditorView({
         doc: initial,
-        extensions: [
-          basicSetup, EditorView.lineWrapping, editorTheme.of(themeNow()), StreamLanguage.define(stex),
-          lintGutter(), linter(view => window.lwLint(view), { delay: 600 }),
-        ],
+        extensions: setup(),
         parent: document.getElementById('editorHost'),
       });
-      window.lwForceLint = () => forceLinting(window.cmView);
+      window.cmNewState = doc => EditorState.create({ doc, extensions: setup() });
+      window.cmAppend = extensions => {
+        extra.push(extensions);
+        window.cmView.dispatch({ effects: CmEffect.appendConfig.of(extensions) });
+      };
+      window.cmUndo = undo;
+      window.cmRedo = redo;
+      window.lwForceLint = () => {
+        window.cmView.dispatch({ effects: relint.of(null) });
+        forceLinting(window.cmView);
+      };
     } catch (_) {
       // Offline mode: fallback textarea remains active seamlessly
     }
@@ -9672,15 +9787,13 @@
         return true;
       };
       window.lwCompletionOpen = view => completionStatus(view.state) !== null;
-      window.cmView.dispatch({
-        effects: StateEffect.appendConfig.of([
+      window.cmAppend([
           // The list's keys are bound here so that Enter can be looked at first.
           autocompletion({ override: [lwSource], defaultKeymap: false, interactionDelay: 0, activateOnTypingDelay: 30 }),
           Prec.highest(keymap.of([{ key: 'Enter', run: lwEnter }, ...completionKeymap, { key: 'Tab', run: acceptCompletion }])),
           keymap.of([indentWithTab]),  // nothing open: Tab and Shift-Tab indent
           LwView.updateListener.of(update => { if (update.docChanged) window.lwOnEdit(); }),
-        ]),
-      });
+      ]);
     } catch (_) {
       // Offline: completion stays off; the rest of the editor works
     }
@@ -9731,8 +9844,7 @@
       };
       window.lwGhostShow = (pos, text) => window.cmView.dispatch({ effects: setGhost.of({ pos, text }) });
       window.lwGhostClear = () => clear(window.cmView);
-      window.cmView.dispatch({
-        effects: StateEffect.appendConfig.of([
+      window.cmAppend([
           ghost,
           Prec.highest(keymap.of([{ key: 'Tab', run: accept }, { key: 'Escape', run: clear }])),
           GhostView.updateListener.of(update => {
@@ -9742,8 +9854,7 @@
             // The completion list always wins over ghost text.
             if (window.lwCompletionOpen?.(update.view) && update.state.field(ghost, false)) queueMicrotask(() => clear(update.view));
           }),
-        ]),
-      });
+      ]);
     } catch (_) {
       // Offline: no ghost text
     }

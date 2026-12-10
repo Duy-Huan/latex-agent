@@ -39,7 +39,7 @@ main() {
     if [ ${#missing[@]} -gt 0 ]; then
         echo
         echo "LeafGit also needs: ${missing[*]}. With Homebrew (https://brew.sh):"
-        echo "  brew install node git git-lfs gh ripgrep tmux poppler"
+        echo "  brew install node git git-lfs gh ripgrep tmux poppler hunspell"
     fi
     if ! command -v latexmk >/dev/null 2>&1 && [ ! -x /Library/TeX/texbin/latexmk ]; then
         echo

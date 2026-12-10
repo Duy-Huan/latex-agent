@@ -1746,6 +1746,41 @@ def latex_lint_cmd(
         raise typer.Exit(code=1)
 
 
+@latex_app.command("spell")
+def latex_spell_cmd(
+    file: str | None = typer.Argument(None, help="File to check (default: the whole document)."),
+    project: str | None = typer.Option(None, "--project", "-p", help="Target project name."),
+    add: str = typer.Option("", "--add", help="Add a word to the paper's own dictionary."),
+) -> None:
+    """Check the spelling (English and Vietnamese) of the prose."""
+    from leafgit import latex_tools, spelling
+
+    proj = _get_project(project)
+    root = proj.path.resolve()
+    total = 0
+    with _cli_errors(spelling.SpellingError):
+        if add:
+            spelling.add_word(root, add)
+            console.print(f"Added '{add}' to {spelling.PERSONAL}", markup=False)
+            return
+        for rel in [file] if file else latex_tools.source_files(root, proj.main_tex):
+            path = (root / rel).resolve()
+            if not path.is_file() or not path.is_relative_to(root):
+                console.print(f"File not found: {rel}", markup=False)
+                raise typer.Exit(code=1)
+            text = path.read_text(encoding="utf-8", errors="replace")
+            for item in spelling.check(root, text, proj.language):
+                total += 1
+                ideas = ", ".join(item["suggestions"])
+                console.print(
+                    f"{rel}:{item['line']}:{item['column']}: {item['word']}"
+                    f" ({item['language']}){': ' + ideas if ideas else ''}",
+                    markup=False,
+                    soft_wrap=True,
+                )
+    console.print(f"{total} misspelt word(s)", markup=False)
+
+
 @latex_app.command("wordcount")
 def latex_wordcount_cmd(
     project: str | None = typer.Option(None, "--project", "-p", help="Target project name."),

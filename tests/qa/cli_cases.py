@@ -188,6 +188,9 @@ def run_matrix(base: Path) -> list[Result]:
     # Writing
     c("compile", ["--clean"], says="Compiled")
     c("compile", ["--highlight"], says="Compiled")
+    c("latex spell", [], says="misspelt")
+    c("latex spell", ["--add", "beamforming"], says="Added")
+    c("latex spell", ["ghost.tex"], NO, "not found")
     c("compile", ["--no-highlight"], says="Compiled")
     c("clean", [], says="Deleted")
     c("compile", [], says="Compiled")

@@ -491,6 +491,51 @@ def editor_and_pdf(ui: UI, paths: Paths) -> None:
         ui.has("#compileStatusLabel", "Compiled in", 90)
         ui.until(lambda: not (paper / "old-build.aux").exists(), "the stale file is gone")
         ui.gone("#compileDropdownMenu")
+    with ui.case("Editor", "undo and redo keep to the file on screen"):
+        before = ui.js("getEditorValue()")
+        ui.js(
+            "window.cmView.dispatch({changes: {from: 0, insert: '% typed\\n'}, userEvent: 'input.type'})"
+        )
+        ui.click("#btnUndo")
+        ui.true(f"getEditorValue() === {json.dumps(before)}")
+        ui.click("#btnRedo")
+        ui.true("getEditorValue().startsWith('% typed')")
+        ui.click("#btnUndo")
+        first = ui.js("currentFile")
+        ui.js("() => openFile('refs.bib')")
+        ui.true("currentFile === 'refs.bib' && getEditorValue() !== ''")
+        other = ui.js("getEditorValue()")
+        ui.click("#btnUndo")
+        ui.true(f"getEditorValue() === {json.dumps(other)}")
+        ui.js("(name) => openFile(name)", first)
+        ui.true(f"getEditorValue() === {json.dumps(before)}")
+        ui.click("#btnRedo")  # the history of the first file came back with it
+        ui.true("getEditorValue().startsWith('% typed')")
+        ui.click("#btnUndo")
+    with ui.case("Editor", "a misspelt word is underlined, fixed and added to the dictionary"):
+        ui.js(
+            "window.cmView.dispatch({changes: {from: getEditorValue().indexOf('\\\\end{document}'), insert: 'We built a reciever.\\n'}, userEvent: 'input.type'})"
+        )
+        ui.shown(".cm-lintRange.cm-spell", 20)
+        ui.page.locator(".cm-lintRange.cm-spell").first.hover()
+        ui.click(".cm-tooltip button:has-text('receiver')")
+        ui.true("getEditorValue().includes('We built a receiver.')")
+        ui.click("#btnUndo")
+        ui.shown(".cm-lintRange.cm-spell", 20)
+        ui.page.wait_for_timeout(1500)  # a new check closes the tooltip of the old one
+        ui.page.mouse.move(0, 0)
+        ui.page.locator(".cm-lintRange.cm-spell").first.hover()
+        ui.click(".cm-tooltip button:has-text('Add to dictionary')")
+        ui.api("POST", "/api/spelling/words", 200)
+        ui.gone(".cm-lintRange.cm-spell", 20)
+        ui.click("#btnUndo")
+    with ui.case("Editor", "spell checking can be switched off and on"):
+        ui.click("#btnSpell")
+        ui.true("document.getElementById('btnSpell').getAttribute('aria-pressed') === 'false'")
+        settings(ui, "appearance")
+        ui.click("#chkSpelling")
+        ui.true("document.getElementById('btnSpell').getAttribute('aria-pressed') === 'true'")
+        ui.click(ui.on("closeAuthModal()"))
     with ui.case("Compile", "highlight citations is remembered and recompiles"):
         for wanted in (True, False):
             ui.click("#btnCompileMenu")
@@ -2761,6 +2806,8 @@ def tickets(ui: UI, paths: Paths) -> None:
     paper = paths["paper"]
     with ui.case("Issues", "a ticket from the selection pre-fills the form"):
         open_file(ui, "main.tex")
+        ui.api("GET", "/api/files/content")
+        ui.page.wait_for_timeout(500)  # the reload puts the text back before it is selected
         select_text(ui, "Attention is useful")
         ui.click("#btnTicketFromSelection")
         ui.shown("#issueForm")

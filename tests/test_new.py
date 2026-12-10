@@ -80,6 +80,12 @@ def _fake_overleaf(
     monkeypatch.setattr(OverleafClient, "_run", run)
 
 
+@pytest.fixture(autouse=True)
+def own_home(tmp_path_factory: pytest.TempPathFactory, monkeypatch: pytest.MonkeyPatch) -> None:
+    """No test here may write into the real ~/leafgit."""
+    monkeypatch.setenv("HOME", str(tmp_path_factory.mktemp("home")))
+
+
 @pytest.mark.parametrize("template", BUILT_IN)
 def test_built_in_template(template: str, papers: Path, config_dir: Path) -> None:
     done = create_project("my_paper-1", papers, config_dir, template=template)

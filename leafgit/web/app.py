@@ -214,6 +214,10 @@ class LatexLintRequest(BaseModel):
     text: str = Field(max_length=2_000_000)
 
 
+class SpellingWordRequest(BaseModel):
+    word: str = Field(max_length=64)
+
+
 class AiSuggestRequest(BaseModel):
     provider: str = Field("claude", max_length=20)
     model: str = Field("", max_length=100)
@@ -961,6 +965,27 @@ def create_app(config_dir: Path | None = None, auth_token: str | None = None) ->
 
         proj = _active_project()
         return {"problems": lint(proj.path, proj.main_tex, req.file, req.text)}
+
+    @fastapi_app.post("/api/spelling")
+    def spelling_check(req: LatexLintRequest) -> dict[str, Any]:
+        from leafgit import spelling
+
+        proj = _active_project()
+        try:
+            found = spelling.check(proj.path, req.text, proj.language)
+        except spelling.SpellingError as exc:
+            return {"problems": [], "error": str(exc)}
+        return {"problems": found, "error": ""}
+
+    @fastapi_app.post("/api/spelling/words")
+    def spelling_add(req: SpellingWordRequest) -> dict[str, Any]:
+        from leafgit import spelling
+
+        try:
+            spelling.add_word(_active_project().path, req.word)
+        except spelling.SpellingError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        return {"added": req.word}
 
     # ---- Ghost-text suggestions while typing (off until the viewer turns it on) ----
     from leafgit.ai_suggest import Suggester
