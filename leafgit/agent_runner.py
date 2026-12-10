@@ -12,9 +12,11 @@ import uuid
 from pathlib import Path
 from typing import Any
 
+from leafgit.chat_terminal import COMMANDS
+
 TIMEOUT = 300
 _ALIASES = {"claude": "claude", "agy": "agy", "antigravity": "agy", "codex": "codex"}
-_NO_CONVERSATION = "No conversation found"
+_NO_CONVERSATION = ("No conversation found", "no rollout found")  # claude, codex
 
 
 class AgentError(Exception):
@@ -85,42 +87,27 @@ _ASK_PROMPT = (
 # The CLIs' interactive commands. A chat runs the CLI without a terminal (`claude -p`), where
 # these do nothing and the model only answers "not installed"; they belong in the CLI Terminal.
 TERMINAL_COMMANDS = frozenset(
-    {
-        "/leafgit-remote",
-        "/remote-control",
-        "/compact",
-        "/model",
-        "/cost",
-        "/status",
-        "/clear",
-        "/memory",
-        "/review",
-        "/mcp",
-        "/help",
-        "/plan",
-        "/approvals",
-        "/diff",
-    }
+    {name for names in COMMANDS.values() for name in names} | {"/cost", "/review", "/approvals"}
 )
 
 
 def split_command(message: str) -> tuple[str, str]:
-    """(mode, prompt) of a chat message: `/ask` only reads, anything else is the full agent.
+    """(mode, prompt) of a chat message: `/leafgit-ask` only reads, anything else may edit.
 
-    `/fix` is kept as a plain request: the agent may edit without it.
+    `/leafgit-fix` is kept as a plain request. `/ask` and `/fix` are their old spellings.
     """
     head, _, rest = message.strip().partition(" ")
     command, _, first_lines = head.partition("\n")
     name = command.lower()
-    if name == "/ask":
+    if name in ("/leafgit-ask", "/ask"):
         text = f"{first_lines} {rest}".strip()
         if not text:
-            raise AgentError("Write what you want after /ask.")
+            raise AgentError("Write what you want after /leafgit-ask.")
         return "ask", _ASK_PROMPT + text
-    if name == "/fix":
+    if name in ("/leafgit-fix", "/fix"):
         text = f"{first_lines} {rest}".strip()
         if not text:
-            raise AgentError("Write what you want after /fix.")
+            raise AgentError("Write what you want after /leafgit-fix.")
         return "agent", text
     if name in TERMINAL_COMMANDS:
         raise AgentError(
@@ -131,16 +118,24 @@ def split_command(message: str) -> tuple[str, str]:
 
 
 def _commands(
-    provider: str, prompt: str, session_uid: str, model: str | None, mode: str
+    provider: str, prompt: str, session_uid: str, model: str | None, mode: str, known: str
 ) -> list[list[str]]:
     """The command to try, and for a chat the one that starts its conversation."""
     pick = ["--model", model] if model and not model.startswith("-") else []
     limits = _LIMITS[provider].get(mode, [])
     if provider == "codex":
-        return [["codex", "exec", *limits, *pick, "--", prompt]]
+        if mode == "text":
+            return [["codex", "exec", *limits, *pick, "--", prompt]]
+        fresh = ["codex", "exec", *limits, *pick, "--json", "--", prompt]
+        if not known:
+            return [fresh]
+        if mode == "ask":  # `exec resume` has no --sandbox
+            limits = ["-c", 'sandbox_mode="read-only"']
+        return [["codex", "exec", "resume", *limits, *pick, "--json", known, "--", prompt], fresh]
     if provider == "agy":
         # agy takes the prompt only as the value of -p.
-        return [["agy", "-p", prompt, "--output-format", "json", *limits, *pick]]
+        base = ["agy", "-p", prompt, "--output-format", "json", *limits, *pick]
+        return [[*base, "--conversation", known] if known else base]
     base = ["claude", "-p", *pick, *limits]
     tail = ["--", prompt]  # everything after "--" is read as prompt text
     if mode == "text":
@@ -163,18 +158,21 @@ def run_agent(
     conversations: dict[str, str] | None = None,
     timeout: int = TIMEOUT,
 ) -> str:
-    """One reply from the CLI. `conversations` keeps agy's own conversation id per chat."""
+    """One reply from the CLI. `conversations` keeps the CLI's own session id per chat.
+
+    Claude is told which id to use; codex and agy choose theirs and report it.
+    """
     name = _ALIASES.get(provider.strip().lower())
     if name is None:
         raise AgentError(f"Unknown agent: {provider!r}.")
-    commands = _commands(name, prompt, session_uid, model, mode)
     known = (conversations or {}).get(session_uid, "")
-    if name == "agy" and known:
-        commands = [[*commands[0], "--conversation", known]]
+    commands = _commands(name, prompt, session_uid, model, mode, known)
     for argv in commands:
         code, out, err = _run(argv, cwd, timeout)
-        if code == 0 or _NO_CONVERSATION not in out + err:
+        if code == 0 or not any(missing in out + err for missing in _NO_CONVERSATION):
             break
+    if name == "codex" and mode != "text":
+        out, err = _codex_reply(out, err, session_uid, conversations)
     if code != 0:
         raise AgentError(f"{name} failed (exit {code}): {(err or out)[-1500:]}")
     if name == "agy":
@@ -182,6 +180,32 @@ def run_agent(
     if not out:
         raise AgentError(f"{name} returned an empty reply. {err[-1500:]}".strip())
     return out
+
+
+def _codex_reply(
+    stdout: str, stderr: str, session_uid: str, conversations: dict[str, str] | None
+) -> tuple[str, str]:
+    """(reply, errors) of `codex exec --json`, noting its thread id; other output as it is."""
+    events = []
+    for line in stdout.splitlines():
+        with contextlib.suppress(ValueError):
+            if isinstance(event := json.loads(line), dict) and "type" in event:
+                events.append(event)
+    if not events:
+        return stdout, stderr
+    replies, errors = [], []
+    for event in events:
+        item = event.get("item") or {}
+        if event["type"] == "thread.started":
+            thread = str(event.get("thread_id") or "")
+            if conversations is not None and session_uid and thread[:1] not in ("", "-"):
+                conversations[session_uid] = thread
+        elif event["type"] == "item.completed" and item.get("type") == "agent_message":
+            replies.append(str(item.get("text", "")).strip())
+        elif event["type"] in ("error", "turn.failed"):
+            failure = event.get("error") or event
+            errors.append(str(failure.get("message", "")))
+    return (replies[-1] if replies else ""), "\n".join([*errors, stderr]).strip()
 
 
 def _agy_reply(stdout: str, session_uid: str, conversations: dict[str, str] | None) -> str:

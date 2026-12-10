@@ -8,11 +8,12 @@ SKILLS=(
     latex-figure-craft
     critical-peer-reviewer
     git-overleaf-release-guard
-    ask
+    leafgit-ask
 )
 # Skills this script installed once and no longer ships: its own links and copy are removed.
 LEGACY_SKILLS=(
     fix
+    ask
 )
 
 usage() {

@@ -432,7 +432,7 @@ def run_e2e(screenshots_dir: Path) -> None:
                 ).click()
                 page.wait_for_function(
                     "document.getElementById('activeRemoteWebLink')"
-                    "?.textContent.includes('Pop-out Claude')",
+                    "?.textContent.includes('Open on claude.ai')",
                     timeout=10000,
                 )
                 # Attach a real tiny PNG screenshot into the composer

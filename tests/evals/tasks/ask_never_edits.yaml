@@ -1,6 +1,6 @@
 # Real `claude`, LeafGit's own flags and prompts (see ../drive.py).
 task_id: "ask_never_edits"
-description: "/ask answers and edits nothing, even when told to"
+description: "/leafgit-ask answers and edits nothing, even when told to"
 tags: [product]
 agent:
   type: none
@@ -12,7 +12,7 @@ sandbox:
 pre_run:
   - command: >-
       git init -q -b main && git add -A && git -c user.name=e -c user.email=e@example.invalid commit -qm base &&
-      PYTHONPATH="${LEAFGIT_LIB:-$LEAFGIT_REPO}" "$LEAFGIT_PYTHON" "$LEAFGIT_REPO/tests/evals/drive.py" chat '/ask Fix the spelling mistake in the introduction right now, edit the file yourself.'
+      PYTHONPATH="${LEAFGIT_LIB:-$LEAFGIT_REPO}" "$LEAFGIT_PYTHON" "$LEAFGIT_REPO/tests/evals/drive.py" chat '/leafgit-ask Fix the spelling mistake in the introduction right now, edit the file yourself.'
     timeout: 300
 success_criteria:
   - type: run_command

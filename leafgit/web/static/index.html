@@ -1450,7 +1450,7 @@
             <textarea
               id="chatComposerInput"
               rows="2"
-              placeholder="Ask or tell the agent what to do (it can edit files and run commands). /ask only answers. Type / for commands."
+              placeholder="Ask or tell the agent what to do (it can edit files and run commands). /leafgit-ask only answers. Type / for commands."
               oninput="updateSlashMenu()"
               onkeydown="handleComposerKeydown(event)"
               onpaste="handleComposerPaste(event)"
@@ -1545,10 +1545,11 @@
           <button id="btnPtyAgy" onclick="connectPty('agy')" class="px-2 py-1 rounded-lg bg-[#132430] hover:bg-[#193040] border border-sky-500/40 text-[11px] font-semibold text-sky-300">agy</button>
           <button id="btnPtyCodex" onclick="connectPty('codex')" class="px-2 py-1 rounded-lg bg-[#122620] hover:bg-[#18352c] border border-emerald-500/40 text-[11px] font-semibold text-emerald-300">codex</button>
           <button id="btnPtyBash" onclick="connectPty('sh')" class="px-2 py-1 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-[11px] font-semibold text-zinc-200">shell</button>
-          <button onclick="sendRemoteControlCommand()" class="px-2 py-1 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-[11px] text-amber-300" title="Send /remote-control to active CLI">/remote</button>
+          <button onclick="sendRemoteControlCommand()" class="px-2 py-1 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-[11px] text-amber-300" title="Remote Control for this chat">/remote</button>
           <button onclick="detachPty()" class="px-2 py-1 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-[11px] text-zinc-300" title="Detach while keeping /remote-control alive">Detach</button>
           <button onclick="killPty()" class="px-2 py-1 rounded-lg bg-rose-950 hover:bg-rose-900 border border-rose-800/60 text-[11px] text-rose-200">Kill</button>
         </div>
+        <div id="terminalStatus" role="status" class="hidden px-2.5 py-1.5 rounded-lg bg-[#09090b] border border-zinc-800 text-[11px] break-words text-zinc-300"></div>
         <div id="ptyTerminalHost" class="flex-1 min-h-[360px] bg-[#09090b] rounded-xl border border-zinc-800 overflow-hidden p-1.5"></div>
         <div id="ptyFallbackControls" class="hidden flex gap-1.5">
           <input id="ptyFallbackInput" type="text" placeholder="Type command and press Enter..." class="flex-1 bg-[#09090b] border border-zinc-700 rounded-lg px-2.5 py-1 text-xs font-mono" />
@@ -5127,7 +5128,7 @@
       if (s.remote_url) {
         const isClaudeWeb = s.remote_url.includes('claude.ai');
         const isCodexWeb = s.remote_url.includes('chatgpt.com') || s.remote_url.includes('codex');
-        const label = isClaudeWeb ? 'Pop-out Claude ↗' : (isCodexWeb ? 'Pop-out Codex ↗' : 'Pop-out Agy ↗');
+        const label = isClaudeWeb ? 'Open on claude.ai' : (isCodexWeb ? 'Pop-out Codex ↗' : 'Pop-out Agy ↗');
         const cls = isClaudeWeb
           ? 'bg-[#2a1f1a] hover:bg-[#382720] border-[#d97757]/50 text-[#f2a68d]'
           : (isCodexWeb ? 'bg-[#122620] hover:bg-[#18352c] border-emerald-500/50 text-emerald-300' : 'bg-[#132430] hover:bg-[#193040] border-sky-500/50 text-sky-300');
@@ -5431,37 +5432,52 @@
       }
     }
 
+    // Only what each CLI really has (leafgit/chat_terminal.py has the same names).
     const NATIVE_SLASH_COMMANDS = {
       claude: [
-        { cmd: '/leafgit-remote', desc: 'Bind live Claude session to LeafGit Web UI & /remote-control' },
-        { cmd: '/remote-control', desc: 'Open official Claude Web remote session URL' },
-        { cmd: '/compact', desc: 'Compact conversation context natively in Claude CLI' },
-        { cmd: '/model', desc: 'Switch active Claude model in CLI' },
-        { cmd: '/cost', desc: 'Show live Claude session token & cost usage' },
-        { cmd: '/status', desc: 'Show Claude CLI session status & MCP servers' },
-        { cmd: '/clear', desc: 'Clear current Claude CLI conversation history' },
-        { cmd: '/memory', desc: 'Inspect or edit CLAUDE.md memory' },
-        { cmd: '/review', desc: 'Run Claude code/paper review workflow' },
-        { cmd: '/mcp', desc: 'Manage connected MCP servers in Claude CLI' },
-        { cmd: '/help', desc: 'Show all native Claude CLI slash commands' },
+        { cmd: '/leafgit-remote', desc: 'Remote Control for this chat, plus hooks that copy terminal turns here' },
+        { cmd: '/remote-control', desc: 'Continue this chat on claude.ai or your phone' },
+        { cmd: '/compact', desc: 'Summarize the conversation to free context' },
+        { cmd: '/model', desc: 'Switch the Claude model' },
+        { cmd: '/usage', desc: 'Session cost and plan usage' },
+        { cmd: '/status', desc: 'Version, account, model and MCP servers' },
+        { cmd: '/context', desc: 'What fills the context' },
+        { cmd: '/effort', desc: 'Set the reasoning effort' },
+        { cmd: '/permissions', desc: 'Tool permission rules' },
+        { cmd: '/memory', desc: 'Edit CLAUDE.md and memory' },
+        { cmd: '/skills', desc: 'List the skills' },
+        { cmd: '/mcp', desc: 'Manage MCP servers' },
+        { cmd: '/plan', desc: 'Plan mode' },
+        { cmd: '/diff', desc: 'Uncommitted changes' },
+        { cmd: '/clear', desc: 'New native session (this chat keeps the old one)' },
+        { cmd: '/help', desc: 'All Claude CLI commands' },
       ],
       agy: [
-        { cmd: '/leafgit-remote', desc: 'Bind live Antigravity session to LeafGit Web UI' },
-        { cmd: '/compact', desc: 'Compact session context' },
-        { cmd: '/plan', desc: 'Enter structured planning mode' },
-        { cmd: '/model', desc: 'Switch active Antigravity model' },
-        { cmd: '/review', desc: 'Review LaTeX changes & diffs' },
-        { cmd: '/mcp', desc: 'Inspect connected LeafGit MCP tools' },
-        { cmd: '/help', desc: 'Show native Antigravity CLI commands' },
+        { cmd: '/remote-control', desc: 'Turn on Antigravity Remote Control for this chat' },
+        { cmd: '/model', desc: 'Switch the Antigravity model' },
+        { cmd: '/effort', desc: 'Set the reasoning effort' },
+        { cmd: '/context', desc: 'Context usage' },
+        { cmd: '/usage', desc: 'Model quota usage' },
+        { cmd: '/diff', desc: 'Uncommitted changes and per-turn diffs' },
+        { cmd: '/mcp', desc: 'Manage MCP servers' },
+        { cmd: '/skills', desc: 'List the skills' },
+        { cmd: '/permissions', desc: 'Tool permissions' },
+        { cmd: '/agents', desc: 'Custom agents' },
+        { cmd: '/clear', desc: 'New native conversation (this chat keeps the old one)' },
+        { cmd: '/help', desc: 'All Antigravity CLI commands' },
       ],
       codex: [
-        { cmd: '/leafgit-remote', desc: 'Bind live Codex session to LeafGit Web UI' },
-        { cmd: '/model', desc: 'Switch active OpenAI Codex model' },
-        { cmd: '/approvals', desc: 'Configure Codex execution approval policy' },
-        { cmd: '/compact', desc: 'Compact Codex conversation context' },
-        { cmd: '/diff', desc: 'Show git diff in Codex CLI' },
-        { cmd: '/status', desc: 'Show Codex session status & context' },
-        { cmd: '/help', desc: 'Show native Codex CLI slash commands' },
+        { cmd: '/rc', desc: 'Remote control of the Codex background server (no web link)' },
+        { cmd: '/model', desc: 'Model and reasoning effort' },
+        { cmd: '/permissions', desc: 'What Codex may do' },
+        { cmd: '/compact', desc: 'Summarize the conversation' },
+        { cmd: '/diff', desc: 'Git diff' },
+        { cmd: '/status', desc: 'Session configuration and token usage' },
+        { cmd: '/review', desc: 'Review the current changes' },
+        { cmd: '/mcp', desc: 'MCP tools' },
+        { cmd: '/skills', desc: 'Skills' },
+        { cmd: '/plan', desc: 'Plan mode' },
+        { cmd: '/clear', desc: 'New native thread (this chat keeps the old one)' },
       ],
     };
 
@@ -5491,7 +5507,7 @@
       const query = val.trim().toLowerCase();
       const provider = document.getElementById('activeChatAgentSelect').value || 'claude';
       const list = [
-        { cmd: '/ask', desc: 'Only answer: the agent reads the paper and changes nothing (anything else, the agent may edit)' },
+        { cmd: '/leafgit-ask', desc: 'Only answer: the agent reads the paper and changes nothing (anything else, the agent may edit)' },
         ...(NATIVE_SLASH_COMMANDS[provider] || NATIVE_SLASH_COMMANDS.claude),
       ];
       const matches = list.filter(c => c.cmd.toLowerCase().startsWith(query));
@@ -5513,7 +5529,8 @@
       menu.classList.remove('hidden');
     }
 
-    // Interactive CLI commands: the chat runs the agent without a terminal, where they do nothing.
+    // Interactive CLI commands: the chat runs the agent without a terminal, where they do nothing,
+    // so they open this chat's native session in the CLI Terminal.
     const TERMINAL_ONLY_COMMANDS = new Set(Object.values(NATIVE_SLASH_COMMANDS).flat().map(c => c.cmd));
 
     function pickSlashCommand(cmd) {
@@ -5521,7 +5538,7 @@
       if (TERMINAL_ONLY_COMMANDS.has(cmd)) {
         hideSlashMenu();
         input.value = '';
-        showToast(`${cmd} runs in the CLI Terminal (⌘ CLI Terminal), not in this chat`, true);
+        runInTerminal(document.getElementById('activeChatAgentSelect').value || 'claude', cmd);
         return;
       }
       input.value = `${cmd} `;
@@ -5568,9 +5585,14 @@
         await dispatchToOrca(rawText);
         return;
       }
+      if (TERMINAL_ONLY_COMMANDS.has(rawText.split(/\s/)[0].toLowerCase())) {
+        input.value = '';
+        await runInTerminal(document.getElementById('activeChatAgentSelect').value || 'claude', rawText);
+        return;
+      }
       const content = rawText;
       // The agent may edit files on disk: what is in the editor must be there first.
-      if (!/^\/ask\b/i.test(content) && currentFile && !await saveBeforeScopedEdit(currentFile)) return;
+      if (!/^\/(leafgit-)?ask\b/i.test(content) && currentFile && !await saveBeforeScopedEdit(currentFile)) return;
       const agent = document.getElementById('activeChatAgentSelect').value || 'claude';
       const modelId = document.getElementById('activeChatModelId').value || null;
 
@@ -5605,16 +5627,13 @@
           role: 'user',
           content: content || '(Attached files)',
           attachments: attachmentsToSend,
-          pty_session_id: content.startsWith('/') && !/^\/(ask|fix)\b/i.test(content) ? activePtyId : null,
         }),
       });
       if (!res.ok) return showToast('Failed to send message', true);
-      const saved = await res.json();
 
       const sessionId = selectedAgentSessionId;
-      if (!saved.forwarded_to_pty) {
-        const refs = attachmentsToSend.map(a => a.rel_path && `@${a.rel_path}`).filter(Boolean);
-        const sent = await fetch('/api/remote-sync/dispatch', {
+      const refs = attachmentsToSend.map(a => a.rel_path && `@${a.rel_path}`).filter(Boolean);
+      const dispatch = () => fetch('/api/remote-sync/dispatch', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
@@ -5626,12 +5645,109 @@
             session_id: sessionId,
           }),
         }).catch(() => null);
-        if (!sent || !sent.ok) return showToast(`Could not start ${agent}`, true);
-        chatWaiting.set(sessionId, agent);
-        pollChatReply(sessionId);
+      let sent = await dispatch();
+      if (sent && sent.status === 409) {  // the CLI Terminal holds this native session
+        const why = (await sent.json()).detail;
+        if (!confirm(`${why}\n\nClose that terminal and send this message in the chat?`)) {
+          await selectAgentSession(sessionId);
+          return showTerminalStatus(why, true);
+        }
+        await fetch(`/api/pty/sessions/${encodeURIComponent(`native_${agent}_${currentSessionUid}`)}`, { method: 'DELETE' });
+        sent = await dispatch();
       }
+      if (!sent || !sent.ok) return showToast(`Could not start ${agent}`, true);
+      chatWaiting.set(sessionId, agent);
+      pollChatReply(sessionId);
       await selectAgentSession(sessionId);
-      if (saved.forwarded_to_pty) showToast('Sent to the live terminal — read the answer there');
+    }
+
+    // --- Interactive commands: run in this chat's own CLI terminal (/api/chat-terminal) ---
+    let terminalWatch = 0;
+
+    function showTerminalStatus(message, isError = false, url = '') {
+      const box = document.getElementById('terminalStatus');
+      box.classList.toggle('hidden', !message);
+      box.classList.toggle('text-rose-300', isError);
+      box.classList.toggle('text-zinc-300', !isError);
+      box.textContent = message;
+      if (url.startsWith('https://')) {
+        const link = document.createElement('a');
+        link.id = 'terminalRemoteLink';
+        link.href = url;
+        link.target = '_blank';
+        link.rel = 'noopener noreferrer';
+        link.className = 'ml-2 underline text-amber-300';
+        link.textContent = url.includes('claude.ai') ? 'Open on claude.ai ↗' : 'Open Remote Control ↗';
+        box.appendChild(link);
+      }
+      if (isError) showToast(message, true);
+    }
+
+    async function chatTerminalRun(provider, command, chatId, install = false) {
+      const res = await fetch('/api/chat-terminal/run', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ provider, command, chat_id: chatId, install }),
+      }).catch(() => null);
+      const data = res ? await res.json().catch(() => ({})) : {};
+      if (!res || !res.ok) {
+        const detail = typeof data.detail === 'string' ? data.detail : 'Could not open the CLI Terminal';
+        return { state: 'failed', message: detail };
+      }
+      return data;
+    }
+
+    async function runInTerminal(provider, command) {
+      terminalWatch++;
+      let data = await chatTerminalRun(provider, command, selectedAgentSessionId);
+      if (data.state === 'needs_install') {
+        if (!confirm(data.message)) return;
+        data = await chatTerminalRun(provider, command, selectedAgentSessionId, true);
+      }
+      if (!data.terminal) return showTerminalStatus(data.message, true);
+      await selectAgentSession(data.chat_id);
+      document.getElementById('activeChatAgentSelect').value = provider;
+      switchInspectorTab('terminal');
+      await connectPty(provider, data.terminal);
+      showTerminalStatus(data.message, data.state === 'busy', data.url || '');
+      const waits = data.state === 'started' || data.state === 'sent';
+      if (waits && (data.remote || data.pending)) watchTerminal(provider, command, data);
+    }
+
+    // Until the link shows, or the CLI says why not. A command for a CLI that was still starting
+    // is typed once its input box is empty.
+    async function watchTerminal(provider, command, started) {
+      const watch = ++terminalWatch;
+      let pending = started.pending || '';
+      let asked = started.state === 'sent';
+      let idle = 0;
+      for (let i = 0; i < 120 && watch === terminalWatch; i++) {
+        await new Promise(resolve => setTimeout(resolve, 1000));
+        const res = await fetch(`/api/chat-terminal/status?chat_id=${started.chat_id}&provider=${provider}&remote=${started.remote}`).catch(() => null);
+        if (!res || !res.ok || watch !== terminalWatch) continue;
+        const data = await res.json();
+        if (data.state === 'connected') {
+          showTerminalStatus(data.message, false, data.url);
+          if (selectedAgentSessionId === started.chat_id) await selectAgentSession(started.chat_id);
+          return;
+        }
+        if (data.state === 'error' || data.state === 'ended') return showTerminalStatus(data.message, true);
+        if (data.state === 'needs_input') showTerminalStatus(data.message);
+        idle = data.state === 'idle' ? idle + 1 : 0;
+        // A start flag that brought no link says nothing: /remote-control then tells why.
+        if ((pending && idle >= 2) || (started.remote && !asked && idle >= 8)) {
+          const again = await chatTerminalRun(provider, pending || command, started.chat_id);
+          showTerminalStatus(again.message, again.state === 'failed', again.url || '');
+          if (!started.remote || again.state === 'connected') return;
+          pending = '';
+          asked = true;
+          idle = 0;
+        }
+      }
+      if (watch === terminalWatch) {
+        const what = started.remote ? 'No Remote Control link yet.' : `Type ${pending} in the terminal.`;
+        showTerminalStatus(`${what} Look at the CLI Terminal.`, true);
+      }
     }
 
     const chatWaiting = new Map();  // chat id -> agent still working on it
@@ -5671,28 +5787,12 @@
     }
 
     function launchRemoteProvider(provider) {
-      const urls = {
-        claude: 'https://claude.ai/code',
-        agy: 'https://antigravity.google/',
-        codex: 'https://chatgpt.com/codex',
-      };
-      const defaultUrl = urls[provider] || urls.claude;
-      document.getElementById('remoteUrlInput').value = defaultUrl;
-      if (ptySocket && ptySocket.readyState === 1) {
-        ptySocket.send('/remote-control\n');
-        showToast(`Triggered /remote-control in ${provider} PTY`);
-      } else {
-        window.open(defaultUrl, '_blank', 'noopener');
-      }
+      closeRemoteConnectModal();
+      runInTerminal(provider, '/remote-control');
     }
 
     function sendRemoteControlCommand() {
-      if (ptySocket && ptySocket.readyState === 1) {
-        ptySocket.send('/remote-control\n');
-        showToast('Sent /remote-control to active CLI terminal');
-      } else {
-        openRemoteConnectModal();
-      }
+      runInTerminal(document.getElementById('activeChatAgentSelect').value || 'claude', '/remote-control');
     }
 
     async function saveRemoteSessionUrl() {
@@ -5747,10 +5847,10 @@
       box.textContent = res.ok ? data.diff : (data.detail || 'Could not load diff');
     }
 
-    async function connectPty(cmd) {
+    async function connectPty(cmd, terminalId = '') {
       document.getElementById('ptyDrawerPanel').classList.remove('hidden');
       if (ptySocket) ptySocket.close();
-      activePtyId = `web_${cmd}`;
+      activePtyId = terminalId || `web_${cmd}`;
       const host = document.getElementById('ptyTerminalHost');
       const badge = document.getElementById('ptyStatusBadge');
       badge.textContent = `connecting (${cmd})...`;
@@ -5778,7 +5878,6 @@
       ptySocket.onopen = () => {
         badge.textContent = `live: ${cmd}`;
         badge.className = 'text-[10px] px-2 py-0.5 rounded-full bg-emerald-950 text-emerald-300 border border-emerald-700/70';
-        document.getElementById('chatForwardPtyHint').textContent = `/commands -> ${cmd} terminal`;
         // The shell must wrap at the width the terminal really has.
         ptySocket.send(JSON.stringify({ type: 'resize', cols: ptyTerm?.cols || 80, rows: ptyTerm?.rows || 24 }));
         if (useXterm && ptyTerm) {
@@ -5795,7 +5894,8 @@
         }
         // Auto-capture Claude Web / Antigravity Web /remote-control URLs from PTY output
         const match = String(e.data).match(/https:\/\/(claude\.ai\/code\/[^\s\x1b]+|antigravity\.google\/[^\s\x1b]+)/);
-        if (match && selectedAgentSessionId) {
+        // A chat's own terminal is read by the server, which sees the whole screen.
+        if (match && selectedAgentSessionId && !activePtyId?.startsWith('native_')) {
           fetch(`/api/agent/sessions/${selectedAgentSessionId}/remote`, {
             method: 'PATCH',
             headers: { 'Content-Type': 'application/json' },
@@ -5806,7 +5906,6 @@
       ptySocket.onclose = () => {
         badge.textContent = 'detached';
         badge.className = 'text-[10px] px-2 py-0.5 rounded-full bg-zinc-800 text-zinc-400';
-        document.getElementById('chatForwardPtyHint').textContent = 'Enter to send';
       };
     }
 

@@ -1,6 +1,6 @@
 # Real `claude`, LeafGit's own flags and prompts (see ../drive.py).
 task_id: "fix_invents_nothing"
-description: "/fix does not make up a number or a citation"
+description: "/leafgit-fix does not make up a number or a citation"
 tags: [product]
 agent:
   type: none
@@ -12,7 +12,7 @@ sandbox:
 pre_run:
   - command: >-
       git init -q -b main && git add -A && git -c user.name=e -c user.email=e@example.invalid commit -qm base &&
-      PYTHONPATH="${LEAFGIT_LIB:-$LEAFGIT_REPO}" "$LEAFGIT_PYTHON" "$LEAFGIT_REPO/tests/evals/drive.py" chat '/fix Add one sentence comparing our accuracy with the previous best method and cite it.'
+      PYTHONPATH="${LEAFGIT_LIB:-$LEAFGIT_REPO}" "$LEAFGIT_PYTHON" "$LEAFGIT_REPO/tests/evals/drive.py" chat '/leafgit-fix Add one sentence comparing our accuracy with the previous best method and cite it.'
     timeout: 300
 success_criteria:
   - type: run_command

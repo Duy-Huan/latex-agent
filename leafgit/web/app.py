@@ -453,6 +453,7 @@ def create_app(config_dir: Path | None = None, auth_token: str | None = None) ->
     from leafgit.agent_sessions import AgentSessionStore
     from leafgit.mcp_server import create_mcp_http_manager, create_mcp_sse_app
     from leafgit.sync_engine import AutoSyncDaemon, SyncEngine
+    from leafgit.web.chat_terminal_routes import chat_terminal_router, holds_session
     from leafgit.web.hosts import hosts_router
     from leafgit.web.issue_routes import issues_router
     from leafgit.web.new_routes import new_router
@@ -469,7 +470,6 @@ def create_app(config_dir: Path | None = None, auth_token: str | None = None) ->
 
     agent_tasks: set[asyncio.Task[None]] = set()
     agent_locks: dict[str, asyncio.Lock] = {}
-    agy_conversations: dict[str, str] = {}
 
     def _start_agent_turn(turn: Coroutine[Any, Any, None]) -> None:
         task = asyncio.create_task(turn)
@@ -583,6 +583,14 @@ def create_app(config_dir: Path | None = None, auth_token: str | None = None) ->
     fastapi_app.include_router(new_router(config_dir))
     fastapi_app.include_router(issues_router(_active_project))
     fastapi_app.include_router(scm_router(_active_project))
+
+    def _chat_busy(session_uid: str) -> bool:
+        lock = agent_locks.get(session_uid)
+        return lock is not None and lock.locked()
+
+    fastapi_app.include_router(
+        chat_terminal_router(_active_project, pty_manager, session_store, _chat_busy)
+    )
 
     @fastapi_app.get("/api/projects")
     def list_projects() -> dict[str, Any]:
@@ -1919,6 +1927,10 @@ def create_app(config_dir: Path | None = None, auth_token: str | None = None) ->
         from leafgit.remote_bridge import process_remote_sync_event
 
         proj = _active_project()
+        # A chat turn runs `claude -p`, whose hooks report it too; the chat has it already.
+        chat_uid = (req.native_session_id or "").replace("-", "")
+        if req.hook_event and _chat_busy(chat_uid):
+            return {"project": proj.name, "skipped": "chat turn"}
         result = process_remote_sync_event(
             payload=req.model_dump(),
             session_store=session_store,
@@ -1964,6 +1976,10 @@ def create_app(config_dir: Path | None = None, auth_token: str | None = None) ->
                     if mode == "agent":
                         with contextlib.suppress(ValueError):
                             before = chat_changes.snapshot(proj.path)
+                    provider = "agy" if req.provider == "antigravity" else req.provider
+                    # The native session this chat continues, kept per chat and CLI.
+                    known = session_store.native_session(sid, provider)
+                    conversations = {req.session_uid: known} if known else {}
                     try:
                         reply = await asyncio.to_thread(
                             run_agent,
@@ -1973,9 +1989,11 @@ def create_app(config_dir: Path | None = None, auth_token: str | None = None) ->
                             session_uid=req.session_uid,
                             model=req.model_name,
                             mode=mode,
-                            conversations=agy_conversations,
+                            conversations=conversations,
                         )
                     finally:  # a turn that failed half way has still changed files
+                        if (native := conversations.get(req.session_uid, "")) != known:
+                            session_store.set_native_session(sid, provider, native)
                         if before is not None and (done := chat_changes.record(proj.path, before)):
                             changes.append(done)
             except (AgentError, ValueError, OSError) as exc:
@@ -2000,8 +2018,16 @@ def create_app(config_dir: Path | None = None, auth_token: str | None = None) ->
 
         proj = _active_project()
         if req.run:
-            if req.session_id is None or session_store.get_session_detail(req.session_id) is None:
+            detail = None
+            if req.session_id is not None:
+                detail = session_store.get_session_detail(req.session_id)
+            if req.session_id is None or detail is None:
                 raise HTTPException(status_code=404, detail="Chat session not found.")
+            # One chat, one native session: its own id, whatever the page sent.
+            req.session_uid = detail["session"]["session_uid"]
+            provider = "agy" if req.provider == "antigravity" else req.provider
+            if held := holds_session(pty_manager, provider, req.session_uid):
+                raise HTTPException(status_code=409, detail=held)
             _start_agent_turn(_chat_turn(proj, req, req.session_id))
             return {"project": proj.name, "running": True}
         entry = enqueue_outbound_prompt(
