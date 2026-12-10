@@ -1948,12 +1948,12 @@ def serve_off_cmd() -> None:
 @serve_app.command("open")
 def serve_open_cmd() -> None:
     """Open the Web UI in this PC's own browser, signed in with the token."""
-    from leafgit import remote, server
+    from leafgit import platforms, remote, server
 
     with _remote_errors():
         port = server.up()
     page = server.login_page(port).as_uri() if server.auth_token() else server.url(port)
-    remote.host_output(["xdg-open", page])
+    remote.host_output(platforms.open_command(page))
     _say(f"If no browser opened, open this in it: {page}")
 
 
@@ -2134,7 +2134,7 @@ def connect_open_cmd(
     browser: bool = typer.Option(True, "--browser/--no-browser", help="Open the Web UI."),
 ) -> None:
     """Connect to a saved server and open its Web UI (`lgit connect <name>`)."""
-    from leafgit import remote
+    from leafgit import platforms, remote
 
     with _remote_errors():
         address = remote.connect(None, name)["url"]
@@ -2143,7 +2143,7 @@ def connect_open_cmd(
         _say(f"Warning: {warning}")
     _say(f"Connected. Web UI of {name}: {address}")
     if browser:
-        remote.host_output(["xdg-open", address])
+        remote.host_output(platforms.open_command(address))
 
 
 @app.command("memory")

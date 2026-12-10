@@ -8,11 +8,64 @@ LeafGit (`lgit`, also installed as `leafgit`) is a tool for writing LaTeX papers
 
 **What LeafGit does.** Each paper is an ordinary Git repository on your machine. LeafGit keeps it in step with GitHub and with an existing Overleaf project (free plan), compiles it with your TeX Live, and lets AI agents (Claude Code, Antigravity `agy`, Codex) work on it with rules about what they may do. Data, notes and agent files stay in the repository and never go to Overleaf.
 
-**Who it is for.** Students, researchers and authors who write in LaTeX on Linux (Fedora, in a Toolbx), want to keep working with co-authors on Overleaf, and want Git history and AI help.
+**Who it is for.** Students, researchers and authors who write in LaTeX on Linux (Fedora in a Toolbx, Debian or Ubuntu), macOS or Windows (through WSL2), want to keep working with co-authors on Overleaf, and want Git history and AI help.
 
 **What it is not.** LeafGit never creates an Overleaf project or a NotebookLM notebook: you create them and pick them. It uses unofficial tools to reach Overleaf and NotebookLM; when those break, writing, compiling and Git keep working. A Toolbx is not a sandbox: LeafGit, its web terminal and the agents have the rights of your user.
 
 ## Install
+
+Every GitHub release has one package for each system. Take yours:
+
+| System | File |
+|---|---|
+| Fedora (in a Toolbx) | `leafgit-<version>-1.noarch.rpm` |
+| Debian 12 or newer, Ubuntu 24.04 or newer, and their derivatives | `leafgit_<version>_amd64.deb` or `_arm64.deb` |
+| macOS | `leafgit-<version>-macos-arm64.pkg` (Apple silicon) or `-x86_64.pkg` (Intel) |
+| Windows 10 or 11, through WSL2 | `leafgit-<version>-windows-setup.exe` |
+
+`SHA256SUMS` on the release lists the checksum of each. None of the files is signed: signing needs paid accounts. There is no npm package.
+
+### Debian and Ubuntu
+
+```bash
+sudo apt update
+sudo apt install ./leafgit_*_amd64.deb
+lgit up
+```
+
+apt installs TeX Live and the other programs; LeafGit's Python libraries come inside the package. The folder window needs `zenity` and the browser sign-ins need Firefox (on Ubuntu the snap Firefox may refuse LeafGit's profile folder; a Firefox from Mozilla's own apt repository works).
+
+### macOS
+
+One line, which downloads the newest installer, checks its sha256 and asks for your password:
+
+```bash
+curl -fsSL https://github.com/Duy-Huan/leafgit/releases/latest/download/install-macos.sh | bash
+```
+
+Or download the `.pkg` and open it. macOS blocks an unsigned installer the first time: open **System Settings → Privacy & Security** and press **Open Anyway** next to its name, then open it again.
+
+LeafGit brings its own Python. The rest comes from Homebrew and MacTeX:
+
+```bash
+brew install node git git-lfs gh ripgrep tmux poppler
+brew install --cask mactex-no-gui      # TeX Live; for BasicTeX also: sudo tlmgr install latexmk
+```
+
+Sign-ins use Firefox from the Applications folder. The VS Code tab is not available on macOS yet.
+
+### Windows (WSL2)
+
+There is no native Windows version: LeafGit runs inside WSL2 and you use it from Windows.
+
+1. If WSL is not set up, open PowerShell as administrator, run `wsl --install` and restart.
+2. Run `leafgit-<version>-windows-setup.exe`. SmartScreen warns about an unsigned program: press **More info**, then **Run anyway**.
+3. The setup uses your Ubuntu 24.04+ or Debian 12+ distribution, or installs Ubuntu 24.04 (type your new user name and password, then `exit`), and installs the `.deb` in it.
+4. Open a new terminal: `lgit up`, then browse to <http://127.0.0.1:8765> in Windows.
+
+The `lgit` command in Windows runs inside WSL, in the folder you are in. Keep papers inside WSL (for example `~/papers`): Git and TeX are much slower on `C:`. Sign-ins use the Windows Firefox. WSL may stop an idle distribution; if the page stops answering, run `lgit up` again and keep a WSL window open.
+
+### Fedora
 
 LeafGit is an RPM installed **inside a Fedora Toolbx**, next to your agent CLIs. Nothing is installed on the host.
 
@@ -451,7 +504,7 @@ Without attaching, pass `-p NAME`, or set the active paper with `lgit project us
 
 **⚙ Settings** has: Accounts, Active paper, Projects, Remote, Auto-sync, Agents (machine name, role, MCP configuration), Appearance, Updates and Info.
 
-`lgit update` downloads the new release, checks its sha256, installs it with `sudo dnf` and restarts the server; it also upgrades the `texlive*` packages (`--no-tex` to skip) and offers plugin updates (`--no-plugins`). `lgit update --check` only looks. The Web UI only tells you that a release exists.
+`lgit update` downloads the new release's package for the way you installed (RPM, `.deb` or macOS; on Windows the `.deb` inside WSL), checks its sha256, installs it with `sudo dnf`, `apt-get` or `installer` and restarts the server; it also upgrades the `texlive*` packages on Fedora, Debian and Ubuntu (`--no-tex` to skip; on macOS run `sudo tlmgr update --self --all`) and offers plugin updates (`--no-plugins`). `lgit update --check` only looks. The Web UI only tells you that a release exists.
 
 `lgit plugin list`, `update` and `reset` manage the Overleaf and NotebookLM tools LeafGit bundles. An update is third-party code that uses your sign-ins; you are asked before anything runs.
 
@@ -594,6 +647,14 @@ lgit vscode remove                                          # if you installed i
 /usr/share/leafgit/global-skills/install-global-skills.sh --uninstall   # if you installed them
 sudo dnf remove leafgit
 ```
+
+That is for Fedora. The last command differs elsewhere:
+
+| System | Remove LeafGit |
+|---|---|
+| Debian, Ubuntu | `sudo apt remove leafgit` (then `sudo apt autoremove` for what came with it) |
+| macOS | `sudo /usr/local/lib/leafgit/uninstall.sh` (global skills first: `/usr/local/lib/leafgit/global-skills/install-global-skills.sh --uninstall`) |
+| Windows | **Settings → Apps → LeafGit → Uninstall**; the WSL distribution and your files in it stay |
 
 Disconnect servers first (`lgit connect stop NAME`); running tmux sessions are not stopped (`tmux -L leafgit kill-server`). Your papers and home folder are untouched. To also delete settings and sign-ins: `rm -rf ~/.config/leafgit ~/.local/share/leafgit ~/.config/overleaf-cli`.
 

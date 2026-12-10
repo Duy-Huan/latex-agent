@@ -2484,7 +2484,7 @@ def create_app(config_dir: Path | None = None, auth_token: str | None = None) ->
 
     @fastapi_app.get("/api/system/update")
     def update_status_api() -> dict[str, Any]:
-        from leafgit import __version__, updates
+        from leafgit import __version__, platforms, updates
         from leafgit.desktop import Desktop
         from leafgit.server import is_installed
 
@@ -2493,7 +2493,19 @@ def create_app(config_dir: Path | None = None, auth_token: str | None = None) ->
         outdated = desktop.status("version").get("installed") != __version__
         if managed and (outdated or desktop.age("version") > updates.CHECK_EVERY):
             threading.Thread(target=updates.check, args=(config_dir,), daemon=True).start()
-        return {"version": __version__, "managed": managed, "release": desktop.status("version")}
+        where = {
+            "rpm": "In a terminal of the toolbox (dnf asks for its password):",
+            "deb": "In a terminal (apt asks for your password):",
+            "macos": "In Terminal (macOS asks for your password):",
+        }[platforms.package_kind()]
+        if platforms.package_kind() == "deb" and platforms.is_wsl():
+            where = "In a Windows terminal or WSL window (apt asks for your WSL password):"
+        return {
+            "version": __version__,
+            "managed": managed,
+            "release": desktop.status("version"),
+            "where": where,
+        }
 
     @fastapi_app.post("/api/system/update/check")
     def update_check_api() -> dict[str, bool]:
