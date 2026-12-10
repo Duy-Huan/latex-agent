@@ -94,6 +94,12 @@ Open the Web UI, press **⚙** (Settings), then **Accounts**, and use **Sign in 
 
 `lgit auth status` shows what is signed in, with secrets masked. Sessions are stored outside your papers.
 
+### Your papers on every computer
+
+Your GitHub sign-in can also be your LeafGit account. `lgit account setup` (or **Set up** under Settings > Accounts) uses a private repository `<you>/leafgit-config`, creating it after you confirm; a repository that is not private is refused. `lgit account sync` (**Sync account**) then shares the list of your papers (name and GitHub repository) and your own templates. It never holds a cookie, token or path.
+
+On a new computer, sign in to GitHub, set up and sync: LeafGit lists the papers that are not there yet, and you add each one with `lgit new <name> --github <owner>/<repository>` or New Project. A sync removes nothing on either side, and a template that differs between two computers stays as it is on each. `lgit account off` stops using the account on this computer.
+
 ## Quick start
 
 Once per machine: **Install**, `lgit up`, **Sign in**.

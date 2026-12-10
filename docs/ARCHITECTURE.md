@@ -99,6 +99,7 @@ Shell layout (`index.html`, every identifier prefixed `layout`): the left bar `#
 | | `language.py` | The paper's writing language (`en`, `vi`): the rule agents are given, the Vietnamese LaTeX packages |
 | Accounts | `auth_manager.py` | Sign in to GitHub (through `gh`) and Overleaf; NotebookLM status |
 | | `desktop.py` | Sign in with Firefox, pick a project folder |
+| | `account.py`, `cli_account.py`, `web/account_routes.py` | The private repository `<login>/leafgit-config` shares the paper list and user templates between computers (`lgit account`, `/api/account`); created only after confirmation, refused unless private, downloaded content validated, nothing removed. No MCP tool |
 | Installation | `server.py`, `updates.py` | Background server (`up`/`down`), check for and install new versions |
 | Writing | `compiler.py`, `synctex_mapper.py` | Compile, map PDF ↔ source |
 | | `scoped_edit.py`, `diff_hunks.py` | Edits within a selected range, per-hunk diffs |

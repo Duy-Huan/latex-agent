@@ -1589,6 +1589,50 @@ def git_and_sync(ui: UI, paths: Paths) -> None:
 
 
 @flow
+def versions_and_account(ui: UI, paths: Paths) -> None:
+    paper = paths["paper"]
+    tab(ui, "Sync")
+    with ui.case("Git", "pull from GitHub"):
+        ui.click("#btnGitPull")
+        ui.api("POST", "/api/git/pull", 200, 60)
+    manifest = paper / ".config" / "leafgit.yaml"
+    manifest.parent.mkdir(exist_ok=True)
+    for button, name in (("#btnConfigKeep", "keep"), ("#btnConfigApply", "apply")):
+        manifest.write_text("name: paper\nlanguage: vi\n", encoding="utf-8")
+        ui.click(ui.on("loadGitStatus()"))
+        with ui.case("Git", f"settings from the repository: {name}"):
+            ui.click(button)
+            ui.api("POST", "/api/project/config", 200, 30)
+    with ui.case("Versions", "create a version"):
+        ui.fill("#versionName", "ui-v1")
+        ui.click("#btnVersionCreate")
+        ui.toast("Created ui-v1", 60)
+    with ui.case("Versions", "get the versions from GitHub"):
+        ui.click("#btnVersionFetch")
+        ui.api("POST", "/api/versions/fetch", 200, 60)
+    with ui.case("Versions", "a release needs a GitHub repository", NO):
+        ui.click("#versionList [onclick=\"releaseVersion('ui-v1')\"]")
+        ui.api("POST", "/api/versions/ui-v1/release", None, 60)
+    (paper / "after-version.tex").write_text("later\n", encoding="utf-8")
+    with ui.case("Versions", "go back to a version"):
+        ui.click("#versionList [onclick=\"restoreVersion('ui-v1')\"]")
+        ui.toast("as in ui-v1", 60)
+        assert not (paper / "after-version.tex").exists()
+
+    settings(ui, "accounts")
+    with ui.case("Accounts", "set up the LeafGit account"):
+        ui.click("#btnAccountSetup")
+        ui.has("#accountBadge", "leafgit-config", 30)
+    with ui.case("Accounts", "sync the account"):
+        ui.click("#btnAccountSync")
+        ui.has("#accountResult", "Synced with", 60)
+    with ui.case("Accounts", "stop using the account"):
+        ui.click("#btnAccountOff")
+        ui.has("#accountBadge", "Not set up")
+    ui.click(ui.on("closeAuthModal()"))
+
+
+@flow
 def stale_merge(ui: UI, paths: Paths) -> None:
     side = paths["papers"] / "matrix-side"
     text = (side / "main.tex").read_text(encoding="utf-8")

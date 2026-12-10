@@ -470,6 +470,7 @@ def create_app(config_dir: Path | None = None, auth_token: str | None = None) ->
     from leafgit.agent_sessions import AgentSessionStore
     from leafgit.mcp_server import create_mcp_http_manager, create_mcp_sse_app
     from leafgit.sync_engine import AutoSyncDaemon, SyncEngine
+    from leafgit.web.account_routes import account_router
     from leafgit.web.chat_terminal_routes import chat_terminal_router, holds_session
     from leafgit.web.conflict_routes import conflicts_router
     from leafgit.web.hosts import hosts_router
@@ -600,6 +601,7 @@ def create_app(config_dir: Path | None = None, auth_token: str | None = None) ->
     def bad_value(_request: Request, exc: ValueError) -> JSONResponse:
         return JSONResponse({"detail": str(exc)}, status_code=400)
 
+    fastapi_app.include_router(account_router(config_dir))
     fastapi_app.include_router(hosts_router(config_dir))
     fastapi_app.include_router(new_router(config_dir))
     fastapi_app.include_router(issues_router(_active_project))

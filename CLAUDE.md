@@ -87,6 +87,8 @@ Which Overleaf project and NotebookLM notebook a paper uses is the author's choi
 
 `leafgit/remotes.py` (`lgit new`, `lgit remotes`, `web/new_routes.py`; `tests/test_remotes.py`) sets up New Project's remotes, one resumable step each (`.leafgit/remotes.json`): create or pick, first sync (`SyncEngine.first_sync`; differing content goes to the conflict resolver), then lock. A new repository is public unless the author picks private or internal. Visibility is always read from GitHub (`unknown` if it cannot be), and LeafGit only ever changes public to private.
 
+`leafgit/account.py` (`tests/test_account.py`) keeps the paper list and user templates in the private repository `<login>/leafgit-config`: created only on the author's confirmation, used only while GitHub says private, never holding cookies, tokens or paths, never deleting. What it holds is untrusted. No MCP tool.
+
 ### Install in a Toolbx
 
 LeafGit runs directly in a Fedora Toolbx next to the agent CLIs: no host install, no own container. A toolbox is not a sandbox; do not describe it as one.

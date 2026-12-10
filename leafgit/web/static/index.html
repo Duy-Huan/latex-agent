@@ -634,6 +634,21 @@
         <div class="flex-1 overflow-y-auto p-4">
           <section id="settings-accounts" class="space-y-4">
           <p class="text-[11px] text-zinc-400">Saved locally (0600) so 3-way auto-sync runs without permission prompts.</p>
+      <!-- GitHub as the LeafGit account -->
+      <div class="p-3.5 rounded-xl bg-[#101014] border border-zinc-800 space-y-2.5">
+        <div class="flex items-center justify-between">
+          <span class="font-semibold text-zinc-200">LeafGit account (on your GitHub)</span>
+          <span id="accountBadge" class="text-[10px] px-2 py-0.5 rounded-full bg-zinc-800 text-zinc-400">Not set up</span>
+        </div>
+        <p class="text-[11px] text-zinc-400">A private repository <code>leafgit-config</code> shares your list of papers and your templates between computers. No cookie, token or path is stored.</p>
+        <div class="flex items-center justify-end gap-2">
+          <button id="btnAccountSetup" type="button" onclick="setupAccount()" class="px-3 py-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-zinc-100 font-medium">Set up</button>
+          <button id="btnAccountSync" type="button" onclick="syncAccount()" class="hidden px-3 py-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-600 text-white font-semibold">Sync account</button>
+          <button id="btnAccountOff" type="button" onclick="leaveAccount()" class="hidden px-2.5 py-1 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-300">Stop using</button>
+        </div>
+        <div id="accountResult" class="hidden text-[11px] text-zinc-300 space-y-1"></div>
+      </div>
+
       <!-- GitHub Section -->
       <div class="p-3.5 rounded-xl bg-[#101014] border border-zinc-800 space-y-2.5">
         <div class="flex items-center justify-between">
@@ -7299,8 +7314,69 @@
       document.getElementById('authModal').classList.remove('hidden');
       loadProjectLinks();
       loadAuthStatus();
+      loadAccount();
       refreshHostBridgeStatus();
       showSettings(section);
+    }
+
+    function showAccount(data) {
+      const badge = document.getElementById('accountBadge');
+      badge.textContent = data.linked ? data.repo : 'Not set up';
+      badge.className = `text-[10px] px-2 py-0.5 rounded-full ${data.linked ? 'bg-emerald-950 text-emerald-300 border border-emerald-700/60' : 'bg-zinc-800 text-zinc-400'}`;
+      document.getElementById('btnAccountSetup').classList.toggle('hidden', data.linked);
+      document.getElementById('btnAccountSync').classList.toggle('hidden', !data.linked);
+      document.getElementById('btnAccountOff').classList.toggle('hidden', !data.linked);
+    }
+
+    async function loadAccount() {
+      const res = await fetch('/api/account').catch(() => null);
+      if (res && res.ok) showAccount(await res.json());
+    }
+
+    function accountSays(lines) {
+      const box = document.getElementById('accountResult');
+      box.innerHTML = lines.map(line => `<div>${escHtml(line)}</div>`).join('');
+      box.classList.toggle('hidden', !lines.length);
+    }
+
+    async function accountPost(path, body) {
+      const res = await fetch(path, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body || {}),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) { accountSays([data.detail || 'The account request failed.']); return null; }
+      return data;
+    }
+
+    async function setupAccount() {
+      if (!window.confirm('Use the private repository leafgit-config on your GitHub, creating it if needed?')) return;
+      const data = await accountPost('/api/account/setup', { confirm: true });
+      if (!data) return;
+      showAccount(data);
+      accountSays(['Account ready. Use Sync account to share this computer.']);
+    }
+
+    async function syncAccount() {
+      accountSays(['Syncing…']);
+      const data = await accountPost('/api/account/sync');
+      if (!data) return;
+      const lines = [`Synced with ${data.repo}.`];
+      const away = data.projects.filter(p => !p.here);
+      if (away.length) lines.push('Papers not on this computer (add each with New Project, picking its GitHub repository):', ...away.map(p => `${p.name}: ${p.github}`));
+      const labels = { received: 'Templates received', sent: 'Templates shared', differ: 'Templates that differ (each computer keeps its own)', left_out: 'Templates left out (links or too large)' };
+      for (const [key, label] of Object.entries(labels)) {
+        if (data.templates[key].length) lines.push(`${label}: ${data.templates[key].join(', ')}`);
+      }
+      accountSays(lines);
+    }
+
+    async function leaveAccount() {
+      const data = await accountPost('/api/account/off');
+      if (!data) return;
+      showAccount(data);
+      accountSays(['This computer no longer uses the account. GitHub keeps the repository.']);
     }
 
     function openAuthModal() {
