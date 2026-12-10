@@ -104,7 +104,11 @@ prompt = sys.argv[sys.argv.index("-p") + 1] if Path(sys.argv[0]).name == "agy" e
 asked = prompt.split("Instruction from the author:")[-1]  # not the earlier turns
 if "boom" in asked:
     sys.exit("fake agent failure")
-if "<selected" in prompt:
+if "<before>" in prompt:
+    import time
+    time.sleep(8 if "slowly" in prompt else 0)
+    reply = "<insert> suggested words</insert>"
+elif "<selected" in prompt:
     selected = prompt.split("<selected", 1)[1].split(">\\n", 1)[1].split("\\n</selected>")[0]
     reply = ("<note>Only an answer</note>" if "question" in asked else
              "<replacement>\\n" + selected + " Revised.\\n</replacement><note>Revised</note>")

@@ -200,6 +200,13 @@ class LatexLintRequest(BaseModel):
     text: str = Field(max_length=2_000_000)
 
 
+class AiSuggestRequest(BaseModel):
+    provider: str = Field("claude", max_length=20)
+    model: str = Field("", max_length=100)
+    before: str = Field(max_length=2000)  # ai_suggest.MAX_BEFORE: only a window is sent
+    after: str = Field("", max_length=500)
+
+
 class ScopedEditCreateRequest(BaseModel):
     file_path: str
     start_line: int
@@ -911,6 +918,20 @@ def create_app(config_dir: Path | None = None, auth_token: str | None = None) ->
 
         proj = _active_project()
         return {"problems": lint(proj.path, proj.main_tex, req.file, req.text)}
+
+    # ---- Ghost-text suggestions while typing (off until the viewer turns it on) ----
+    from leafgit.ai_suggest import Suggester
+
+    suggester = Suggester()
+
+    @fastapi_app.post("/api/ai/suggest")
+    def ai_suggest(req: AiSuggestRequest) -> dict[str, str]:
+        return suggester.suggest(req.provider, req.model, req.before, req.after)
+
+    @fastapi_app.post("/api/ai/suggest/cancel")
+    def ai_suggest_cancel() -> dict[str, bool]:
+        suggester.cancel()
+        return {"cancelled": True}
 
     @fastapi_app.get("/api/latex/wordcount")
     def latex_wordcount() -> dict[str, Any]:

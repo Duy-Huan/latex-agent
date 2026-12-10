@@ -35,7 +35,7 @@ def test_every_attempt_says_there_is_no_conversation(
 ) -> None:
     calls: list[list[str]] = []
 
-    def fake_run(argv: list[str], _cwd: Path, _timeout: int) -> tuple[int, str, str]:
+    def fake_run(argv: list[str], _cwd: Path, _timeout: int, _hook: object) -> tuple[int, str, str]:
         calls.append(argv)
         return 1, "", "No conversation found"
 
