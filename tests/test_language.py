@@ -47,6 +47,9 @@ def test_packages_are_added_once_and_only_where_safe(tmp_path: Path) -> None:
 @pytest.fixture
 def papers(config_dir: Path, sample_git_repo: Path, monkeypatch) -> ProjectRegistry:
     monkeypatch.setenv("LEAFGIT_CONFIG_DIR", str(config_dir))
+    for who in ("AUTHOR", "COMMITTER"):  # a CI runner has no Git identity
+        monkeypatch.setenv(f"GIT_{who}_NAME", "Researcher")
+        monkeypatch.setenv(f"GIT_{who}_EMAIL", "researcher@example.com")
     registry = ProjectRegistry(config_dir)
     register_repo(registry, sample_git_repo, "paper")
     registry.add_project("other", sample_git_repo.parent / "missing", "local_only")

@@ -2862,8 +2862,9 @@ def conflicts(ui: UI, paths: Paths) -> None:
         ui.click("#btnResolveConflicts")
         ui.click("#cfOtherSource")
         ui.api("GET", "/api/conflicts")
+        ui.click("#cfCancel")  # first: an answer without the stub would close the window itself
+        ui.gone("#conflictModal")
         ui.page.unroute_all()
-        ui.click("#cfCancel")
     with ui.case("Conflicts", "unsaved text in the editor must be saved first", NO):
         collide("second")
         ui.has("#currentFileLabel", "main.tex")
