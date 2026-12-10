@@ -629,7 +629,7 @@
       <div class="flex flex-1 min-h-0 flex-col sm:flex-row">
         <nav class="sm:w-36 shrink-0 p-2 border-b sm:border-b-0 sm:border-r border-zinc-800 flex sm:block gap-1 overflow-x-auto">
           <button id="settingsNav-accounts" type="button" onclick="showSettings('accounts')" class="w-full text-left px-2.5 py-1.5 rounded-lg text-zinc-400 hover:bg-zinc-800">Accounts</button>
-          <button id="settingsNav-paper" type="button" onclick="showSettings('paper')" class="w-full text-left px-2.5 py-1.5 rounded-lg text-zinc-400 hover:bg-zinc-800">Active paper</button>
+          <button id="settingsNav-paper" type="button" onclick="showSettings('paper')" class="w-full text-left px-2.5 py-1.5 rounded-lg text-zinc-400 hover:bg-zinc-800">Project settings</button>
           <button id="settingsNav-projects" type="button" onclick="showSettings('projects')" class="w-full text-left px-2.5 py-1.5 rounded-lg text-zinc-400 hover:bg-zinc-800">Projects</button>
           <button id="settingsNav-remote" type="button" onclick="showSettings('remote')" class="w-full text-left px-2.5 py-1.5 rounded-lg text-zinc-400 hover:bg-zinc-800">Remote</button>
           <button id="settingsNav-sync" type="button" onclick="showSettings('sync')" class="w-full text-left px-2.5 py-1.5 rounded-lg text-zinc-400 hover:bg-zinc-800">Auto-sync</button>
@@ -708,17 +708,19 @@
       </div>
           </section>
           <section id="settings-paper" class="space-y-4 hidden">
-      <!-- Which Overleaf project and notebook the active paper uses -->
+      <label class="block space-y-1"><span class="font-semibold text-zinc-200">Project</span>
+        <select id="settingsProject" onchange="loadProjectLinks(this.value)" class="w-full bg-slate-950 border border-slate-700 rounded px-2.5 py-1 text-xs text-slate-100"></select></label>
+      <!-- Which Overleaf project and notebook the paper uses -->
       <div class="p-3.5 rounded-xl bg-[#101014] border border-zinc-800 space-y-2.5">
         <div class="flex items-center justify-between">
-          <span class="font-semibold text-zinc-200">Links of the active paper</span>
+          <span class="font-semibold text-zinc-200">Links</span>
           <span id="linksProject" class="text-[10px] text-zinc-500"></span>
         </div>
         <div id="linkRow-overleaf"></div>
         <div id="linkRow-notebooklm"></div>
       </div>
 
-      <!-- Language the active paper is written in: agents writing it are bound to it -->
+      <!-- Language the paper is written in: agents writing it are bound to it -->
       <div class="p-3.5 rounded-xl bg-[#101014] border border-zinc-800 space-y-2">
         <label class="block space-y-1"><span class="font-semibold text-zinc-200">Writing language</span>
           <select id="paperLanguage" onchange="saveLanguage()" class="w-full bg-slate-950 border border-slate-700 rounded px-2.5 py-1 text-xs text-slate-100">
@@ -7343,9 +7345,13 @@
       }));
     }
 
+    // Project settings is about the project picked there, not always the active one.
+    let settingsProject = '';
+    const forSettings = url => settingsProject ? `${url}?project=${encodeURIComponent(settingsProject)}` : url;
+
     async function changeLink(service, url, options) {
       renderLinkRow(service, null);
-      const res = await fetch(url, options).catch(() => null);
+      const res = await fetch(forSettings(url), options).catch(() => null);
       const body = res ? await res.json().catch(() => ({})) : {};
       if (res && res.ok) return renderLinkRow(service, body);
       const detail = typeof body.detail === 'string' ? body.detail : 'Request failed';
@@ -7359,12 +7365,12 @@
     }
 
     async function loadLanguage() {
-      const res = await fetch('/api/project/language').catch(() => null);
+      const res = await fetch(forSettings('/api/project/language')).catch(() => null);
       if (res && res.ok) showLanguage(await res.json());
     }
 
     async function saveLanguage(addPackages = false) {
-      const data = await hostRequest('/api/project/language', {
+      const data = await hostRequest(forSettings('/api/project/language'), {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ language: document.getElementById('paperLanguage').value, add_packages: addPackages }),
@@ -7376,7 +7382,12 @@
       if (addPackages) await loadFiles();
     }
 
-    function loadProjectLinks() {
+    async function loadProjectLinks(name = '') {
+      const list = await fetch('/api/projects').then(r => r.json()).catch(() => null);
+      const select = document.getElementById('settingsProject');
+      settingsProject = name || list?.active_project || '';
+      select.replaceChildren(...(list?.projects || []).map(p => new Option(p.name, p.name)));
+      select.value = settingsProject;
       loadLanguage();
       for (const service of Object.keys(LINK_LABELS)) changeLink(service, `/api/links/${service}`);
     }

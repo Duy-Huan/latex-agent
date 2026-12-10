@@ -1427,16 +1427,26 @@ def create_app(config_dir: Path | None = None, auth_token: str | None = None) ->
             "packages": has_vietnamese_setup(proj.path, proj.main_tex),
         }
 
+    def _chosen_project(name: str | None) -> Any:
+        """The paper Project settings is about: any registered one, else the active one."""
+        if not name:
+            return _active_project()
+        try:
+            return _registry().get_project(name)
+        except RegistryError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+
     @fastapi_app.get("/api/project/language")
-    def language_api() -> dict[str, Any]:
-        return _language_state(_active_project())
+    def language_api(project: str | None = None) -> dict[str, Any]:
+        return _language_state(_chosen_project(project))
 
     @fastapi_app.put("/api/project/language")
-    def set_language_api(req: LanguageRequest) -> dict[str, Any]:
+    def set_language_api(req: LanguageRequest, project: str | None = None) -> dict[str, Any]:
         from leafgit import manifest
         from leafgit.language import add_vietnamese_packages
 
-        proj = _registry().update_project(_active_project().name, language=req.language)
+        name = _chosen_project(project).name
+        proj = _registry().update_project(name, language=req.language)
         problem = ""
         if req.add_packages and proj.language == "vi":
             problem = add_vietnamese_packages(proj.path, proj.main_tex, proj.engine)
@@ -2623,12 +2633,14 @@ def create_app(config_dir: Path | None = None, auth_token: str | None = None) ->
 
         return AuthManager(config_dir=config_dir).verify_connections()
 
-    def _links(service: str, change: Callable[[ProjectRegistry, str], object]) -> dict[str, Any]:
-        """Apply `change` to the active project's link, then report it with the choices."""
+    def _links(
+        service: str, project: str | None, change: Callable[[ProjectRegistry, str], object]
+    ) -> dict[str, Any]:
+        """Apply `change` to a project's link, then report it with the choices."""
         from leafgit.links import LinkError, choices, current
         from leafgit.notebooklm_bridge import NotebookLMError
 
-        proj = _active_project()
+        proj = _chosen_project(project)
         reg = _registry()
         client = OverleafClient()
         try:
@@ -2645,20 +2657,26 @@ def create_app(config_dir: Path | None = None, auth_token: str | None = None) ->
         }
 
     @fastapi_app.get("/api/links/{service}")
-    def links_api(service: Literal["overleaf", "notebooklm"]) -> dict[str, Any]:
-        return _links(service, lambda _reg, _name: None)
+    def links_api(
+        service: Literal["overleaf", "notebooklm"], project: str | None = None
+    ) -> dict[str, Any]:
+        return _links(service, project, lambda _reg, _name: None)
 
     @fastapi_app.post("/api/links/{service}")
-    def link_api(service: Literal["overleaf", "notebooklm"], req: LinkRequest) -> dict[str, Any]:
+    def link_api(
+        service: Literal["overleaf", "notebooklm"], req: LinkRequest, project: str | None = None
+    ) -> dict[str, Any]:
         from leafgit.links import link
 
-        return _links(service, lambda reg, name: link(reg, name, service, req.remote_id))
+        return _links(service, project, lambda r, name: link(r, name, service, req.remote_id))
 
     @fastapi_app.delete("/api/links/{service}/lock")
-    def unlock_api(service: Literal["overleaf", "notebooklm"]) -> dict[str, Any]:
+    def unlock_api(
+        service: Literal["overleaf", "notebooklm"], project: str | None = None
+    ) -> dict[str, Any]:
         from leafgit.links import unlock
 
-        return _links(service, lambda reg, name: unlock(reg, name, service))
+        return _links(service, project, lambda reg, name: unlock(reg, name, service))
 
     @fastapi_app.get("/api/notebooklm/status")
     def notebooklm_status_api() -> dict[str, Any]:

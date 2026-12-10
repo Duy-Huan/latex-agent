@@ -840,6 +840,11 @@ def writing_language(ui: UI, paths: Paths) -> None:
     original = main.read_bytes()
     with ui.case("Language", "choosing Vietnamese is saved and offers the packages"):
         settings(ui, "paper")
+        ui.api("GET", "/api/projects")
+        ui.page.select_option(
+            "#settingsProject", ui.js("document.getElementById('projectPickerName').textContent")
+        )
+        ui.api("GET", "/api/project/language")
         ui.page.select_option("#paperLanguage", "vi")
         ui.api("PUT", "/api/project/language")
         ui.shown("#btnAddVietnamese")

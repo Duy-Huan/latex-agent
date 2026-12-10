@@ -276,6 +276,7 @@ def cases(api: Api, paper: Path) -> None:
     g("POST", "/api/spelling", json={"file": "main.tex", "text": "a reciever"})
     g("POST", "/api/spelling/words", json={"word": "reciever"})
     g("POST", "/api/spelling/words", NO, json={"word": "two words"})
+    g("GET", "/api/project/language?project=ghost", NO)
     g("GET", "/api/compile/options")
     g("POST", "/api/compile/options", json={"highlight": True})
     g("POST", "/api/compile", json={})

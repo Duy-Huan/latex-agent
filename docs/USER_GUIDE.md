@@ -191,7 +191,7 @@ In the Web UI: **Settings → Projects → Open Project…** (a folder dialog), 
 
 ### Writing language
 
-A paper is written in English (`en`) or Vietnamese (`vi`). Choose it when you create the paper, in **Settings → Active paper**, or with `lgit language [en|vi] -p NAME`. Agents that write into the paper are told to use that language; it does not change the language they answer you in.
+A paper is written in English (`en`) or Vietnamese (`vi`). Choose it when you create the paper, in **Settings → Project settings**, or with `lgit language [en|vi] -p NAME`. **Project settings** works on any of your projects: pick it at the top of the tab. Agents that write into the paper are told to use that language; it does not change the language they answer you in.
 
 Vietnamese needs LaTeX packages: **Add Vietnamese LaTeX packages to the main file**, or `lgit language vi --add-packages`. If the file already loads `babel` or `polyglossia`, LeafGit tells you to add `vietnamese` there yourself.
 
@@ -206,7 +206,7 @@ You pick a project and a notebook that already exist; LeafGit locks the choice.
 | `lgit link notebooklm [ID] -p NAME` | The same for a notebook |
 | `lgit unlock overleaf` / `lgit unlock notebooklm` | Unlock (you retype the paper name) to choose another |
 
-In the Web UI: **Settings → Active paper**, then **Link & lock**.
+In the Web UI: **Settings → Project settings**, then **Link & lock**.
 
 - `link` and `unlock` need a real terminal, so an agent's shell cannot run them. The lock guards against mistakes; it is not access control.
 - The Overleaf link is stored on each machine, the notebook link in the paper (so it follows Git).
@@ -546,7 +546,7 @@ Without attaching, pass `-p NAME`, or set the active paper with `lgit project us
 
 ## Settings and updates
 
-**⚙ Settings** has: Accounts, Active paper, Projects, Remote, Auto-sync, Agents (machine name, role, MCP configuration), Appearance, Updates and Info.
+**⚙ Settings** has: Accounts, Project settings, Projects, Remote, Auto-sync, Agents (machine name, role, MCP configuration), Appearance, Updates and Info.
 
 `lgit update` downloads the new release's package for the way you installed (RPM, `.deb` or macOS; on Windows the `.deb` inside WSL), checks its sha256, installs it with `sudo dnf`, `apt-get` or `installer` and restarts the server; it also upgrades the `texlive*` packages on Fedora, Debian and Ubuntu (`--no-tex` to skip; on macOS run `sudo tlmgr update --self --all`) and offers plugin updates (`--no-plugins`). `lgit update --check` only looks. The Web UI only tells you that a release exists.
 
