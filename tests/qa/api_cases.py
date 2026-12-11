@@ -244,6 +244,12 @@ def cases(api: Api, paper: Path) -> None:
     g("PATCH", "/api/files", json={"path": "sections/a.tex", "new_path": "sections/b.tex"})
     g("PATCH", "/api/files", NO, json={"path": "ghost.tex", "new_path": "c.tex"})
     g("POST", "/api/files/upload?folder=images", files={"file": ("p.png", b"\x89PNG", "image/png")})
+    g("POST", "/api/files/upload?folder=images", NO, files={"file": ("p.png", b"x", "image/png")})
+    g(
+        "POST",
+        "/api/files/upload?folder=images&overwrite=true",
+        files={"file": ("p.png", b"y", "image/png")},
+    )
     g("POST", "/api/files/upload?folder=../..", NO, files={"file": ("p", b"x", "text/plain")})
     g("GET", "/api/files/download?path=images/p.png")
     g("GET", "/api/files/download?path=ghost", NO)
@@ -543,6 +549,7 @@ def cases(api: Api, paper: Path) -> None:
 
     # Chat, agents and selection edits
     g("GET", "/api/agent/models")
+    g("GET", "/api/agent/usage?refresh=true")
     session = {
         "agent_name": "claude",
         "session_title": "m",

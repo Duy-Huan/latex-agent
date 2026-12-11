@@ -507,7 +507,7 @@ def create_app(config_dir: Path | None = None, auth_token: str | None = None) ->
         task.add_done_callback(agent_tasks.discard)
 
     fastapi_app = FastAPI(
-        title="LeafGit Web IDE & Sync Dashboard", version="1.15.0", lifespan=lifespan
+        title="LeafGit Web IDE & Sync Dashboard", version="1.16.0", lifespan=lifespan
     )
     bus = EventBus(config_dir=config_dir)
     session_store = AgentSessionStore(config_dir=config_dir)
@@ -624,7 +624,7 @@ def create_app(config_dir: Path | None = None, auth_token: str | None = None) ->
         return lock is not None and lock.locked()
 
     fastapi_app.include_router(
-        chat_terminal_router(_active_project, pty_manager, session_store, _chat_busy)
+        chat_terminal_router(_active_project, pty_manager, session_store, _chat_busy, config_dir)
     )
     fastapi_app.include_router(conflicts_router(_active_project, bus, lambda: OverleafClient()))
 
@@ -768,6 +768,7 @@ def create_app(config_dir: Path | None = None, auth_token: str | None = None) ->
     @fastapi_app.post("/api/files/upload", status_code=201)
     async def upload_entry(
         folder: str = Query(""),
+        overwrite: bool = Query(False),
         file: UploadFile = File(...),
     ) -> dict[str, str]:
         proj = _active_project()
@@ -775,11 +776,11 @@ def create_app(config_dir: Path | None = None, auth_token: str | None = None) ->
         target = _tree_path(proj.path, f"{folder}/{name}" if folder else name)
         rel = target.relative_to(proj.path.resolve()).as_posix()
         data = await file.read()
-        if target.exists():
+        if target.exists() and not (overwrite and target.is_file()):
             raise HTTPException(status_code=409, detail=f"Already exists: {rel}")
         try:
             target.parent.mkdir(parents=True, exist_ok=True)
-            with target.open("xb") as fp:
+            with target.open("wb" if overwrite else "xb") as fp:
                 fp.write(data)
         except OSError as exc:
             raise HTTPException(status_code=400, detail=f"Cannot upload: {exc.strerror}") from exc
@@ -1798,6 +1799,19 @@ def create_app(config_dir: Path | None = None, auth_token: str | None = None) ->
 
     live_model_pool = LiveModelPool()
 
+    from leafgit.agent_usage import PROVIDERS as USAGE_PROVIDERS
+    from leafgit.agent_usage import AgentUsageTracker
+    from leafgit.registry import get_default_config_dir
+
+    usage_tracker = AgentUsageTracker(config_dir or get_default_config_dir())
+
+    @fastapi_app.get("/api/agent/usage")
+    async def agent_usage(refresh: bool = Query(False)) -> dict[str, Any]:
+        """Limit windows per agent; unknown (never 0%) when an agent reports nothing."""
+        return await asyncio.to_thread(
+            usage_tracker.snapshot, providers=USAGE_PROVIDERS, refresh=refresh
+        )
+
     @fastapi_app.get("/api/agent/models")
     def list_agent_models(refresh: bool = Query(False)) -> dict[str, Any]:
         return live_model_pool.get_models(refresh=refresh)
@@ -2174,6 +2188,7 @@ def create_app(config_dir: Path | None = None, auth_token: str | None = None) ->
                             model=req.model_name,
                             mode=mode,
                             conversations=conversations,
+                            on_usage=usage_tracker.record_claude,
                         )
                     finally:  # a turn that failed half way has still changed files
                         if (native := conversations.get(req.session_uid, "")) != known:

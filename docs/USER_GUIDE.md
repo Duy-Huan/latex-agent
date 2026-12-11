@@ -139,6 +139,7 @@ Open `http://127.0.0.1:8765` while the server runs (`lgit ui` runs it in the for
 - **Left bar:** **IDE**, **Git & Sync**, **VS Code**, **Research** (References, NotebookLM) and **Agents** (Sessions, Orchestra, Issues, Memory, MCP tools). `Ctrl+\` or the ☰ button hides it.
 - **Header:** the project name (switch paper or server), **+ New Project**, **▶ Compile**, **⇄ Sync**, **⚙** Settings. **Accounts**, **?** Help, the command palette (`Ctrl+K`) and the theme switch are there too, behind **⋯** when the window is narrow.
 - **IDE:** file tree (**Files** or `Ctrl+B`), editor, PDF. The **LaTeX | Both | PDF** buttons choose what is shown. Widths and modes are remembered by the browser.
+- **Upload:** the Upload button, or drag files and whole folders from your computer onto the tree or onto one of its folders (the target is outlined). A folder keeps its structure. A name that already exists is replaced only after you confirm. On a public repository an uploaded file becomes public at the next push.
 - **Help** (the **?** button) has two tabs. **Commands & skills** lists every chat command and skill, with what it does and when to use it, including the paper's own skills (also `lgit help [name]`). **User guide** is this guide, with a table of contents and a search box (also `lgit guide`, then `lgit guide <section>`, for example `lgit guide sync`).
 
 ## Projects
@@ -405,6 +406,13 @@ No tool can link or unlock Overleaf or a notebook, approve a ticket or resolve a
 - The agent in the chat can edit files and run commands in your paper like one in a terminal (Claude and Codex run without permission prompts; agy accepts edits). Every turn that changes files shows the diff with **Undo**.
 - `/leafgit-ask <question>` only answers and changes no file (`/ask` still works).
 - Skills and the CLI's custom commands, such as `/critical-peer-reviewer`, work in the chat.
+
+### Usage limits of the agents
+
+The inspector (**Processes** tab) shows, for Claude, Codex and agy, how much of each limit window is used and when it resets. It refreshes after each turn and every minute while it is open; **Refresh** asks again.
+
+- Codex is asked through `codex app-server`, agy through `agy usage`. Claude reports its numbers only to LeafGit's own sessions (a chat turn, or a terminal LeafGit opens): they appear after the first turn and may be incomplete. Your Claude settings are not changed.
+- No token is read and no private web address is called. What an agent does not report is shown as **unknown**, never as 0%.
 
 ### Native sessions and the CLI Terminal
 

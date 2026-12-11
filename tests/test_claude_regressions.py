@@ -392,6 +392,20 @@ def test_upload_and_download(sample_git_repo: Path, config_dir: Path) -> None:
     assert upload("images", "fig.png") == 201
     assert upload("", "top.png") == 201
     assert upload("images", "fig.png") == 409
+    replaced = client.post(
+        "/api/files/upload",
+        params={"folder": "images", "overwrite": "true"},
+        files={"file": ("fig.png", b"new")},
+    )
+    assert replaced.status_code == 201
+    assert (sample_git_repo / "images" / "fig.png").read_bytes() == b"new"
+    folder_clash = client.post(
+        "/api/files/upload",
+        params={"overwrite": "true"},
+        files={"file": ("images", b"x")},
+    )
+    assert folder_clash.status_code == 409  # a folder is never replaced by a file
+    (sample_git_repo / "images" / "fig.png").write_bytes(payload)
     assert upload("main.tex", "fig.png") == 400
     assert upload("../out", "fig.png") == 400
     res = client.get("/api/files/download", params={"path": "images/fig.png"})

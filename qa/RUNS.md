@@ -256,3 +256,11 @@ Not checked: the installed RPM, real accounts and models (AI suggest, chat termi
 | Web API of the installed server | help, guide, templates, language, problems, git tree, vscode info and the page answered 200 |
 
 Not checked: the browser UI of the installed package, real accounts and models. Seen once on CI (run 48470019968, passed on rerun): the UI case "Compile / Clear cached files" did not see the deleted file in the diagnostics panel.
+
+## 1.16.0 release candidate (2026-12-11)
+
+`pytest` 100% line and branch coverage; matrix: CLI 302, API 573, UI 422 cases, 0 failed, 0 gaps. UI cases ran with Playwright's `node` pointed at the host `libatomic` through `LD_LIBRARY_PATH` (the Toolbx lacks it).
+
+New in this run: usage limits of the agents (fake `codex app-server` and `agy usage` in the sandbox), folder drop and replace-after-asking in the file tree.
+
+Not checked: usage limits on real Codex and Claude accounts (Codex answered "authentication required" here), the `.deb`, macOS and Windows installers on real machines, real accounts and models.

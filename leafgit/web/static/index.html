@@ -912,6 +912,7 @@
 
   <!-- Sync conflict resolver: the status pill and the full-screen picker -->
   <style>
+    .drop-target { outline: 2px dashed #38bdf8; outline-offset: -2px; background: rgb(56 189 248 / 0.08); }
     .cf-text { white-space: pre-wrap; overflow-wrap: anywhere; }
     .cf-mark-local { background: rgb(16 185 129 / 0.3); border-radius: 2px; }
     .cf-mark-remote { background: rgb(14 165 233 / 0.3); border-radius: 2px; }
@@ -1854,6 +1855,15 @@
             <button type="button" onclick="loadOrcaStatus()" class="text-[10px] text-sky-400 hover:underline">↻ Sync</button>
           </div>
           <div id="orcaWorkersList" class="space-y-1.5 text-[11px] text-zinc-500">No Orca workers dispatched yet.</div>
+        </div>
+
+        <!-- Usage limits of each AI agent -->
+        <div class="space-y-1.5">
+          <div class="flex items-center justify-between">
+            <span class="text-[10px] font-semibold uppercase tracking-wider text-zinc-400">AI usage limits</span>
+            <button type="button" onclick="loadAgentUsage(true)" class="text-[10px] text-zinc-400 hover:text-zinc-200">↻ Refresh</button>
+          </div>
+          <div id="agentUsageList" class="space-y-1.5 text-[11px] text-zinc-500">Loading…</div>
         </div>
 
         <!-- Active Native Agents -->
@@ -3488,13 +3498,30 @@
     function dropOnFolder(event, folder) {
       event.preventDefault();
       event.stopPropagation();
+      clearDropTarget();
+      const items = [...(event.dataTransfer.items || [])];
+      const entries = items.map(item => (item.webkitGetAsEntry ? item.webkitGetAsEntry() : null)).filter(Boolean);
+      if (entries.some(entry => entry.isDirectory)) return uploadEntries(entries, folder);
       if (event.dataTransfer.files.length) return uploadFiles(event.dataTransfer.files, folder);
       const source = event.dataTransfer.getData('text/leafgit-path');
       if (source && parentOf(source) !== folder) moveEntry(source, joinPath(folder, nameOf(source)));
     }
 
     const fileListEl = document.getElementById('fileList');
-    fileListEl.addEventListener('dragover', event => event.preventDefault());
+    function clearDropTarget() {
+      document.querySelectorAll('.drop-target').forEach(el => el.classList.remove('drop-target'));
+    }
+    fileListEl.addEventListener('dragover', event => {
+      event.preventDefault();
+      const hasFiles = [...(event.dataTransfer.types || [])].includes('Files');
+      if (!hasFiles) return;
+      clearDropTarget();
+      const row = event.target.closest ? event.target.closest('li') : null;
+      (row || fileListEl).classList.add('drop-target');
+    });
+    fileListEl.addEventListener('dragleave', event => {
+      if (!fileListEl.contains(event.relatedTarget)) clearDropTarget();
+    });
     fileListEl.addEventListener('drop', event => dropOnFolder(event, ''));
     fileListEl.addEventListener('click', event => {
       if (event.target === fileListEl) { selectedFolder = ''; renderTree(); }
@@ -3625,14 +3652,60 @@
       document.getElementById('uploadInput').click();
     }
 
-    async function uploadFiles(files, folder = uploadFolder) {
-      let count = 0;
-      for (const file of [...files]) {
+    // One file; an existing name is only replaced after the author agrees.
+    async function uploadOne(file, folder) {
+      const send = overwrite => {
         const body = new FormData();
         body.append('file', file);
-        if (await fileRequest(`/api/files/upload?folder=${encodeURIComponent(folder)}`, { method: 'POST', body })) count++;
+        const flag = overwrite ? '&overwrite=true' : '';
+        return fetch(`/api/files/upload?folder=${encodeURIComponent(folder)}${flag}`, { method: 'POST', body });
+      };
+      let res = await send(false);
+      if (res.status === 409) {
+        const name = joinPath(folder, file.name);
+        if (!confirm(`${name} already exists. Replace it?`)) return false;
+        res = await send(true);
       }
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        showToast(typeof data.detail === 'string' ? data.detail : 'Upload failed', true);
+        return false;
+      }
+      return true;
+    }
+
+    async function uploadFiles(files, folder = uploadFolder) {
+      let count = 0;
+      for (const file of [...files]) if (await uploadOne(file, folder)) count++;
       document.getElementById('uploadInput').value = '';
+      if (!count) return;
+      revealFolder(folder);
+      showToast(`Uploaded ${count} file(s)`);
+      await loadFiles();
+    }
+
+    // Dropped folders: walk them with the browser's entry API and keep their structure.
+    async function readAllEntries(directory) {
+      const reader = directory.createReader();
+      const all = [];
+      for (;;) {
+        const batch = await new Promise((resolve, reject) => reader.readEntries(resolve, reject));
+        if (!batch.length) return all;
+        all.push(...batch);
+      }
+    }
+
+    async function uploadEntries(entries, folder) {
+      let count = 0;
+      const walk = async (entry, into) => {
+        if (entry.isFile) {
+          const file = await new Promise((resolve, reject) => entry.file(resolve, reject));
+          if (await uploadOne(file, into)) count++;
+        } else if (entry.isDirectory) {
+          for (const child of await readAllEntries(entry)) await walk(child, joinPath(into, entry.name));
+        }
+      };
+      for (const entry of entries) await walk(entry, folder);
       if (!count) return;
       revealFolder(folder);
       showToast(`Uploaded ${count} file(s)`);
@@ -6256,7 +6329,47 @@
       loadAgentProcesses();
     }
 
+    function formatUsageReset(epoch) {
+      if (!epoch) return 'reset time unknown';
+      const secs = epoch - Math.floor(Date.now() / 1000);
+      if (secs <= 0) return 'resetting now';
+      const mins = Math.round(secs / 60);
+      if (mins < 60) return `resets in ${mins} min`;
+      const hours = Math.floor(mins / 60);
+      if (hours < 48) return `resets in ${hours} h ${mins % 60} min`;
+      return `resets in ${Math.round(hours / 24)} days`;
+    }
+
+    async function loadAgentUsage(refresh = false) {
+      const box = document.getElementById('agentUsageList');
+      if (!box) return;
+      const res = await fetch(`/api/agent/usage${refresh ? '?refresh=true' : ''}`).catch(() => null);
+      if (!res || !res.ok) { box.textContent = 'Usage limits unavailable.'; return; }
+      const agents = (await res.json()).agents || {};
+      box.innerHTML = Object.entries(agents).map(([p, snap]) => {
+        const pm = providerMeta(p);
+        const rows = (snap.windows || []).map(w => {
+          if (w.disabled) return `<div class="flex justify-between text-zinc-500"><span>${escHtml(w.label)}</span><span>not in use</span></div>`;
+          if (w.used_percent === null || w.used_percent === undefined) {
+            return `<div class="flex justify-between text-zinc-500"><span>${escHtml(w.label)}</span><span>unknown</span></div>`;
+          }
+          const pct = Math.max(0, Math.min(100, w.used_percent));
+          const color = pct >= 90 ? 'bg-rose-500' : pct >= 70 ? 'bg-amber-400' : 'bg-emerald-500';
+          return `<div class="space-y-0.5"><div class="flex justify-between text-zinc-300"><span>${escHtml(w.label)}</span><span>${pct}% used · ${escHtml(formatUsageReset(w.resets_at))}</span></div>`
+            + `<div class="h-1 rounded bg-zinc-800"><div class="h-1 rounded ${color}" style="width:${pct}%"></div></div></div>`;
+        }).join('');
+        const note = snap.note ? `<div class="text-[10px] text-zinc-500">${escHtml(snap.note)}</div>` : '';
+        return `<div class="p-2.5 rounded-xl bg-[#101014] border border-zinc-800/90 space-y-1" data-usage="${escHtml(p)}">`
+          + `<span class="${pm.text} font-semibold">${pm.icon} ${pm.name}</span>${rows || '<div class="text-zinc-500">unknown</div>'}${note}</div>`;
+      }).join('');
+    }
+    setInterval(() => {
+      const panel = document.getElementById('agentProcessesPanel');
+      if (panel && panel.offsetParent !== null) loadAgentUsage(false);
+    }, 60000);
+
     async function loadAgentProcesses() {
+      loadAgentUsage(false);
       const procBox = document.getElementById('liveAgentProcessesList');
       const feedBox = document.getElementById('liveProcessFeed');
       const countEl = document.getElementById('liveProcessCount');

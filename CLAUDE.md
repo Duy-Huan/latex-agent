@@ -114,6 +114,10 @@ The release also has a `.deb`, a macOS package and a Windows (WSL2) installer; `
 - `help.py` (`lgit help`, `/api/help`; `tests/test_help.py` keeps skill names matching) and `guide.py` (`lgit guide`, `/api/guide`; `tests/test_guide.py`). `docs/USER_GUIDE.md` ships in the package: its `## ` headings are the guide's topic names, and it must not use relative or `#anchor` links (the terminal and Help window cannot follow them).
 - `lgit attach` sets `LEAFGIT_PROJECT` (`PROJECT_ENV` in `registry.py`) for a subshell.
 
+### Usage limits of the agents (`agent_usage.py`, `/api/agent/usage`; `tests/test_agent_usage.py`)
+
+Codex: `codex app-server` JSON-RPC (`account/rateLimits/read`), agy: `agy usage --json`, Claude: the `rate_limit_event` of LeafGit's own `stream-json` chat turns and a `statusLine` command passed with `--settings` to the terminals LeafGit opens (never edit the author's `~/.claude/settings.json`). Read no token, call no private web endpoint; what an agent does not report stays `None` (shown unknown, never 0%). No MCP tool.
+
 ### Chat terminal (`chat_terminal.py`, `web/chat_terminal_routes.py`)
 
 Interactive CLI commands and Remote Control run in the chat's native session in a terminal. Keep one writer per session, type only into a visibly empty input box, and add no MCP tool.

@@ -413,13 +413,37 @@ def files(ui: UI, paths: Paths) -> None:
               {dataTransfer: data, bubbles: true, cancelable: true})); }"""
         )
         ui.until(lambda: (paper / "dropped.txt").is_file(), "dropped.txt")
+    with ui.case("Files", "drop a folder from the computer keeps its structure"):
+        ui.js(
+            """() => { const entry = (name, children) => ({ name, isFile: !children, isDirectory: !!children,
+              file: ok => ok(new File(['x'], name)),
+              createReader: () => { let done = false; return { readEntries: ok => { ok(done ? [] : children); done = true; } }; } });
+              const tree = entry('dropdir', [entry('inner.txt'), entry('deeper', [entry('leaf.txt')])]);
+              const data = { files: [], types: ['Files'], items: [{ webkitGetAsEntry: () => tree }], getData: () => '' };
+              const event = new Event('drop', { bubbles: true, cancelable: true });
+              event.dataTransfer = data;
+              document.getElementById('fileList').dispatchEvent(event); }"""
+        )
+        ui.until(
+            lambda: (paper / "dropdir" / "deeper" / "leaf.txt").is_file(), "dropdir/deeper/leaf.txt"
+        )
+        assert (paper / "dropdir" / "inner.txt").is_file()
+    with ui.case("Files", "a dropped file that exists is replaced only after asking"):
+        (paper / "dropped.txt").write_text("old", encoding="utf-8")
+        ui.page.once("dialog", lambda dialog: dialog.accept())
+        ui.js(
+            """() => { const data = new DataTransfer(); data.items.add(new File(['new'], 'dropped.txt'));
+            document.getElementById('fileList').dispatchEvent(new DragEvent('drop',
+              {dataTransfer: data, bubbles: true, cancelable: true})); }"""
+        )
+        ui.until(lambda: (paper / "dropped.txt").read_text() == "new", "dropped.txt replaced")
     with ui.case("Files", "delete needs a second click"):
         menu("fresh.tex", "Delete")
         ui.has("#entryMenu", "Click again to delete")
         ui.until(lambda: (paper / "fresh.tex").is_file(), "still there")
         ui.click('#entryMenu button[data-action="Delete"]')
         ui.until(lambda: not (paper / "fresh.tex").exists(), "fresh.tex deleted")
-    for leftover in ("images", "dropped.txt", "up.csv"):
+    for leftover in ("images", "dropdir", "dropped.txt", "up.csv"):
         target = paper / leftover
         if target.is_dir():
             import shutil
@@ -2449,6 +2473,10 @@ def processes_and_terminal(ui: UI, paths: Paths) -> None:
         ui.shown("#ptyDrawerPanel")
         ui.click(ui.on("loadAgentProcesses()"))
         ui.api("GET", "/api/agent/actions")
+        ui.click(ui.on("loadAgentUsage(true)"))
+        ui.api("GET", "/api/agent/usage")
+        ui.shown('#agentUsageList [data-usage="codex"]')
+        ui.has("#agentUsageList", "12% used")
         ui.click(ui.on("loadOrcaStatus()"))
         ui.api("GET", "/api/orca/status")
     with ui.case("Inspector", "a touched file opens in the editor", STUB):

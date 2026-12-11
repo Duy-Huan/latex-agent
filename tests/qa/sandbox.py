@@ -111,6 +111,19 @@ else:
 FAKE_AGENT = """
 import sys, json, os
 from pathlib import Path
+if sys.argv[1:2] == ["app-server"]:  # codex usage limits over JSON-RPC
+    for line in sys.stdin:
+        msg = json.loads(line)
+        if msg.get("method") == "initialize":
+            print(json.dumps({"id": msg["id"], "result": {}}), flush=True)
+        elif msg.get("method") == "account/rateLimits/read":
+            window = {"usedPercent": 12, "windowDurationMins": 300, "resetsAt": 4102444800}
+            limits = {"primary": window}
+            print(json.dumps({"id": msg["id"], "result": {"rateLimits": limits}}), flush=True)
+    sys.exit(0)
+if sys.argv[1:2] == ["usage"]:  # agy quota
+    print(json.dumps({"response": "Gemini\\tWeekly\\t75%\\t2100-01-01T00:00:00Z\\n"}))
+    sys.exit(0)
 if "-p" not in sys.argv and sys.argv[1:2] != ["exec"]:  # a terminal: draw the CLI's screen
     import importlib.util
     spec = importlib.util.spec_from_file_location("fake_tui", __FAKE_TUI__)
